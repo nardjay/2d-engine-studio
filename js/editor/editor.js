@@ -13,6 +13,7 @@ import { VariablesPanel } from './variables.js';
 import { DebugPanel } from './debug.js';
 import { BottomPanel } from './bottomPanel.js';
 import { ScriptEditor } from './scriptEditor.js';
+import { BlocksEditor } from './blocks.js';
 import { GameRuntime } from '../runtime/runtime.js';
 
 export class Editor {
@@ -158,6 +159,7 @@ export class Editor {
     this.variables = new VariablesPanel(el('div'), this);
     this.debug = new DebugPanel(el('div'), this);
     this.scriptEditor = new ScriptEditor(this.scriptHost, this);
+    this.blocksEditor = new BlocksEditor(this);
     this.openScriptTabs = []; // [{ objId, scriptId } | { gameKey, scriptId }]
 
     this.bottom = new BottomPanel(this.bottomHost, this, {
