@@ -401,7 +401,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .hero-sub{font-size:clamp(11px,1.8vw,12.5px);color:var(--text-dim);margin-top:8px;max-width:640px;line-height:1.6}
 .project-card{transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease}
 .project-card:hover{transform:translateY(-2px);border-color:var(--accent);box-shadow:0 10px 28px rgba(0,0,0,.35)}
-
+.project-card:hover{transform:translateY(-2px);border-color:var(--border-2);border-top-color:var(--pc-accent,var(--accent));box-shadow:0 10px 28px rgba(0,0,0,.35)}
 /* panel resize splitters */
 .splitter{position:absolute;background:transparent;z-index:30;}
 .splitter-left{left:var(--col-left,210px);top:0;bottom:0;width:5px;margin-left:-2px;cursor:col-resize}
@@ -524,3 +524,42 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 /* v2.6: play-mode click feedback pulse */
 @keyframes rtflash{0%{outline-color:#35d07f}100%{outline-color:transparent}}
 .rt-flash{outline:3px solid #35d07f;outline-offset:3px;animation:rtflash .5s ease-out forwards;pointer-events:none}
+
+/* v2.7: dashboard upgrade — stats, toolbar, chips, thumbnails, list view */
+.dash-stats{display:flex;gap:10px;padding:14px 24px 4px;flex-wrap:wrap}
+.dash-stat{background:var(--bg-2);border:1px solid var(--border);border-radius:10px;padding:8px 16px;min-width:110px}
+.ds-big{font-size:22px;font-weight:800;color:var(--accent)}
+.ds-small{font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:.6px}
+.dash-toolbar{display:flex;gap:10px;align-items:center;padding:10px 24px 6px}
+.dash-search{flex:1;max-width:420px}
+.dash-chips{display:flex;gap:6px;flex-wrap:wrap;padding:4px 24px 10px}
+.dash-chip{background:var(--bg-2);border:1px solid var(--border);color:var(--text-dim);border-radius:16px;padding:4px 12px;font-size:12px;cursor:pointer}
+.dash-chip:hover{border-color:var(--border-2);color:var(--text)}
+.dash-chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.dash-chip.add{border-style:dashed}
+/* v2.7: dashboard upgrade — stats, toolbar, chips, thumbnails, list view */
+.dash-stats{display:flex;gap:10px;padding:14px 24px 4px;flex-wrap:wrap}
+.dash-stat{background:var(--bg-2);border:1px solid var(--border);border-radius:10px;padding:8px 16px;min-width:110px}
+.ds-big{font-size:22px;font-weight:800;color:var(--accent)}
+.ds-small{font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:.6px}
+.dash-toolbar{display:flex;gap:10px;align-items:center;padding:10px 24px 6px}
+.dash-search{flex:1;max-width:420px}
+.dash-chips{display:flex;gap:6px;flex-wrap:wrap;padding:4px 24px 10px}
+.dash-chip{background:var(--bg-2);border:1px solid var(--border);color:var(--text-dim);border-radius:16px;padding:4px 12px;font-size:12px;cursor:pointer}
+.dash-chip:hover{border-color:var(--border-2);color:var(--text)}
+.dash-chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.dash-chip.add{border-style:dashed}
+.pc-thumb{position:relative;width:100%;border-radius:8px 8px 0 0;overflow:hidden;background:#12161f;border-bottom:1px solid var(--border);min-height:70px}
+.pc-thumb-obj{position:absolute;overflow:hidden;pointer-events:none;font-weight:600;text-align:center;line-height:1.1;display:flex;align-items:center;justify-content:center}
+.project-card{padding-top:0;overflow:hidden;position:relative;border:1px solid var(--border);border-top:3px solid var(--pc-accent,transparent)}
+.pc-titlerow{display:flex;align-items:center;gap:6px;padding:10px 14px 0}
+.pc-titlerow .pc-title{flex:1}
+.pc-star{background:none;border:none;color:#ffd76e;font-size:17px;cursor:pointer;padding:0 2px;line-height:1}
+.pc-star:hover{transform:scale(1.2)}
+.project-card .pc-meta,.project-card .pc-actions{padding-left:14px;padding-right:14px}
+.project-card .pc-actions{padding-bottom:12px}
+.project-grid.list-view{grid-template-columns:1fr}
+.project-grid.list-view .project-card{display:grid;grid-template-columns:180px 1fr auto;align-items:center;gap:14px;padding:10px 14px 10px 0;border-top:1px solid var(--border);border-left:4px solid var(--pc-accent,transparent)}
+.project-grid.list-view .pc-thumb{border-radius:6px;border-bottom:none}
+.project-grid.list-view .pc-titlerow,.project-grid.list-view .pc-meta{padding:0}
+.project-grid.list-view .pc-actions{padding:0;display:flex;flex-wrap:wrap;justify-content:flex-end}

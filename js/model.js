@@ -284,6 +284,11 @@ export function normalizeProject(raw) {
   project.settings.gravityScale = Math.min(3, Math.max(0, toNumber(project.settings.gravityScale, 1)));
   project.settings.startScene = String(project.settings.startScene ?? '');
 
+  // dashboard organization metadata (v2.7)
+  project.favorite = project.favorite === true;
+  project.folder = typeof project.folder === 'string' ? project.folder.slice(0, 40) : '';
+  project.color = /^#[0-9a-f]{6}$/i.test(project.color || '') ? project.color : '';
+
   // groups (editor folders)
   project.groups = Array.isArray(project.groups)
     ? project.groups.filter(g => g && typeof g === 'object')
