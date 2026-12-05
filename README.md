@@ -32,7 +32,6 @@ py -m http.server 8000 --bind 127.0.0.1
   input, slider, toggle. Rotation, bold/italic, colors, opacity.
 - **Scripts** — Roblox-style script children per object (`On create`, `Every frame`,
   `On click`) plus game-wide `On start` / `On update`, with a syntax-colored editor.
-- **Two languages** — every script tab switches between JavaScript and **Lua** (a real Lua-subset compiler ships inside the engine and the export)
 - **Two languages** — every script tab switches between JavaScript and **Lua**
   (a real Lua-subset compiler ships inside the engine and inside the export)
 - **Script API** — ~40 commands: variables (`get/set/add/subtract/multiply/toggleVar`),
