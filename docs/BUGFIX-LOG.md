@@ -157,6 +157,14 @@ issues the earlier fixtures missed.
   - [x] Self-subtree drop guard (can't drop a C-block into itself) — verified.
   - [x] Hat replace + hat clamping, unknown-block resilience, Lua-script lock —
     all verified via live simulation.
+  - [x] **B8 (found by user, live project): "when touching" hat generated
+    `touching(obj("X"))` — missing the `self` operand → runtime threw
+    `Unknown object: undefined` and disabled the script every frame.** Also
+    every block whose object field was blank generated `hide("")`-style calls
+    that throw `Unknown object:`. Both classes fixed: all obj-selector fields
+    now emit `self` when unset (`osel()` helper), and Timer blocks got real
+    object pickers instead of a hardcoded "timer" name. Verified by
+    regenerating the user's project live: clean run, 0 errors.
   - [x] Play mode no longer outlines EVERY clicked object in green
     (`rt-flash` removed from editor.js + css) — console receipt stays.
     Verified: 0 `.rt-flash` nodes after live click; CDP confirmed no

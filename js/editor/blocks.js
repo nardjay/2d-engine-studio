@@ -35,6 +35,11 @@ const CATEGORIES = [
 
 const q = v => JSON.stringify(String(v ?? ''));
 
+/** Object-selector argument for generated code: empty selection = this very
+    object. api.obj('') throws, and an unset obj field would otherwise brick
+    the script ('Unknown object:') — map it to `self` (supported by api.obj). */
+const osel = v => (v ? `obj(${q(v)})` : 'self');
+
 /** Strict numeric fields: sanitize to a finite number or fall back. */
 function num(v, fallback) {
   const n = Number(v);
@@ -98,7 +103,7 @@ function condExpr(f) {
   let left;
   if (ck === 'key') left = `pressed(${q(f.ckey || 'space')})`;
   else if (ck === 'mouse') left = `mouse.${['x', 'y', 'down'].includes(f.cm) ? f.cm : 'x'}`;
-  else if (ck === 'touching') left = `touching(obj(${q(f.ca)}), obj(${q(f.cb)}))`;
+  else if (ck === 'touching') left = `touching(${osel(f.ca)}, ${osel(f.cb)})`;
   else if (ck === 'number') left = valueExpr(f.cn);
   else left = `get(${q(f.cv)})`;
   const right = f.rk === 'var' ? `get(${q(f.rvar)})` : valueExpr(f.rv);
@@ -203,7 +208,7 @@ const DEFS = {
     } },
   var_show: { cat: 'variables', shape: 'stack', label: ['show', { f: 'name' }, 'on', { f: 'obj' }],
     fields: [F('name', 'var', ''), F('obj', 'obj', '', { preferText: true })],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `setText(${q(f.obj)}, String(get(${q(f.name)})));`)]; } },
+    gen(b, d) { const f = b.fields || {}; return [line(d, `setText(${osel(f.obj)}, String(get(${q(f.name)})));`)]; } },
   var_toggle: { cat: 'variables', shape: 'stack', label: ['toggle', { f: 'name' }],
     fields: [F('name', 'var', '')],
     gen(b, d) { return [line(d, `toggleVar(${q((b.fields || {}).name)});`)]; } },
@@ -212,55 +217,55 @@ const DEFS = {
   motion_move: { cat: 'motion', shape: 'stack',
     label: ['move', { f: 'obj' }, 'to x', { f: 'x' }, 'y', { f: 'y' }],
     fields: [F('obj', 'obj', ''), F('x', 'value', '100'), F('y', 'value', '200')],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `moveTo(${q(f.obj)}, ${valueExpr(f.x)}, ${valueExpr(f.y)});`)]; } },
+    gen(b, d) { const f = b.fields || {}; return [line(d, `moveTo(${osel(f.obj)}, ${valueExpr(f.x)}, ${valueExpr(f.y)});`)]; } },
   motion_changex: { cat: 'motion', shape: 'stack', label: ['change x of', { f: 'obj' }, 'by', { f: 'dx' }],
     fields: [F('obj', 'obj', ''), F('dx', 'value', '10')],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `moveBy(${q(f.obj)}, ${valueExpr(f.dx)}, 0);`)]; } },
+    gen(b, d) { const f = b.fields || {}; return [line(d, `moveBy(${osel(f.obj)}, ${valueExpr(f.dx)}, 0);`)]; } },
   motion_changey: { cat: 'motion', shape: 'stack', label: ['change y of', { f: 'obj' }, 'by', { f: 'dy' }],
     fields: [F('obj', 'obj', ''), F('dy', 'value', '10')],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `moveBy(${q(f.obj)}, 0, ${valueExpr(f.dy)});`)]; } },
+    gen(b, d) { const f = b.fields || {}; return [line(d, `moveBy(${osel(f.obj)}, 0, ${valueExpr(f.dy)});`)]; } },
   motion_setx: { cat: 'motion', shape: 'stack', label: ['set x of', { f: 'obj' }, 'to', { f: 'v' }],
     fields: [F('obj', 'obj', ''), F('v', 'value', '0')],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `setProperty(${q(f.obj)}, "x", ${valueExpr(f.v)});`)]; } },
+    gen(b, d) { const f = b.fields || {}; return [line(d, `setProperty(${osel(f.obj)}, "x", ${valueExpr(f.v)});`)]; } },
   motion_sety: { cat: 'motion', shape: 'stack', label: ['set y of', { f: 'obj' }, 'to', { f: 'v' }],
     fields: [F('obj', 'obj', ''), F('v', 'value', '0')],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `setProperty(${q(f.obj)}, "y", ${valueExpr(f.v)});`)]; } },
+    gen(b, d) { const f = b.fields || {}; return [line(d, `setProperty(${osel(f.obj)}, "y", ${valueExpr(f.v)});`)]; } },
   motion_velocity: { cat: 'motion', shape: 'stack',
     label: ['set velocity of', { f: 'obj' }, 'vx', { f: 'vx' }, 'vy', { f: 'vy' }],
     fields: [F('obj', 'obj', ''), F('vx', 'value', '0'), F('vy', 'value', '0')],
     gen(b, d) {
       const f = b.fields || {};
-      return [line(d, `setProperty(${q(f.obj)}, "vx", ${valueExpr(f.vx)});`),
-        line(d, `setProperty(${q(f.obj)}, "vy", ${valueExpr(f.vy)});`)];
+      return [line(d, `setProperty(${osel(f.obj)}, "vx", ${valueExpr(f.vx)});`),
+        line(d, `setProperty(${osel(f.obj)}, "vy", ${valueExpr(f.vy)});`)];
     } },
 
   /* ---- Looks ---- */
   looks_show: { cat: 'looks', shape: 'stack', label: ['show', { f: 'obj' }], fields: [F('obj', 'obj', '')],
-    gen(b, d) { return [line(d, `show(${q((b.fields || {}).obj)});`)]; } },
+    gen(b, d) { return [line(d, `show(${osel((b.fields || {}).obj)});`)]; } },
   looks_hide: { cat: 'looks', shape: 'stack', label: ['hide', { f: 'obj' }], fields: [F('obj', 'obj', '')],
-    gen(b, d) { return [line(d, `hide(${q((b.fields || {}).obj)});`)]; } },
+    gen(b, d) { return [line(d, `hide(${osel((b.fields || {}).obj)});`)]; } },
   looks_text: { cat: 'looks', shape: 'stack', label: ['set text', { f: 'text' }, 'on', { f: 'obj' }],
     fields: [F('text', 'value', 'Hello'), F('obj', 'obj', '', { preferText: true })],
     gen(b, d) {
       const f = b.fields || {};
       const t = String(f.text ?? '').trim() === '' ? '""' : valueExpr(f.text);
-      return [line(d, `setText(${q(f.obj)}, ${t});`)];
+      return [line(d, `setText(${osel(f.obj)}, ${t});`)];
     } },
   looks_color: { cat: 'looks', shape: 'stack', label: ['set color', { f: 'color' }, 'on', { f: 'obj' }],
     fields: [F('color', 'color', '#ff5c5c'), F('obj', 'obj', '')],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `setColor(${q(f.obj)}, ${q(f.color)});`)]; } },
+    gen(b, d) { const f = b.fields || {}; return [line(d, `setColor(${osel(f.obj)}, ${q(f.color)});`)]; } },
   looks_opacity: { cat: 'looks', shape: 'stack', label: ['set opacity of', { f: 'obj' }, 'to', { f: 'value' }],
     fields: [F('obj', 'obj', ''), F('value', 'num', '1', { attrs: { min: '0', max: '1', step: '0.1' } })],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `setOpacity(${q(f.obj)}, ${num(f.value, 1)});`)]; } },
+    gen(b, d) { const f = b.fields || {}; return [line(d, `setOpacity(${osel(f.obj)}, ${num(f.value, 1)});`)]; } },
   looks_size: { cat: 'looks', shape: 'stack', label: ['set size of', { f: 'obj' }, 'w', { f: 'w' }, 'h', { f: 'h' }],
     fields: [F('obj', 'obj', ''), F('w', 'num', '120'), F('h', 'num', '80')],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `setSize(${q(f.obj)}, ${num(f.w, 120)}, ${num(f.h, 80)});`)]; } },
+    gen(b, d) { const f = b.fields || {}; return [line(d, `setSize(${osel(f.obj)}, ${num(f.w, 120)}, ${num(f.h, 80)});`)]; } },
   looks_front: { cat: 'looks', shape: 'stack', label: ['bring', { f: 'obj' }, 'to front'], fields: [F('obj', 'obj', '')],
-    gen(b, d) { return [line(d, `bring(${q((b.fields || {}).obj)}, "front");`)]; } },
+    gen(b, d) { return [line(d, `bring(${osel((b.fields || {}).obj)}, "front");`)]; } },
   looks_delete: { cat: 'looks', shape: 'stack', label: ['delete', { f: 'obj' }], fields: [F('obj', 'obj', '')],
-    gen(b, d) { return [line(d, `destroy(${q((b.fields || {}).obj)});`)]; } },
+    gen(b, d) { return [line(d, `destroy(${osel((b.fields || {}).obj)});`)]; } },
   looks_clone: { cat: 'looks', shape: 'stack', label: ['make a clone of', { f: 'obj' }], fields: [F('obj', 'obj', '')],
-    gen(b, d) { return [line(d, `clone(${q((b.fields || {}).obj)});`)]; } },
+    gen(b, d) { return [line(d, `clone(${osel((b.fields || {}).obj)});`)]; } },
   looks_particles: { cat: 'looks', shape: 'stack',
     label: ['burst', { f: 'count' }, 'particles at x', { f: 'x' }, 'y', { f: 'y' }],
     fields: [F('count', 'num', '12'), F('x', 'value', 'self.x'), F('y', 'value', 'self.y')],
@@ -277,7 +282,7 @@ const DEFS = {
     label: ['mouse down?'], fields: [], snippet: () => 'mouse.down' },
   sense_touching: { cat: 'sensing', shape: 'reporter', reporter: true,
     label: ['touching', { f: 'a' }, { f: 'b' }], fields: [F('a', 'obj', ''), F('b', 'obj', '')],
-    snippet: f => `touching(obj(${q(f.a)}), obj(${q(f.b)}))` },
+    snippet: f => `touching(${osel(f.a)}, ${osel(f.b)})` },
   sense_var: { cat: 'sensing', shape: 'reporter', reporter: true,
     label: ['value of', { f: 'name' }], fields: [F('name', 'var', '')],
     snippet: f => `get(${q(f.name)})` },
@@ -299,14 +304,14 @@ const DEFS = {
 
   /* ---- Timer ---- */
   timer_start: { cat: 'timer', shape: 'stack', label: ['start timer', { f: 'name' }],
-    fields: [F('name', 'text', 'timer')],
-    gen(b, d) { return [line(d, `timerStart(${q((b.fields || {}).name)});`)]; } },
+    fields: [F('name', 'obj', '')],
+    gen(b, d) { return [line(d, `timerStart(${osel((b.fields || {}).name)});`)]; } },
   timer_stop: { cat: 'timer', shape: 'stack', label: ['stop timer', { f: 'name' }],
-    fields: [F('name', 'text', 'timer')],
-    gen(b, d) { return [line(d, `timerStop(${q((b.fields || {}).name)});`)]; } },
+    fields: [F('name', 'obj', '')],
+    gen(b, d) { return [line(d, `timerStop(${osel((b.fields || {}).name)});`)]; } },
   timer_set: { cat: 'timer', shape: 'stack', label: ['set timer', { f: 'name' }, 'to', { f: 'secs' }, 's'],
-    fields: [F('name', 'text', 'timer'), F('secs', 'value', '10')],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `timerSet(${q(f.name)}, ${valueExpr(f.secs)});`)]; } },
+    fields: [F('name', 'obj', ''), F('secs', 'value', '10')],
+    gen(b, d) { const f = b.fields || {}; return [line(d, `timerSet(${osel(f.name)}, ${valueExpr(f.secs)});`)]; } },
 
   /* ---- Sound ---- */
   sound_play: { cat: 'sound', shape: 'stack', label: ['play sound', { f: 'sound' }],
@@ -336,7 +341,7 @@ const DEFS = {
 
   /* ---- Camera ---- */
   cam_follow: { cat: 'camera', shape: 'stack', label: ['camera follow', { f: 'obj' }], fields: [F('obj', 'obj', '')],
-    gen(b, d) { return [line(d, `cam.follow(${q((b.fields || {}).obj)});`)]; } },
+    gen(b, d) { return [line(d, `cam.follow(${osel((b.fields || {}).obj)});`)]; } },
   cam_unfollow: { cat: 'camera', shape: 'stack', label: ['camera: stop following'], fields: [],
     gen(b, d) { return [line(d, 'cam.unfollow();')]; } },
   cam_shake: { cat: 'camera', shape: 'stack', label: ['shake camera', { f: 'mag' }], fields: [F('mag', 'value', '8')],
@@ -360,7 +365,7 @@ export function generateBlocksCode(tree) {
     body = blocks.slice(1);
     const f = first.fields || {};
     if (first.type === 'event_key') wrap = `pressed(${q(f.key || 'space')})`;
-    else if (first.type === 'event_touch') wrap = `touching(obj(${q(f.obj)}))`;
+    else if (first.type === 'event_touch') wrap = `touching(self, ${osel(f.obj)})`;
   }
   let lines = genStack(body, wrap ? 1 : 0, ctx);
   if (wrap) lines = [`if (${wrap}) {`, ...lines, '}'];
