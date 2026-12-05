@@ -1,0 +1,2114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bubble Rush</title>
+<style>
+
+  html,body{margin:0;height:100%;background:#0b0e14;display:flex;align-items:center;justify-content:center;overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  #game-root{transform-origin:center center}
+  #tap-to-start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#dde4f0;
+    font-size:20px;background:#0b0e14;cursor:pointer}
+  .rt-stage{position:relative;overflow:hidden}
+  .rt-clickable{cursor:pointer}
+  .ui-object{position:absolute;box-sizing:border-box;user-select:none}
+  .ui-object-button{display:flex;align-items:center;justify-content:center;text-align:center;border-radius:8px;
+    border:1px solid #3a4a66;background:#2b3b5e;color:#fff;font-weight:600;padding:6px;transition:transform .06s}
+  .ui-object-button.pressed{transform:scale(.96)}
+  .ui-object-text{display:flex;align-items:center;color:#fff;padding:2px 4px;word-break:break-word}
+  .ui-object-image{background-size:cover;background-position:center;border-radius:4px}
+  .ui-object-panel{background:#1c2433;border:1px solid #33405a;border-radius:6px}
+  .ui-object-shape{border-radius:0}
+  .ui-object-progressbar{background:#1c2433;border:1px solid #33405a;border-radius:6px;overflow:hidden}
+  .ui-object-progressbar .pb-fill{height:100%;background:#4f8cff;transition:width .15s}
+  .ui-object-counter{display:flex;align-items:center;color:#fff;font-variant-numeric:tabular-nums;padding:2px 4px}
+  .ui-object-timer{display:flex;align-items:center;justify-content:center;color:#fff;font-variant-numeric:tabular-nums;
+    background:#1c2433;border:1px solid #33405a;border-radius:6px}
+  .ui-object-image img{width:100%;height:100%;display:block}
+  .img-missing{display:flex;align-items:center;justify-content:center;width:100%;height:100%;
+    border:1px dashed #39445a;color:#5b657a;font-size:11px}
+  .ui-object-shape{display:block}
+  .ui-object-input,.ui-object-slider,.ui-object-toggle,.ui-object-timer{display:flex;align-items:center;padding:0 10px;user-select:none}
+  .rt-disabled{filter:grayscale(.6) brightness(.72);cursor:not-allowed}
+  .up-label{font-weight:600}
+  .up-cost{font-size:.75em;opacity:.85;margin-top:2px}
+  .rt-input{flex:1;min-width:0;background:transparent;border:none;outline:none;color:inherit;padding:0}
+  .rt-input::placeholder{color:#5b657a;opacity:.8}
+  .rt-range{flex:1;min-width:0;height:20px}
+  .rt-switch{flex:none;width:34px;height:19px;border-radius:10px;background:#39445a;position:relative;transition:background .15s}
+  .rt-switch::after{content:"";position:absolute;top:2.5px;left:2.5px;width:14px;height:14px;border-radius:50%;background:#cfd8ea;transition:transform .15s}
+  .rt-switch.on{background:var(--sw-on,#4f8cff)}
+  .rt-switch.on::after{transform:translateX(15px)}
+
+</style>
+</head>
+<body>
+<div id="game-root"></div>
+<div id="tap-to-start">▶ Bubble Rush — click to start</div>
+<script>
+"use strict";
+/* ============ inlined engine (2D Engine Studio export) ============ */
+function uid(prefix = 'id') {
+  return `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-4)}`;
+}
+
+function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
+
+function deepClone(value) {
+  if (typeof structuredClone === 'function') {
+    try { return structuredClone(value); } catch (e) { /* fallback below */ }
+  }
+  return JSON.parse(JSON.stringify(value));
+}
+
+function debounce(fn, ms = 300) {
+  let timer = null;
+  const wrapped = (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; fn(...args); }, ms);
+  };
+  wrapped.cancel = () => { clearTimeout(timer); timer = null; };
+  wrapped.flush = (...args) => { clearTimeout(timer); timer = null; fn(...args); };
+  return wrapped;
+}
+
+function toNumber(value, fallback = 0) {
+  const n = typeof value === 'number' ? value : parseFloat(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+function formatNumber(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return String(n);
+  if (Number.isInteger(n)) return String(n);
+  return String(Math.round(n * 1000) / 1000);
+}
+
+function formatDate(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' +
+         d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+
+function interpolate(text, getVar) {
+  if (typeof text !== 'string' || !text) return '';
+  return text.replace(/\{\{\s*([A-Za-z0-9_ ]+?)\s*\}\}/g, (match, name) => {
+    const value = getVar(name.trim());
+    return value === undefined || value === null ? match : String(value);
+  });
+}
+
+
+function createRenderContext(project, { values = null } = {}) {
+  const byId = new Map(project.variables.map(v => [v.id, v]));
+  const byName = new Map(project.variables.map(v => [v.name, v]));
+
+  const getVarById = id => {
+    if (values && values.has(id)) return values.get(id);
+    const v = byId.get(id);
+    return v ? v.value : 0;
+  };
+  const getVarByName = name => {
+    const v = byName.get(name);
+    return v ? getVarById(v.id) : undefined;
+  };
+  return { project, getVarById, getVarByName };
+}
+
+function applyBox(node, obj) {
+  node.style.left = obj.x + 'px';
+  node.style.top = obj.y + 'px';
+  node.style.width = obj.w + 'px';
+  node.style.height = obj.h + 'px';
+  node.style.zIndex = String(1 + (obj.layer || 0));
+}
+
+
+function objTransform(obj) {
+  const z = obj.z || 0, rx = obj.rotX || 0, ry = obj.rotY || 0, r = obj.rotation || 0;
+  if (!z && !rx && !ry && !r) return '';
+  let t = '';
+  if (z) t += `translateZ(${z}px) `;
+  if (rx) t += `rotateX(${rx}deg) `;
+  if (ry) t += `rotateY(${ry}deg) `;
+  if (r) t += `rotate(${r}deg)`;
+  return t.trim();
+}
+
+function applyVisual(node, obj) {
+  if (obj.bg && obj.bg !== 'transparent') node.style.background = obj.bg;
+  const bw = obj.borderWidth || 0;
+  if (bw > 0) node.style.border = `${bw}px solid ${obj.borderColor || '#000'}`;
+  if (obj.radius) node.style.borderRadius = obj.radius + 'px';
+  node.style.opacity = String(obj.opacity ?? 1);
+  if (obj.blend) node.style.mixBlendMode = obj.blend;
+  if (obj.shadow) node.style.boxShadow = obj.shadow;
+  if (obj.cursor) node.style.cursor = obj.cursor;
+  node.style.transform = objTransform(obj);
+  if (obj.z || obj.rotX || obj.rotY) node.style.transformStyle = 'preserve-3d';
+  if (!obj.visible) node.style.visibility = 'hidden';
+}
+
+const FONT_FAMILIES = {
+  arcade: '"Press Start 2P", monospace',
+  rounded: '"Comic Sans MS", "Trebuchet MS", sans-serif',
+  serif: 'Georgia, "Times New Roman", serif',
+  mono: '"Courier New", monospace',
+  impact: 'Impact, Haettenschweiler, sans-serif',
+  cursive: '"Segoe Script", "Brush Script MT", cursive',
+};
+
+function applyFont(label, obj) {
+  label.style.fontWeight = obj.bold ? '700' : '';
+  label.style.fontStyle = obj.italic ? 'italic' : '';
+  if (obj.fontFamily && FONT_FAMILIES[obj.fontFamily]) label.style.fontFamily = FONT_FAMILIES[obj.fontFamily];
+  const dec = [obj.underline && 'underline', obj.strike && 'line-through'].filter(Boolean).join(' ');
+  if (dec) label.style.textDecoration = dec;
+  if (obj.letterSpacing) label.style.letterSpacing = obj.letterSpacing + 'px';
+  if (obj.lineSpacing) label.style.lineHeight = obj.lineSpacing;
+  if (obj.strokeWidth) label.style.webkitTextStroke = `${obj.strokeWidth}px ${obj.strokeColor || '#000'}`;
+  if (obj.shadow) label.style.textShadow = obj.shadowColor ? `2px 3px 0 ${obj.shadowColor}` : '2px 3px 6px rgba(0,0,0,.75)';
+}
+
+function justifyFor(align) {
+  if (align === 'left') return 'flex-start';
+  if (align === 'right') return 'flex-end';
+  return 'center';
+}
+
+function renderContent(node, obj, ctx, options = {}) {
+  if (obj.type === 'upgrade') obj = Object.assign({}, obj, { type: 'button' }); // legacy alias
+  switch (obj.type) {
+    case 'button': {
+      const label = document.createElement('span');
+      label.className = 'up-label';
+      label.style.fontSize = (obj.fontSize || 16) + 'px';
+      label.style.color = obj.color || '#fff';
+      label.style.textAlign = obj.align || 'center';
+      applyFont(label, obj);
+      label.textContent = interpolate(obj.text || '', ctx.getVarByName);
+      node.appendChild(label);
+
+      // Optional purchase mode: a cost variable turns any button into a buy/upgrade button.
+      if (obj.costVariableId) {
+        const have = toNumber(ctx.getVarById(obj.costVariableId), 0);
+        const cost = toNumber(obj.costAmount, 0);
+        const costLine = document.createElement('span');
+        costLine.className = 'up-cost';
+        costLine.style.color = obj.color || '#fff';
+        costLine.textContent = `Cost: ${formatNumber(cost)} (${formatNumber(have)})`;
+        node.append(costLine);
+        if (have < cost) node.classList.add('rt-disabled');
+      }
+      break;
+    }
+    case 'text': {
+      node.style.justifyContent = justifyFor(obj.align);
+      node.style.fontSize = (obj.fontSize || 16) + 'px';
+      node.style.color = obj.color || '#fff';
+      node.style.textAlign = obj.align || 'left';
+      applyFont(node, obj);
+      node.textContent = interpolate(obj.text || '', ctx.getVarByName);
+      break;
+    }
+    case 'image': {
+      const asset = ctx.project.assets.find(a => a.id === obj.assetId);
+      if (asset) {
+        const img = document.createElement('img');
+        img.src = asset.dataUrl;
+        img.alt = asset.name;
+        img.style.objectFit = obj.fit || 'contain';
+        img.draggable = false;
+        node.appendChild(img);
+      } else {
+        const placeholder = document.createElement('div');
+        placeholder.className = 'img-missing';
+        placeholder.textContent = 'No image';
+        node.appendChild(placeholder);
+      }
+      break;
+    }
+    case 'panel':
+      break;
+    case 'progressbar': {
+      const current = toNumber(ctx.getVarById(obj.valueVarId), 0);
+      const max = obj.maxVarId
+        ? Math.max(1, toNumber(ctx.getVarById(obj.maxVarId), 1))
+        : Math.max(1, toNumber(obj.maxValue, 100));
+      const pct = Math.max(0, Math.min(100, (current / max) * 100));
+      const fill = document.createElement('div');
+      fill.className = 'pb-fill';
+      fill.style.width = pct + '%';
+      fill.style.background = obj.fillColor || '#4f8cff';
+      node.appendChild(fill);
+      break;
+    }
+    case 'counter': {
+      const value = ctx.getVarById(obj.variableId);
+      node.style.justifyContent = justifyFor(obj.align);
+      node.style.fontSize = (obj.fontSize || 24) + 'px';
+      node.style.color = obj.color || '#fff';
+      node.style.textAlign = obj.align || 'left';
+      applyFont(node, obj);
+      const display = `${obj.prefix || ''}${formatNumber(value)}${obj.suffix || ''}`;
+      // setText() on a counter replaces the entire readout (useful for "GAME OVER" messages)
+      node.textContent = obj.text ? interpolate(obj.text, ctx.getVarByName) : display;
+      break;
+    }
+    case 'shape': {
+      if (obj.kind === 'ellipse') node.style.borderRadius = '50%';
+      else if (obj.kind === 'triangle') node.style.clipPath = 'polygon(50% 0%, 100% 100%, 0% 100%)';
+      else if (obj.kind === 'diamond') node.style.clipPath = 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)';
+      else if (obj.kind === 'pentagon') node.style.clipPath = 'polygon(50% 0%, 100% 38%, 81% 100%, 19% 100%, 0% 38%)';
+      else if (obj.kind === 'hexagon') node.style.clipPath = 'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)';
+      else if (obj.kind === 'star') node.style.clipPath = 'polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)';
+      else if (obj.kind === 'arrow') node.style.clipPath = 'polygon(0% 35%, 60% 35%, 60% 0%, 100% 50%, 60% 100%, 60% 65%, 0% 65%)';
+      break;
+    }
+    case 'input': {
+      node.style.justifyContent = 'center';
+      const input = document.createElement('input');
+      input.className = 'rt-input';
+      input.type = 'text';
+      input.placeholder = obj.placeholder || '';
+      input.style.fontSize = (obj.fontSize || 14) + 'px';
+      input.style.color = obj.color || '#fff';
+      const bound = ctx.getVarById(obj.variableId);
+      input.value = bound === undefined || bound === null ? '' : String(bound);
+      if (!options.interactive) input.disabled = true;
+      node.appendChild(input);
+      break;
+    }
+    case 'slider': {
+      node.style.justifyContent = 'center';
+      const range = document.createElement('input');
+      range.className = 'rt-range';
+      range.type = 'range';
+      range.min = String(obj.min ?? 0);
+      range.max = String(obj.max ?? 100);
+      range.step = String(obj.step ?? 1);
+      range.value = String(toNumber(ctx.getVarById(obj.variableId), toNumber(obj.min, 0)));
+      range.style.accentColor = obj.fillColor || '#4f8cff';
+      if (!options.interactive) range.disabled = true;
+      node.appendChild(range);
+      break;
+    }
+    case 'toggle': {
+      node.style.flexDirection = 'row';
+      node.style.alignItems = 'center';
+      node.style.gap = '8px';
+      node.style.justifyContent = 'flex-start';
+      const sw = document.createElement('span');
+      // state comes from the bound variable when there is one; otherwise from the
+      // toggle's own on/off flag — an unbound toggle must still work (audit v2.6)
+      const bound = obj.variableId ? ctx.getVarById(obj.variableId) : undefined;
+      const on = bound === undefined ? obj.on === true : (bound === true || (typeof bound === 'number' && bound !== 0));
+      sw.className = 'rt-switch' + (on ? ' on' : '');
+      sw.style.setProperty('--sw-on', obj.fillColor || '#4f8cff');
+      const lab = document.createElement('span');
+      lab.style.fontSize = (obj.fontSize || 14) + 'px';
+      lab.style.color = obj.color || '#fff';
+      lab.textContent = interpolate(obj.text || '', ctx.getVarByName);
+      node.append(sw, lab);
+      break;
+    }
+    case 'timer': {
+      node.style.justifyContent = justifyFor(obj.align);
+      node.style.fontSize = (obj.fontSize || 22) + 'px';
+      node.style.color = obj.color || '#fff';
+      const t = Math.max(0, Math.ceil(toNumber(obj.seconds, 0)));
+      const mm = Math.floor(t / 60), ss = t % 60;
+      const disp = document.createElement('span');
+      disp.className = 'timer-text';
+      disp.textContent = `${mm}:${String(ss).padStart(2, '0')}`;
+      node.appendChild(disp);
+      break;
+    }
+    case 'trigger': {
+      // editor-only visual: dashed zone with target label (hidden at Play)
+      node.style.borderStyle = 'dashed';
+      node.style.display = 'flex';
+      node.style.alignItems = 'center';
+      node.style.justifyContent = 'center';
+      node.style.color = '#b197fc';
+      node.style.fontSize = '10px';
+      node.textContent = obj.targetName ? '▸ ' + obj.targetName : 'trigger';
+      break;
+    }
+    case 'emitter': {
+      node.style.display = 'flex';
+      node.style.alignItems = 'center';
+      node.style.justifyContent = 'center';
+      node.textContent = '✦';
+      node.style.color = obj.colors ? String(obj.colors).split(',')[0].trim() : '#ffd76e';
+      node.style.fontSize = Math.min(16, Math.max(10, toNumber(obj.size, 6) + 6)) + 'px';
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+function buildObjectElement(obj, ctx, options = {}) {
+  const node = document.createElement('div');
+  const type = obj.type === 'upgrade' ? 'button' : obj.type; // legacy alias
+  node.className = `ui-object ui-object-${type}`;
+  node.dataset.objectId = obj.id;
+  applyBox(node, obj);
+  applyVisual(node, obj);
+  if (options.forceVisible) node.style.visibility = 'visible';
+  renderContent(node, obj, ctx, options);
+  return node;
+}
+
+const VARIABLE_TYPES = ['number', 'text', 'boolean'];
+
+const TYPE_DEFS = {
+  button: {
+    label: 'Button', icon: 'button',
+    defaults: {
+      w: 180, h: 56, bg: '#2b3b5e', borderColor: '#40598c', borderWidth: 1, radius: 8,
+      text: 'Click Me', fontSize: 18, color: '#e6ecf7', align: 'center',
+      costVariableId: null, costAmount: 0,
+    },
+  },
+  text: {
+    label: 'Text', icon: 'text',
+    defaults: {
+      w: 220, h: 32, bg: 'transparent', borderColor: '#000000', borderWidth: 0, radius: 0,
+      text: 'Text', fontSize: 18, color: '#e6ecf7', align: 'left',
+    },
+  },
+  image: {
+    label: 'Image', icon: 'image',
+    defaults: { w: 128, h: 128, bg: 'transparent', borderColor: '#000000', borderWidth: 0, radius: 0, assetId: null, fit: 'contain' },
+  },
+  panel: {
+    label: 'Panel', icon: 'panel',
+    defaults: { w: 320, h: 200, bg: '#171c27', borderColor: '#2a3243', borderWidth: 1, radius: 10 },
+  },
+  progressbar: {
+    label: 'Progress Bar', icon: 'progress',
+    defaults: {
+      w: 240, h: 20, bg: '#1a2030', borderColor: '#2a3243', borderWidth: 1, radius: 10,
+      fillColor: '#4f8cff', valueVarId: null, maxVarId: null, maxValue: 100,
+    },
+  },
+  counter: {
+    label: 'Counter', icon: 'counter',
+    defaults: {
+      w: 200, h: 40, bg: 'transparent', borderColor: '#000000', borderWidth: 0, radius: 0,
+      text: '', fontSize: 24, color: '#e6ecf7', align: 'left',
+      variableId: null, prefix: '', suffix: '',
+    },
+  },
+  shape: {
+    label: 'Shape', icon: 'shape',
+    defaults: { w: 120, h: 80, bg: '#4f8cff', borderColor: '#000000', borderWidth: 0, radius: 0, kind: 'rect' },
+  },
+  input: {
+    label: 'Input', icon: 'input',
+    defaults: {
+      w: 200, h: 36, bg: '#1a2030', borderColor: '#2a3243', borderWidth: 1, radius: 6,
+      variableId: null, placeholder: 'Type…', fontSize: 14, color: '#e6ecf7',
+    },
+  },
+  slider: {
+    label: 'Slider', icon: 'slider',
+    defaults: {
+      w: 220, h: 32, bg: 'transparent', borderColor: '#000000', borderWidth: 0, radius: 0,
+      variableId: null, min: 0, max: 100, step: 1, fillColor: '#4f8cff',
+    },
+  },
+  toggle: {
+    label: 'Toggle', icon: 'toggle',
+    defaults: {
+      w: 180, h: 36, bg: 'transparent', borderColor: '#000000', borderWidth: 0, radius: 0,
+      variableId: null, text: 'Enabled', fontSize: 14, color: '#e6ecf7', fillColor: '#4f8cff',
+    },
+  },
+  timer: {
+    label: 'Timer', icon: 'timer',
+    defaults: {
+      w: 160, h: 44, bg: '#171c27', borderColor: '#2a3243', borderWidth: 1, radius: 8,
+      fontSize: 22, color: '#e6ecf7', align: 'center',
+      mode: 'countdown', seconds: 30, autoStart: true,
+    },
+  },
+  trigger: {
+    label: 'Trigger Zone', icon: 'alert',
+    defaults: {
+      w: 120, h: 120, bg: 'transparent', borderColor: '#b197fc', borderWidth: 1, radius: 4,
+      targetName: '',
+    },
+  },
+  emitter: {
+    label: 'Emitter', icon: 'shape',
+    defaults: {
+      w: 20, h: 20, bg: '#2a3243', borderColor: '#3a465c', borderWidth: 1, radius: 10,
+      rate: 20, life: 0.8, speed: 90, spread: 40, angle: -90, size: 6, gravity: 200,
+      colors: '#ffd76e,#ff9e6b', running: true,
+    },
+  },
+  folder: {
+    // Editor-only organizer: never renders, never exports, never runs physics.
+    label: 'Folder', icon: 'folder',
+    defaults: { w: 1, h: 1, bg: 'transparent', folderId: null },
+  },
+};
+
+function uniqueName(project, base) {
+  const taken = new Set(project.objects.map(o => o.name));
+  if (!taken.has(base)) return base;
+  let i = 2;
+  while (taken.has(`${base} ${i}`)) i++;
+  return `${base} ${i}`;
+}
+
+function createObject(type, project, overrides = {}) {
+  const def = TYPE_DEFS[type];
+  if (!def) throw new Error(`Unknown object type: ${type}`);
+  const maxLayer = project.objects.reduce((m, o) => Math.max(m, o.layer || 0), 0);
+  const object = {
+    id: uid('obj'),
+    type,
+    x: 40,
+    y: 40,
+    layer: maxLayer + 1,
+    visible: true,
+    opacity: 1,
+    ...deepClone(def.defaults),
+    scene: 'main', groupId: null, persist: false, gravity: 0, vx: 0, vy: 0, bounce: false, rotation: 0, z: 0, rotX: 0, rotY: 0,
+    locked: false, folderId: null,
+    ...overrides,
+  };
+  object.name = overrides.name || uniqueName(project, def.label);
+  return object;
+}
+function cloneObject(obj, project, overrides = {}) {
+  const copy = normalizeObject({ ...deepClone(obj), ...overrides,
+    id: uid('obj'),
+    name: overrides.name || uniqueName(project, obj.name),
+    x: (obj.x || 0) + 24, y: (obj.y || 0) + 24,
+  });
+  copy.codeScripts = (copy.codeScripts || []).map(s => ({ ...s, id: uid('scr'), _broken: undefined }));
+  project.objects.push(copy);
+  return copy;
+}
+
+function createVariable(project, { name, type = 'number', value = 0 } = {}) {
+  const taken = new Set(project.variables.map(v => v.name));
+  let finalName = name || 'Variable';
+  let i = 2;
+  while (taken.has(finalName)) finalName = `${name || 'Variable'}${i++}`;
+  return { id: uid('var'), name: finalName, type, value: coerceVarValue(value, type) };
+}
+
+function coerceVarValue(value, type) {
+  if (type === 'number') return toNumber(value, 0);
+  if (type === 'boolean') return value === true || value === 'true';
+  return value === null || value === undefined ? '' : String(value);
+}
+
+function createEvent(project, overrides = {}) {
+  const firstButton = project.objects.find(o => o.type === 'button');
+  return {
+    id: uid('evt'),
+    name: 'New Event',
+    trigger: 'click',
+    targetId: firstButton ? firstButton.id : (project.objects[0]?.id ?? null),
+    conditions: [],
+    actions: [],
+    ...overrides,
+  };
+}
+
+function createCondition(project) {
+  return {
+    id: uid('cond'),
+    variableId: project.variables[0]?.id ?? null,
+    operator: '>=',
+    value: '0',
+  };
+}
+
+function createAction(project, type = 'add') {
+  const base = { id: uid('act'), type };
+  switch (type) {
+    case 'add': case 'subtract': case 'set': case 'multiply':
+      return { ...base, variableId: project.variables[0]?.id ?? null, value: '1' };
+    case 'updateText':
+      return { ...base, objectId: project.objects.find(o => o.type === 'text' || o.type === 'counter')?.id ?? null, text: '' };
+    case 'show': case 'hide':
+      return { ...base, objectId: project.objects[0]?.id ?? null };
+    case 'setProperty':
+      return { ...base, objectId: project.objects[0]?.id ?? null, property: 'opacity', value: '1' };
+    case 'code':
+      return { ...base, code: '' };
+    default:
+      return base;
+  }
+}
+
+function createProject(name = 'Untitled Game') {
+  const now = Date.now();
+  return {
+    id: uid('proj'),
+    name,
+    schemaVersion: 1,
+    createdAt: now,
+    updatedAt: now,
+    settings: { width: 960, height: 600, background: '#12161f', showGrid: true, gridSize: 10, snap: true, volume: 1, gravityScale: 1, startScene: '', worldWidth: 0, worldHeight: 0 },
+    scripts: { onStart: '', onUpdate: '', onClick: '', onKey: '', onScene: '' },
+    scenes: [{ id: 'main', name: 'main', width: 960, height: 600, background: '#12161f' }],
+    groups: [],
+    variables: [],
+    objects: [],
+    events: [],
+    assets: [],
+  };
+}
+
+const OBJECT_NUMBER_FIELDS = ['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'min', 'max', 'step', 'seconds', 'rotation', 'gravity', 'vx', 'vy', 'letterSpacing', 'lineSpacing', 'strokeWidth', 'z', 'rotX', 'rotY', 'rate', 'life', 'speed', 'spread', 'angle', 'size'];
+function normalizeBlocks(raw) {
+  if (!Array.isArray(raw)) return null;
+  return raw
+    .filter(b => b && typeof b === 'object' && typeof b.type === 'string' && b.type)
+    .map(b => {
+      const block = { ...b, id: typeof b.id === 'string' && b.id ? b.id : uid('blk') };
+      block.fields = b.fields && typeof b.fields === 'object' && !Array.isArray(b.fields) ? { ...b.fields } : {};
+      if (b.children !== undefined) block.children = normalizeBlocks(b.children) || [];
+      if (b.elseChildren !== undefined) block.elseChildren = normalizeBlocks(b.elseChildren) || [];
+      return block;
+    });
+}
+
+function normalizeObject(raw) {
+  let type = raw.type === 'upgrade' ? 'button' : raw.type; // legacy: upgrade merged into button
+  if (!TYPE_DEFS[type]) type = 'panel';
+  const def = TYPE_DEFS[type].defaults;
+  const object = { ...deepClone(def), ...raw };
+  object.id = raw.id || uid('obj');
+  object.type = type;
+  // S7 fix (2026-12): only the LEGACY upgrade→button migration renames the
+  // default "Upgrade Button"; a user-chosen name must survive normalization.
+  const legacyUpgrade = raw.type === 'upgrade';
+  let nm = typeof object.name === 'string' && object.name ? object.name : '';
+  if (legacyUpgrade && nm === 'Upgrade Button') nm = '';
+  object.name = nm || TYPE_DEFS[type].label;
+  for (const field of OBJECT_NUMBER_FIELDS) {
+    if (object[field] !== undefined) object[field] = toNumber(object[field], def[field] ?? 0);
+  }
+  object.w = Math.max(1, object.w);
+  object.h = Math.max(1, object.h);
+  object.visible = object.visible !== false;
+  object.rotation = ((object.rotation % 360) + 360) % 360;
+  object.opacity = Math.min(1, Math.max(0, object.opacity ?? 1));
+  object.layer = Math.round(object.layer ?? 1);
+  const sc = raw.scripts && typeof raw.scripts === 'object' ? raw.scripts : {};
+  // Script children (Roblox-style). Legacy per-object hook strings migrate in.
+  const HOOKS = ['init', 'click', 'update', 'hover', 'unhover', 'enter', 'exit'];
+  const kids = Array.isArray(raw.codeScripts)
+    ? raw.codeScripts.filter(s => s && typeof s === 'object').map(s => {
+        const rec = {
+          id: s.id || uid('scr'),
+          name: typeof s.name === 'string' && s.name ? s.name : 'Script',
+          hook: HOOKS.includes(s.hook) ? s.hook : 'update',
+          code: String(s.code ?? ''),
+          lang: s.lang === 'lua' ? 'lua' : 'js',
+        };
+        const blocks = normalizeBlocks(s.blocks);
+        if (blocks) rec.blocks = blocks;
+        return rec;
+      })
+    : [];
+  for (const hook of HOOKS) {
+    // S1 fix (2026-12): migrate a legacy hook string only when no codeScripts
+    // entry already covers this hook — previously both existed and click hooks
+    // fired twice on migrated projects.
+    if (!String(sc[hook] ?? '').trim()) continue;
+    if (kids.some(s => s.hook === hook)) continue;
+    kids.push({
+      id: uid('scr'),
+      name: HOOK_LABEL[hook] || 'Script',
+      hook, code: String(sc[hook]),
+    });
+  }
+  object.codeScripts = kids;
+  object.scene = typeof raw.scene === 'string' && raw.scene ? raw.scene : 'main';
+  object.groupId = typeof raw.groupId === 'string' ? raw.groupId : null;
+  object.persist = raw.persist === true;
+  object.tags = Array.isArray(raw.tags) ? raw.tags.map(String) : [];
+  object.blend = typeof raw.blend === 'string' ? raw.blend : '';
+  object.shadow = typeof raw.shadow === 'string' ? raw.shadow : '';
+  object.cursor = typeof raw.cursor === 'string' ? raw.cursor : '';
+  object.bounce = !!raw.bounce;
+  return object;
+}
+
+const HOOK_LABEL = { init: 'On create', click: 'On click', update: 'Every frame', hover: 'On hover', unhover: 'On unhover' };
+function normalizeProject(raw) {
+  const project = deepClone(raw || {});
+  if (!project.id) project.id = uid('proj');
+  project.name = typeof project.name === 'string' && project.name.trim() ? project.name : 'Untitled Game';
+  project.createdAt = project.createdAt || Date.now();
+  project.updatedAt = project.updatedAt || project.createdAt;
+  project.settings = Object.assign(
+    { width: 960, height: 600, background: '#12161f', showGrid: true, gridSize: 10, snap: true, volume: 1, gravityScale: 1, startScene: '', worldWidth: 0, worldHeight: 0 },
+    project.settings || {}
+  );
+  project.settings.width = Math.max(160, toNumber(project.settings.width, 960));
+  project.settings.height = Math.max(120, toNumber(project.settings.height, 600));
+  project.settings.gridSize = Math.max(2, toNumber(project.settings.gridSize, 10));
+  project.settings.snap = project.settings.snap !== false;
+  project.settings.volume = Math.min(1, Math.max(0, toNumber(project.settings.volume, 1)));
+  project.settings.gravityScale = Math.min(3, Math.max(0, toNumber(project.settings.gravityScale, 1)));
+  project.settings.startScene = String(project.settings.startScene ?? '');
+
+  // dashboard organization metadata (v2.7)
+  project.favorite = project.favorite === true;
+  project.folder = typeof project.folder === 'string' ? project.folder.slice(0, 40) : '';
+  project.color = /^#[0-9a-f]{6}$/i.test(project.color || '') ? project.color : '';
+
+  // groups (editor folders)
+  project.groups = Array.isArray(project.groups)
+    ? project.groups.filter(g => g && typeof g === 'object')
+        .map(g => ({ id: g.id || uid('grp'), name: String(g.name || 'Group'), scene: String(g.scene || 'main') }))
+    : [];
+
+  // scenes: objects carry a scene NAME; each named scene has its own size + background
+  if (!Array.isArray(project.scenes) || !project.scenes.length) project.scenes = [];
+  const sceneNames = [...new Set((project.objects || []).map(o => (typeof o.scene === 'string' && o.scene) || 'main'))];
+  if (!sceneNames.length) sceneNames.push('main');
+  for (const sc of project.scenes) {
+    sc.id = sc.id || uid('scn');
+    sc.name = String(sc.name || 'Scene');
+    sc.width = Math.min(8192, Math.max(160, toNumber(sc.width, project.settings.width)));
+    sc.height = Math.min(8192, Math.max(120, toNumber(sc.height, project.settings.height)));
+    sc.background = typeof sc.background === 'string' ? sc.background : project.settings.background;
+  }
+  for (const n of sceneNames) {
+    if (!project.scenes.some(sc => sc.name.toLowerCase() === n.toLowerCase()))
+      project.scenes.push({ id: n === 'main' ? 'main' : uid('scn'), name: n, width: project.settings.width, height: project.settings.height, background: project.settings.background });
+  }
+  // drop duplicate scene names (keep first)
+  project.scenes = project.scenes.filter((sc, i) => project.scenes.findIndex(x => x.name.toLowerCase() === sc.name.toLowerCase()) === i);
+
+  const sc = project.scripts && typeof project.scripts === 'object' ? project.scripts : {};
+  project.scripts = {
+    onStart: String(sc.onStart ?? sc.init ?? ''),
+    onUpdate: String(sc.onUpdate ?? sc.update ?? ''),
+    onClick: String(sc.onClick ?? ''),
+    onKey: String(sc.onKey ?? ''),
+    onScene: String(sc.onScene ?? ''),
+    lang: sc.lang === 'lua' ? 'lua' : 'js',
+  };
+  for (const key of ['onStart', 'onUpdate', 'onClick', 'onKey', 'onScene']) {
+    const blocks = normalizeBlocks(sc[key + 'Blocks']);
+    if (blocks) project.scripts[key + 'Blocks'] = blocks;
+  }
+
+  const seenVarIds = new Set();
+  project.variables = Array.isArray(project.variables)
+    ? project.variables
+        .filter(v => v && typeof v === 'object')
+        .map(v => ({
+          id: v.id && !seenVarIds.has(v.id) ? (seenVarIds.add(v.id), v.id) : (() => { const id = uid('var'); seenVarIds.add(id); return id; })(),
+          name: typeof v.name === 'string' && v.name ? v.name : 'Variable',
+          type: VARIABLE_TYPES.includes(v.type) ? v.type : 'number',
+          value: coerceVarValue(v.value, VARIABLE_TYPES.includes(v.type) ? v.type : 'number'),
+        }))
+    : [];
+
+  const seenObjIds = new Set();
+  project.objects = Array.isArray(project.objects)
+    ? project.objects
+        .filter(o => o && typeof o === 'object' && o.type)
+        .map(o => {
+          const obj = normalizeObject(o);
+          if (seenObjIds.has(obj.id)) obj.id = uid('obj');
+          seenObjIds.add(obj.id);
+          return obj;
+        })
+    : [];
+
+  project.events = Array.isArray(project.events)
+    ? project.events.filter(e => e && typeof e === 'object').map(e => ({
+        id: e.id || uid('evt'),
+        name: typeof e.name === 'string' && e.name ? e.name : 'Event',
+        trigger: e.trigger === 'start' ? 'start' : 'click',
+        targetId: e.targetId ?? null,
+        conditions: Array.isArray(e.conditions) ? e.conditions.map(c => ({
+          id: c.id || uid('cond'),
+          variableId: c.variableId ?? null,
+          operator: ['>', '<', '==', '>=', '<=', '!='].includes(c.operator) ? c.operator : '>=',
+          value: c.value ?? '0',
+        })) : [],
+        actions: Array.isArray(e.actions) ? e.actions.filter(a => a && a.type).map(a => ({ ...a, id: a.id || uid('act') })) : [],
+      }))
+    : [];
+
+  project.assets = Array.isArray(project.assets)
+    ? project.assets.filter(a => a && a.id && a.dataUrl).map(a => ({
+        id: a.id, name: a.name || 'Asset', dataUrl: a.dataUrl, width: a.width || 0, height: a.height || 0,
+      }))
+    : [];
+
+  return project;
+}
+
+const getObjectById = (project, id) => project.objects.find(o => o.id === id) || null;
+const getVariableById = (project, id) => project.variables.find(v => v.id === id) || null;
+const getVariableByName = (project, name) => project.variables.find(v => v.name === name) || null;
+
+
+function el(tag, props = {}, children = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') n.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(n.style, v);
+    else if (k === 'style') n.setAttribute('style', v);
+    else if (k === 'text') n.textContent = v;
+    else if (k === 'html') n.innerHTML = v;
+    else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined) n.setAttribute(k, v);
+  }
+  for (const c of [].concat(children || [])) if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  return n;
+}
+
+
+
+function luaToJs(src) {
+  // ---- protect string literals so we never rewrite inside them ----
+  const strings = [];
+  let code = String(src).replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, m => {
+    strings.push(m);
+    return `\u0001${strings.length - 1}\u0001`;
+  });
+
+  // ---- comments ----
+  code = code.replace(/\u0001\d+\u0001/g, m => m) // no-op, keep placeholders
+    .replace(/--\[\[[\s\S]*?\]\]/g, '/* */')
+    .replace(/--[^\n]*/g, m => '//' + m.slice(2));
+
+  // ---- table constructors: list tables → arrays; hash tables → JS objects ----
+  code = convertTables(code);
+
+  // ---- numeric for + generic for ----
+  code = code.replace(/\bfor\s+([A-Za-z_]\w*)\s*=\s*([^=]+?),\s*([^,]+?)(?:,\s*([^,]+?))?\s+do\b/g,
+    (_, v, a, b, step) => {
+      const st = step ? Number(step) || step : '1';
+      const up = !step || Number(st) > 0;
+      return `for (let ${v} = ${a.trim()}; ${v} ${up ? '<=' : '>='} ${b.trim()}; ${v} += ${st}) {`;
+    });
+  code = code.replace(/\bfor\s+_\s*,\s*([A-Za-z_]\w*)\s+in\s+ipairs\(([^)]*)\)\s+do\b/g,
+    (_, v, t) => `for (const ${v} of ${t}) {`);
+  code = code.replace(/\bfor\s+([A-Za-z_]\w*)\s+in\s+ipairs\(([^)]*)\)\s+do\b/g,
+    (_, v, t) => `for (const ${v} of ${t}) {`);
+  code = code.replace(/\bfor\s+([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s+in\s+pairs\(([^)]*)\)\s+do\b/g,
+    (_, k, v, t) => `for (const ${k} in ${t}) { const ${v} = ${t}[${k}];`); // end's } closes it
+
+  // ---- one-word operators & keywords ----
+  code = code
+    .replace(/\blocal\s+function\b/g, 'function')
+    .replace(/\blocal\b/g, 'let')
+    .replace(/\bnil\b/g, 'null')
+    .replace(/~=/g, '!=')
+    .replace(/\band\b/g, '&&')
+    .replace(/\bor\b/g, '||')
+    .replace(/\bnot\s+/g, '!')
+    .replace(/\bprint\b/g, 'log')
+    .replace(/\bfunction\s*(\([^)]*\))/g, 'function $1 {') // B5 fix (2026-12): anonymous functions — local f = function(x) ... end
+    .replace(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*$/gm, 'function $1($2) {');
+  // Lua uses `then`, `do`, `end`, `repeat`, `until`; elseif/else via placeholders
+  // so generated "else" text is never re-matched.
+  code = code
+    .replace(/\bthen\b/g, '{')
+    .replace(/\bdo\b/g, '{')
+    .replace(/^(\s*)elseif\s+([^\n]+?)\s*\{\s*$/gm, '$1\u0002EI $2\u0002')
+    .replace(/^(\s*)else\s*$/gm, '$1\u0002EL\u0002')
+    .replace(/\u0002EI\s+(.*?)\u0002/g, '} else if ($1) {')
+    .replace(/\u0002EL\u0002/g, '} else {')
+    .replace(/\brepeat\b/g, 'do {')
+    .replace(/\buntil\s+([^\n{}]+?)\s*$/gm, '} while (!($1));')
+    .replace(/\bend\b/g, '}');
+
+  // wrap bare if/while conditions in parens: "if x > 5 {" → "if (x > 5) {"
+  code = code.replace(/^(\s*)if\s+([^\n{]+?)\s*\{/gm, '$1if ($2) {');
+  code = code.replace(/^(\s*)while\s+([^\n{]+?)\s*\{/gm, '$1while ($2) {');
+
+  // ---- concat & length ----
+  code = code.replace(/\.\.(?=\s*\S)/g, m => m) // placeholder pass
+    .replace(/(\s*)\.\.\s*/g, (m, sp) => (m.includes('...') ? m : ' + '));
+  code = code.replace(/#([A-Za-z_$][\w$.]*(?:\([^)]*\))?(?:\.[A-Za-z_$][\w$]*)*)/g, '($1).length');
+
+  // ---- Lua standard library bits ----
+  code = code
+    .replace(/\bmath\.ceil\b/g, 'Math.ceil')
+    .replace(/\bmath\.floor\b/g, 'Math.floor')
+    .replace(/\bmath\.abs\b/g, 'Math.abs')
+    .replace(/\bmath\.sqrt\b/g, 'Math.sqrt')
+    .replace(/\bmath\.round\b/g, 'Math.round')
+    .replace(/\bmath\.max\b/g, 'Math.max')
+    .replace(/\bmath\.min\b/g, 'Math.min')
+    .replace(/\bmath\.random\s*\(([^,()]+)\s*,\s*([^)]+)\)/g, 'randInt($1, $2)') // Lua's math.random(a,b) = integer in [a,b]
+    .replace(/\bmath\.random\b/g, 'Math.random')
+    .replace(/\btable\.insert\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)/g, '$1.splice(($2) - 1, 0, $3)') // 3-arg: insert at position (1-based)
+    .replace(/\btable\.insert\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)/g, '$1.push($2)')
+    .replace(/\btable\.remove\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)/g, '$1.splice(($2) - 1, 1)[0]') // 2-arg: remove at position
+    .replace(/\btable\.remove\(\s*([^)]+?)\s*\)/g, '$1.pop()');
+
+  // ---- Lua-style blocking wait ----
+  code = code.replace(/\bwait\(/g, 'await wait(');
+
+  // ---- restore strings; Lua string escapes are close enough to JS ----
+  code = code.replace(/\u0001(\d+)\u0001/g, (_, i) => strings[Number(i)]);
+
+  return code;
+}
+function convertTables(code) {
+  let out = '';
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (c !== '{') { out += c; continue; }
+    let depth = 1, j = i + 1;
+    while (j < code.length && depth) {
+      if (code[j] === '{') depth++;
+      else if (code[j] === '}') depth--;
+      j++;
+    }
+    const inner = code.slice(i + 1, j - 1);
+    const isHash = hasTopLevelAssign(inner) || /\[[^\]]+\]\s*=/.test(inner);
+    if (inner.trim() === '') {
+      out += code.slice(i, j);
+    } else if (isHash) {
+      // B6 fix (2026-12): recurse so nested literals convert too: { {1,2}, k = {a=1} }
+      const objBody = convertTables(inner)
+        .replace(/\[([^\]]+)\]\s*=(?!=)/g, '[$1]: ')
+        .replace(/(^|[,\s])([A-Za-z_$][\w$]*)\s*=(?!=)/g, '$1$2: ');
+      out += '{' + objBody + '}';
+    } else {
+      out += '[' + convertTables(inner) + ']'; // B6: nested tables inside list constructors
+    }
+    i = j - 1;
+  }
+  return out;
+}
+function hasTopLevelAssign(inner) {
+  let depth = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === '=' && depth === 0 && inner[i + 1] !== '=') {
+      let k = i - 1;
+      while (k >= 0 && /\s/.test(inner[k])) k--;
+      if (k < 0) continue;
+      const pc = inner[k];
+      // a real `key =` / `"key" =` / `[expr] =` assignment ends in a name-ish char
+      if (/[\w\])"']/.test(pc) || pc === '\u0001') return true;
+    }
+  }
+  return false;
+}
+
+
+const NUMBER_PROPS = new Set(['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'seconds', 'min', 'max', 'step', 'rotation', 'z', 'rotX', 'rotY']);
+const MAX_ACTIONS_PER_EVENT = 200; // guard against accidental cascades
+const WIDGET_TYPES = new Set(['input', 'slider', 'toggle']);
+class GameRuntime {
+  constructor(sourceProject, { onError = () => {}, onScene = null, onInteract = null } = {}) {
+    this.onError = onError;
+    this.opts = { onScene, onInteract };
+    this.source = sourceProject;
+    this.mountHost = null;
+    this.destroyed = false;
+    this.stage = null;
+    this._fnCache = new Map();
+    this._raf = null;
+    this.time = 0;
+    this.resetState();
+  }
+
+  /* ================= lifecycle ================= */
+
+  resetState() {
+    this.project = deepClone(this.source);
+    // folders are editor-only organizers — the game never sees them
+    this.project.objects = this.project.objects.filter(o => o.type !== 'folder');
+    this._gameUpdateBroken = false;
+    this._gameUpdateErrors = 0;
+    for (const o of this.project.objects) o.codeScripts?.forEach(s => { s._broken = false; });
+    this.values = new Map(this.project.variables.map(v => [v.id, v.value]));
+    this.textOverrides = new Map(); // objectId -> runtime text override
+    for (const o of this.project.objects) {
+      if (o.type === 'timer') { o.seconds = toNumber(o.seconds, 0); o.running = !!o.autoStart; }
+    }
+    this.dirty = false;
+    this.nodes = new Map(); // objectId -> live DOM node (incremental refresh)
+    this._objMapStale = true; // fresh clone → rebuild the name index on next obj() call
+    this._prevValues = new Map(this.values);
+    this._scene = null;
+    this._gameUpdateBroken = false; this._gameUpdateErrors = 0;
+    // "brain" object for game-wide scripts: self._x in On start/On update persists across frames
+    this.gameSelf = { name: 'Game' };
+  }
+
+  mount(host) {
+    this.unmount();
+    this.mountHost = host;
+    const { width, height, background } = this.project.settings;
+    const bg0 = this.bgFor(this.dims().background);
+    this.stage = el('div', {
+      class: 'rt-stage',
+      style: { width: width + 'px', height: height + 'px', backgroundColor: bg0.color, backgroundImage: bg0.image },
+    });
+    // world layer: everything moves inside it; the camera translates this div
+    this.world = el('div', { class: 'rt-world', style: { position: 'absolute', left: '0', top: '0', width: '0', height: '0' } });
+    this.particleLayer = el('div', { class: 'rt-particles', style: { position: 'absolute', left: '0', top: '0', width: '0', height: '0' } });
+    this.world.appendChild(this.particleLayer);
+    this.stage.appendChild(this.world);
+    this.camera = { x: 0, y: 0, shake: 0, _target: null, _smooth: 5 };
+    this.particles = [];
+    this._triggerIn = new Map();
+    this.stage.addEventListener('click', e => this.onStageClick(e));
+    this.mouse = { x: 0, y: 0, down: false }; // {x, y, down} in stage coords — ALWAYS an object, scripts can read it on frame 1
+    this._onStageMove = e => {
+      const r = this.stage.getBoundingClientRect();
+      const sc = r.width / this.dims().width || 1;
+      this.mouse.x = (e.clientX - r.left) / sc;
+      this.mouse.y = (e.clientY - r.top) / sc;
+      this.updateHover();
+    };
+    this._onStageLeave = () => { this.mouse.down = false; };
+    this._onStageUp = () => { this.mouse.down = false; };
+    this.stage.addEventListener('mousemove', this._onStageMove);
+    this.stage.addEventListener('mouseup', this._onStageUp);
+    // touch → same mouse API (mobile support for every game, no code changes)
+    this._onTouchMove = e => {
+      const t = e.touches[0] || e.changedTouches[0];
+      if (t) this._onStageMove(t);
+      if (e.cancelable) e.preventDefault(); // no page scroll while playing
+    };
+    this._onTouchStart = e => { this._onTouchMove(e); this.mouse.down = true; };
+    this._onTouchEnd = e => { this._onTouchMove(e); this.mouse.down = false; };
+    this.stage.addEventListener('touchstart', this._onTouchStart, { passive: false });
+    this.stage.addEventListener('touchmove', this._onTouchMove, { passive: false });
+    this.stage.addEventListener('touchend', this._onTouchEnd);
+    this.stage.addEventListener('touchcancel', this._onTouchEnd);
+    window.addEventListener('mouseup', this._onStageUp); // release outside the stage still counts
+    this.stage.addEventListener('mousedown', e => { this._onStageMove(e); this.mouse.down = true; });
+    this.stage.addEventListener('mouseleave', this._onStageLeave);
+    this.stage.addEventListener('input', e => this.onStageInput(e));
+    host.appendChild(this.stage);
+    this._keys = new Set();
+    this._pressed = new Set();
+    window.addEventListener('keydown', this._onKey = e => this.onKey(e, true));
+    window.addEventListener('keyup', this._onKeyUp = e => this.onKey(e, false));
+    this.render();
+    // SCENE OWNERSHIP at boot: objects belong to one scene unless persist.
+    // Applies even with no startScene set — scenes are a partition, not opt-in.
+    {
+      const start = this.project.settings.startScene || this.sceneFirstName();
+      if (start && this.sceneExists(start)) this.gotoScene(start, { silent: true });
+      else for (const o of this.project.objects) o.visible = (o.scene || 'main') === 'main' || o.persist === true;
+    }
+    window.__rt = this; // debug handle for console/automation
+    this.runInitScripts();
+    this.runStartEvents();
+    this.startLoop();
+  }
+
+  sceneByName(name) {
+    const scenes = this.project.scenes || [];
+    return scenes.find(sc => sc.name === String(name)) || scenes.find(sc => sc.name.toLowerCase() === String(name).toLowerCase()) || scenes.find(sc => sc.name.toLowerCase() === 'main') || null;
+  }
+
+  sceneFirstName() {
+    const s = (this.project.scenes || [])[0];
+    return s ? s.name : '';
+  }
+
+  /** Current view size = active scene size (falls back to project settings). */
+  bgFor(value) {
+    // "img:<assetId>" → tiled/cover image background from the project's assets
+    const s = String(value || '');
+    if (s.startsWith('img:')) {
+      const a = (this.project.assets || []).find(x => x.id === s.slice(4));
+      if (a) return { color: '#000', image: 'url(' + a.url + ') center / cover no-repeat' };
+    }
+    return { color: s || '#12161f', image: 'none' };
+  }
+
+  dims() {
+    const sc = this._scene ? this.sceneByName(this._scene) : null;
+    const st = this.project.settings;
+    return { width: sc ? sc.width : st.width, height: sc ? sc.height : st.height, background: sc ? sc.background : st.background };
+  }
+
+  /** True only for an actual scene (exact or case-insensitive) — unlike
+   *  sceneByName(), no 'main' fallback. Used by the S5 unknown-scene guard. */
+  sceneExists(name) {
+    const n = String(name).toLowerCase();
+    return (this.project.scenes || []).some(sc => sc.name === String(name) || sc.name.toLowerCase() === n);
+  }
+
+  gotoScene(name, opts = {}) {
+    // S5 fix (2026-12): a typo'd scene used to hide every object and say
+    // nothing. Unknown names now report and keep the current scene.
+    if (!this.sceneExists(name)) {
+      this.onError(`Unknown scene "${name}" — still on "${this._scene || 'main'}". Create it in the scene bar first.`);
+      return;
+    }
+    this._scene = String(name);
+    // scene ownership: objects belong to one scene UNLESS persist === true
+    // (persistent objects — the player, HUD brains — travel across scenes)
+    for (const o of this.project.objects) o.visible = (o.scene || 'main') === this._scene || o.persist === true;
+    // resize the stage + background to the new scene
+    const d = this.dims();
+    if (this.stage) {
+      this.stage.style.width = d.width + 'px';
+      this.stage.style.height = d.height + 'px';
+      const bg = this.bgFor(d.background);
+      this.stage.style.backgroundColor = bg.color;
+      this.stage.style.backgroundImage = bg.image;
+    }
+    this.camera.x = 0; this.camera.y = 0; this.camera._target = null; this.camera.shake = 0;
+    this._objMapStale = true;
+    // scene-entry depenetration: a dynamic object that lands INSIDE a static one
+    // (persistent player teleporting onto a new scene's floor) is lifted out so
+    // it can never fall through the world after a scene switch.
+    {
+      const statics = this.project.objects.filter(o => o.visible !== false && o.type === 'panel' && !o.gravity);
+      for (const o of this.project.objects) {
+        if (!o.gravity || o.visible === false) continue;
+        for (const s of statics) {
+          const ox = Math.min(o.x + o.w, s.x + s.w) - Math.max(o.x, s.x);
+          const oy = Math.min(o.y + o.h, s.y + s.h) - Math.max(o.y, s.y);
+          if (ox > 0 && oy > 0 && o.y + o.h <= s.y + s.h + 2) { o.y = s.y - o.h; o.vy = 0; }
+        }
+        if (o.y > this.worldDims().height + 200) { o.y = 40; o.vy = 0; }
+      }
+    }
+    this.dirty = true;
+    if (this.world) this.render(); // full rebuild: sizes & visibility changed wholesale
+    if (this.opts && this.opts.onScene) this.opts.onScene();
+    if (!opts.silent) this.runGameHook('onScene', { other: String(name) }, 'On scene');
+  }
+
+  /** Shape-aware overlap: ellipses use a circular hitbox, everything else a box. */
+  overlap(a, b) {
+    if (a.kind === 'ellipse' && b.kind === 'ellipse') {
+      const dx = (a.x + a.w / 2) - (b.x + b.w / 2);
+      const dy = (a.y + a.h / 2) - (b.y + b.h / 2);
+      const r1 = Math.min(a.w, a.h) / 2, r2 = Math.min(b.w, b.h) / 2;
+      return dx * dx + dy * dy < (r1 + r2) * (r1 + r2);
+    }
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  }
+
+  updateHover() {
+    if (!this.mouse) return;
+    const cam = this._camVisual || { x: 0, y: 0 };
+    const x = this.mouse.x + cam.x, y = this.mouse.y + cam.y; // stage → world space
+    let top = null;
+    for (const o of this.project.objects) {
+      if (o.visible === false) continue;
+      if (!o.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim())) continue;
+      if (x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h) {
+        if (o.kind === 'ellipse') { // round shapes: hover only inside the circle
+          const rx = o.w / 2, ry = o.h / 2, cx = o.x + rx, cy = o.y + ry;
+          const dx = (x - cx) / rx, dy = (y - cy) / ry;
+          if (dx * dx + dy * dy > 1) continue;
+        }
+        if (!top || (o.layer || 0) > (top.layer || 0)) top = o;
+      }
+    }
+    const id = top ? top.id : null;
+    if (id === this._hoverId) return;
+    if (this._hoverId) {
+      const old = this.project.objects.find(o => o.id === this._hoverId);
+      if (old) this.runHookScripts(old, 'unhover');
+    }
+    this._hoverId = id;
+    if (top) this.runHookScripts(top, 'hover');
+  }
+
+  onKey(e, down) {
+    // typing in the code editor / inputs should not drive the game
+    const t = document.activeElement;
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable)) return;
+    let k = (e.key || '').toLowerCase();
+    if (k === ' ' || k === 'spacebar') k = 'space';
+    if (k === 'space' || k.startsWith('arrow')) e.preventDefault(); // stop page scroll + button re-click
+    if (down) {
+      if (e.repeat) { this._keys.add(k); return; } // held key auto-repeat must NOT re-trigger pressed()
+      this._keys.add(k); this._pressed.add(k);
+      if (this.project.scripts?.onKey?.trim()) this.runGameHook('onKey', { other: k }, 'On key');
+    }
+    else this._keys.delete(k);
+  }
+
+  unmount() {
+    // S2 fix: bump the wait generation and silence playing clips so async
+    // script tails cannot write into a stopped/reset session.
+    this._waitGen = (this._waitGen || 0) + 1;
+    for (const a of this._audios || []) { try { a.pause(); } catch { /* fine */ } }
+    this._audios = [];
+    if (this._raf) cancelAnimationFrame(this._raf);
+    this._raf = null;
+    if (this._onKey) { window.removeEventListener('keydown', this._onKey); this._onKey = null; }
+    if (this._onKeyUp) { window.removeEventListener('keyup', this._onKeyUp); this._onKeyUp = null; }
+    if (this.stage) {
+      this.stage.removeEventListener('mousemove', this._onStageMove);
+      this.stage.removeEventListener('mousedown', this._onStageMove);
+      this.stage.removeEventListener('mouseup', this._onStageUp);
+      window.removeEventListener('mouseup', this._onStageUp);
+      this.stage.removeEventListener('mouseleave', this._onStageLeave);
+      this.stage.removeEventListener('touchstart', this._onTouchStart);
+      this.stage.removeEventListener('touchmove', this._onTouchMove);
+      this.stage.removeEventListener('touchend', this._onTouchEnd);
+      this.stage.removeEventListener('touchcancel', this._onTouchEnd);
+    }
+    if (this.stage) this.stage.remove();
+    this.stage = null;
+  }
+
+  reset() {
+    if (this.destroyed) return;
+    const host = this.mountHost;
+    this.unmount();
+    this.resetState();
+    this.time = 0;
+    if (host) this.mount(host);
+  }
+
+  destroy() {
+    this.destroyed = true;
+    this.unmount();
+    this.mountHost = null;
+  }
+
+  /* ================= rendering ================= */
+
+  ctx() {
+    return createRenderContext(this.project, { values: this.values });
+  }
+
+  render() {
+    if (!this.stage) return;
+    this._lastIds = this.project.objects.map(o => o.id).join('|');
+    this.stage.innerHTML = '';
+    this.world.innerHTML = '';
+    this.world.appendChild(this.particleLayer);
+    this.stage.appendChild(this.world); // keep world + particle layer across full rebuilds
+    this._objMapStale = true;
+    this.nodes = new Map();
+    const ctx = this.ctx();
+    const sorted = [...this.project.objects].sort((a, b) => (a.layer || 0) - (b.layer || 0));
+    for (const obj of sorted) {
+      const node = this.materialize(obj, ctx);
+      this.nodes.set(obj.id, node);
+      this.world.appendChild(node);
+    }
+  }
+
+  /** Rebuild displays, but keep focused widgets alive so typing doesn't stutter. */
+  refreshDynamic() {
+    if (!this.stage) return;
+    // incremental sync: only rebuild what changed (spawn/destroy/property),
+    // instead of replacing every node — smooth even with hundreds of objects
+    const active = document.activeElement;
+    const activeNode = active && active.closest ? active.closest('.ui-object') : null;
+    const ctx = this.ctx();
+    const objs = [...this.project.objects].sort((a, b) => (a.layer || 0) - (b.layer || 0));
+    const ids = new Set(objs.map(o => o.id));
+    // remove nodes whose objects are gone
+    for (const [id, node] of [...this.nodes]) if (!ids.has(id)) { node.remove(); this.nodes.delete(id); }
+    let ref = this.world.lastElementChild || null;
+    for (let i = objs.length - 1; i >= 0; i--) {
+      const obj = objs[i];
+      let node = this.nodes.get(obj.id);
+      const isWidget = obj.type === 'counter' || obj.type === 'progressbar' || obj.type === 'slider' || obj.type === 'toggle' || obj.type === 'input';
+      const varVal = isWidget ? this.values.get(obj.variableId) : '';
+      // B2/B3 fix (2026-12): progress bars render from valueVarId/maxVarId and
+      // buy-buttons render the cost variable's live value — none were part of
+      // the signature, so their DOM went stale whenever only the variable moved.
+      const extraVal = obj.type === 'progressbar'
+        ? [this.values.get(obj.valueVarId), this.values.get(obj.maxVarId)]
+        : (obj.costVariableId ? [this.values.get(obj.costVariableId)] : []);
+      const sig = JSON.stringify([obj.type, obj.text, obj.bg, obj.color, obj.fontSize, obj.bold, obj.italic, obj.kind, obj.visible, obj.opacity, obj.rotation, obj.running, obj.seconds, obj.value, obj.assetId, obj.fillColor, obj.maxValue, obj.on, this.textOverrides.get(obj.id) || '', varVal, obj.variableId, ...extraVal]);
+      if (!node || node._dsig !== sig) {
+        if (node === activeNode) { node.style.left = obj.x + 'px'; node.style.top = obj.y + 'px'; ref = node; continue; }
+        const fresh = this.materialize(obj, ctx);
+        fresh._dsig = sig;
+        if (node) node.replaceWith(fresh);            // in-place: keeps DOM order, no ref issues
+        else this.world.insertBefore(fresh, ref);     // brand-new object
+        node = fresh;
+        this.nodes.set(obj.id, node);
+      } else if (node !== activeNode) {
+        node.style.left = obj.x + 'px';
+        node.style.top = obj.y + 'px';
+        node.style.width = obj.w + 'px';
+        node.style.height = obj.h + 'px';
+        node.style.transform = objTransform(obj);
+        node._cv = undefined; // let the camera culler re-decide visibility
+      }
+    }
+    this.dirty = false;
+  }
+
+  materialize(obj, ctx) {
+    let source = obj;
+    if (this.textOverrides.has(obj.id)) {
+      source = Object.assign({}, obj, { text: this.textOverrides.get(obj.id) });
+    }
+    if (source.type === 'trigger') source = Object.assign({}, source, { visible: false }); // zones are editor-only
+    const node = buildObjectElement(source, ctx, { interactive: true });
+    const clickable = obj.type === 'button' || obj.type === 'upgrade' || WIDGET_TYPES.has(obj.type) ||
+      (obj.codeScripts || []).some(s => s.hook === 'click' && s.code?.trim());
+    if (clickable) node.classList.add('rt-clickable');
+    // hover/unhover fire via stage hit-testing (see updateHover) — node listeners would
+    // be lost whenever a physics rebuild replaces the node.
+    return node;
+  }
+
+  runHookScripts(obj, hook, extra = null) {
+    for (const s of obj.codeScripts || []) {
+      if (s.hook !== hook || !s.code?.trim()) continue;
+      this.runScript(s.code, this.scriptApi(obj, { dt: 0, time: this.time, other: extra?.other ? this.live(extra.other) : undefined }), s.name,
+        err => this.onError(`"${obj.name}/${s.name}" ${hook}: ${err.message || err}`), s.lang);
+    }
+  }
+
+  /* ================= game loop ================= */
+
+  startLoop() {
+    let last = performance.now();
+    const step = now => {
+      if (this.destroyed || !this.stage) return;
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      this.time += dt;
+      this._prevValues = new Map(this.values); // changed() compares against start-of-frame
+      this.tickTimers(dt);
+      this.tickPhysics(dt);
+      this.runUpdateScripts(dt);
+      this.tickCamera(dt);
+      this.tickTriggers(dt);
+      this.tickEmitters(dt);
+      this.tickParticles(dt);
+      this._pressed.clear(); // pressed() is edge-triggered: valid only during the frame it happened
+      if (this.dirty) this.refreshDynamic();
+      this._raf = requestAnimationFrame(step);
+    };
+    this._raf = requestAnimationFrame(step);
+  }
+
+  tickTimers(dt) {
+    for (const obj of this.project.objects) {
+      if (obj.type !== 'timer' || obj.running === false) continue;
+      let s = toNumber(obj.seconds, 0);
+      if (obj.mode === 'stopwatch') s += dt;
+      else {
+        s = Math.max(0, s - dt);
+        if (s === 0) obj.running = false;
+      }
+      obj.seconds = s;
+      // Update display text in place (cheap, no rebuild, no transition loss).
+      const node = this.stage.querySelector(`[data-object-id="${obj.id}"] .timer-text`);
+      if (node) {
+        const t = Math.max(0, Math.ceil(s));
+        node.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+      }
+    }
+  }
+
+  /**
+   * B4 fix (2026-12): effective world size. Settings use 0 to mean
+   * "same as view" (see editor world field); toNumber(0, fallback) kept the 0,
+   * so bouncing bodies got floor = 0 - h and stuck at the top of the canvas.
+   */
+  worldDims() {
+    const d = this.dims();
+    const s = this.project.settings || {};
+    return {
+      width: Math.max(d.width, toNumber(s.worldWidth, 0) || 0),
+      height: Math.max(d.height, toNumber(s.worldHeight, 0) || 0),
+    };
+  }
+
+  tickPhysics(dt) {
+    const worldW = this.worldDims().width;
+    const worldH = this.worldDims().height;
+    for (const obj of this.project.objects) {
+      const g = toNumber(obj.gravity, 0) * toNumber(this.project.settings.gravityScale, 1);
+      const vx = toNumber(obj.vx, 0);
+      const vy = toNumber(obj.vy, 0);
+      if (!g && !vx && !vy) continue;
+      obj.vy = vy + g * dt;
+      obj.x = toNumber(obj.x, 0) + obj.vx * dt;
+      obj.y = toNumber(obj.y, 0) + obj.vy * dt;
+      if (obj.bounce) {
+        const floor = worldH - obj.h, right = worldW - obj.w;
+        if (obj.y >= floor) { obj.y = floor; if (obj.vy > 0) obj.vy = -obj.vy * 0.62; if (Math.abs(obj.vy) < 25) obj.vy = 0; }
+        if (obj.y <= 0 && obj.vy < 0) { obj.y = 0; obj.vy = -obj.vy * 0.62; }
+        if (obj.x >= right) { obj.x = right; obj.vx = -obj.vx * 0.8; }
+        if (obj.x <= 0 && obj.vx < 0) { obj.x = 0; obj.vx = -obj.vx * 0.8; }
+      }
+      this.dirty = true;
+    }
+  }
+
+  /* ================= camera ================= */
+  // The camera is a viewport into a larger world. All objects live in world
+  // space; the world layer is translated by (-x, -y). Generic: no game logic.
+  tickCamera(dt) {
+    const cam = this.camera;
+    if (!cam) return;
+    if (cam._target) {
+      const t = typeof cam._target === 'object' ? cam._target : this.objIndex().get(cam._target);
+      if (t && !t.__gone) {
+        const dv = this.dims();
+        const vw = dv.width, vh = dv.height;
+        const tx = t.x + t.w / 2 - vw / 2, ty = t.y + t.h / 2 - vh / 2;
+        const k = Math.min(1, (cam._smooth || 5) * dt);
+        cam.x += (tx - cam.x) * k;
+        cam.y += (ty - cam.y) * k;
+      }
+    }
+    // clamp to world bounds (when world is bigger than the view)
+    const d = this.dims();
+    const ww = toNumber(this.project.settings.worldWidth, d.width);
+    const wh = toNumber(this.project.settings.worldHeight, d.height);
+    cam.x = Math.max(0, Math.min(cam.x, Math.max(0, ww - d.width)));
+    cam.y = Math.max(0, Math.min(cam.y, Math.max(0, wh - d.height)));
+    // shake: decaying random offset, purely visual (doesn't move game state)
+    cam.shake = Math.max(0, cam.shake - dt * 30);
+    const sx = cam.shake ? (Math.random() * 2 - 1) * cam.shake : 0;
+    const sy = cam.shake ? (Math.random() * 2 - 1) * cam.shake : 0;
+    if (this.world) this.world.style.transform = `translate3d(${Math.round(-cam.x + sx)}px, ${Math.round(-cam.y + sy)}px, 0)`;
+    this._camVisual = { x: cam.x - sx, y: cam.y - sy };
+    // viewport culling: hide nodes fully outside the camera view (skip layout/paint).
+    if (cam._cull !== false) {
+      const { width: vw, height: vh } = this.dims();
+      const vx = cam.x - sx, vy = cam.y - sy;
+      for (const o of this.project.objects) {
+        if (o.type === 'trigger') continue;
+        const node = this.nodes.get(o.id);
+        if (!node) continue;
+        if (o.visible === false) continue; // script-hidden stays hidden
+        const off = o.x + o.w < vx - 60 || o.x > vx + vw + 60 || o.y + o.h < vy - 60 || o.y > vy + vh + 60;
+        const v = off ? 'hidden' : '';
+        if (node._cv !== v) { node._cv = v; node.style.visibility = v; }
+      }
+    }
+  }
+
+  snapshotValues() {
+    this._prevValues = new Map(this.values);
+  }
+
+  /* ================= triggers ================= */
+  // A trigger object watches one target object (by name) crossing its box.
+  // Fires On enter / On exit script hooks with `other` = the crossing object.
+  tickTriggers(dt) {
+    for (const t of this.project.objects) {
+      if (t.type !== 'trigger' || t.visible === false) continue;
+      const target = this.objIndex().get(t.targetName);
+      const inside = !!target && this.overlap(t, target);
+      const was = this._triggerIn.get(t.id) || false;
+      if (inside === was) continue;
+      this._triggerIn.set(t.id, inside);
+      if (target) {
+        if (inside) this.runHookScripts(t, 'enter', { other: target });
+        else this.runHookScripts(t, 'exit', { other: target });
+      }
+    }
+  }
+
+  /* ================= particles ================= */
+  // Emitters are objects with type 'emitter'; emit() API makes one-shot bursts.
+  // Particles are pooled divs in the world layer — cheap, capped, never leak.
+  spawnParticle(x, y, opts = {}) {
+    if (this.particles.length >= 260) return; // hard cap: perf safety
+    let node = this._freeParticles?.pop();
+    if (!node) {
+      node = document.createElement('div');
+      node.style.position = 'absolute';
+      node.style.pointerEvents = 'none';
+    }
+    const color = opts.color || '#ffd76e';
+    node.style.background = color;
+    node.style.borderRadius = opts.square ? '2px' : '50%';
+    const p = {
+      x, y,
+      vx: opts.vx ?? (Math.random() * 2 - 1) * 60,
+      vy: opts.vy ?? -(Math.random() * 80 + 40),
+      life: 0,
+      max: opts.life ?? (0.5 + Math.random() * 0.5),
+      size: opts.size ?? 6,
+      gravity: opts.gravity ?? 300,
+      node,
+    };
+    node.style.width = node.style.height = p.size + 'px';
+    this.particleLayer.appendChild(node);
+    this.particles.push(p);
+  }
+
+  emitBurst(x, y, count = 12, opts = {}) {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.6;
+      const sp = opts.speed ?? 120;
+      this.spawnParticle(x, y, {
+        ...opts,
+        vx: Math.cos(a) * sp * (0.5 + Math.random()),
+        vy: Math.sin(a) * sp * (0.5 + Math.random()),
+      });
+    }
+  }
+
+  tickEmitters(dt) {
+    for (const e of this.project.objects) {
+      if (e.type !== 'emitter' || e.running === false || e.visible === false) continue;
+      e._acc = (e._acc || 0) + dt * toNumber(e.rate, 20);
+      while (e._acc >= 1) {
+        e._acc -= 1;
+        const ang = (toNumber(e.angle, -90) * Math.PI) / 180;
+        const spread = (toNumber(e.spread, 40) * Math.PI) / 180;
+        const a = ang + (Math.random() * 2 - 1) * spread / 2;
+        const sp = toNumber(e.speed, 90) * (0.6 + Math.random() * 0.8);
+        const colors = String(e.colors || '#ffd76e,#ff9e6b').split(',');
+        this.spawnParticle(e.x + e.w / 2, e.y + e.h / 2, {
+          vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          life: toNumber(e.life, 0.8), size: toNumber(e.size, 6),
+          gravity: toNumber(e.gravity, 200),
+          color: colors[Math.floor(Math.random() * colors.length)].trim(),
+        });
+      }
+    }
+  }
+
+  tickParticles(dt) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life += dt;
+      if (p.life >= p.max) {
+        p.node.remove();
+        (this._freeParticles = this._freeParticles || []).push(p.node);
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.vy += p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.node.style.transform = `translate3d(${p.x | 0}px, ${p.y | 0}px, 0)`;
+      p.node.style.opacity = (1 - p.life / p.max).toFixed(2);
+    }
+  }
+
+  changed(name) {
+    const v = this.findVar(name);
+    if (!v) return false;
+    const prev = this._prevValues ? this._prevValues.get(v.id) : undefined;
+    return this.values.get(v.id) !== prev;
+  }
+
+  findVar(key) {
+    return this.project.variables.find(v => v.id === key || v.name === key);
+  }
+
+  /**
+   * O(1) name/id → object index for obj() lookups.
+   * Rebuilt lazily only when the object set changes (spawn/destroy/rename/reset).
+   */
+  /** Live proxy handle: writes coerce numbers, mark dirty, keep indices fresh. */
+  live(o) {
+    const runtime = this;
+    return new Proxy(o, {
+      set(target, prop, value) {
+        target[prop] = NUMBER_PROPS.has(prop) ? toNumber(value, target[prop]) : value;
+        if (prop === 'text') runtime.textOverrides.set(target.id, value);
+        if (prop === 'name') runtime._objMapStale = true;
+        runtime.dirty = true;
+        return true;
+      },
+    });
+  }
+
+  objIndex() {
+    if (!this._objMap || this._objMapStale) {
+      this._objMap = new Map();
+      for (const o of this.project.objects) {
+        if (!this._objMap.has(o.name)) this._objMap.set(o.name, o); // first wins, like .find()
+        this._objMap.set(o.id, o);
+      }
+      this._objMapStale = false;
+    }
+    return this._objMap;
+  }
+
+  runGameHook(key, extra, label) {
+    const code = this.project.scripts?.[key];
+    if (!code || !code.trim()) return;
+    this.runScript(code, this.scriptApi(this.gameSelf, Object.assign({ dt: 0, time: this.time }, extra)), 'game',
+      err => this.onError('Game script "' + label + '" error: ' + (err.message || err)), this.project.scripts.lang || 'js');
+  }
+
+  runUpdateScripts(dt) {
+    if (this.project.scripts?.onUpdate) {
+      if (this._gameUpdateBroken) return; // disabled after repeated errors (cleared by reset)
+      this._frameErr = false;
+      this.runScript(this.project.scripts.onUpdate, this.scriptApi(this.gameSelf, { dt, time: this.time }), 'game',
+        err => {
+          this._frameErr = true;
+          this.onError(`Game script "On update" error: ${err.message || err}`);
+        }, this.project.scripts.lang || 'js');
+      this._gameUpdateErrors = this._frameErr ? (this._gameUpdateErrors || 0) + 1 : 0;
+      if (this._gameUpdateErrors >= 5 && !this._gameUpdateBroken) { this._gameUpdateBroken = true; this.onError('Game script "On update" disabled after 5 bad frames — press Reset or fix the code'); }
+    }
+    for (const obj of this.project.objects) {
+      for (const s of obj.codeScripts || []) {
+        if (s.hook !== 'update' || !s.code?.trim() || s._broken) continue;
+        this.runScript(s.code, this.scriptApi(obj, { dt, time: this.time }), s.name, err => {
+          s._broken = true; // report once, not every frame
+          this.onError(`"${obj.name}/${s.name}" update disabled after error: ${err.message || err}`);
+        }, s.lang);
+      }
+    }
+  }
+
+  runInitScripts() {
+    if (this.project.scripts?.onStart) {
+      this.runScript(this.project.scripts.onStart, this.scriptApi(this.gameSelf, { dt: 0, time: 0 }), 'game',
+        err => this.onError(`Game script "On start": ${err.message || err}`), this.project.scripts.lang || 'js');
+    }
+    for (const obj of this.project.objects) {
+      for (const s of obj.codeScripts || []) {
+        if (s.hook !== 'init' || !s.code?.trim()) continue;
+        this.runScript(s.code, this.scriptApi(obj, { dt: 0, time: 0 }), s.name,
+          err => this.onError(`"${obj.name}/${s.name}" on create: ${err.message || err}`), s.lang);
+      }
+    }
+    this.dirty = true;
+  }
+
+  /* ================= input handling ================= */
+
+  onStageClick(e) {
+    if (this.project.scripts?.onClick?.trim()) {
+      const node = e.target.closest('[data-object-id]');
+      const o = node ? this.project.objects.find(x => x.id === node.dataset.objectId) : null;
+      this.runGameHook('onClick', { other: o ? this.live(o) : null }, 'On click');
+    }
+    if (this.destroyed) return;
+    const node = e.target.closest('.ui-object');
+    if (!node) return;
+    const obj = this.project.objects.find(o => o.id === node.dataset.objectId);
+    if (!obj || obj.visible === false) return;
+    // feedback hook: the editor flashes the clicked object and logs it while playing
+    this.opts.onInteract?.(obj, node);
+
+    if (obj.type === 'toggle') {
+      this.flipToggle(obj);
+      this.runClickScripts(obj);
+      this.refreshDynamic();
+      return;
+    }
+
+    // Script children with the click hook run first; cancel() short-circuits purchase + events.
+    if (this.runClickScripts(obj)) { this.refreshDynamic(); return; }
+
+    // Purchase mode: cost-enabled buttons deduct automatically; a failed
+    // purchase swallows the click (no events run).
+    if (obj.costVariableId && !this.tryPurchase(obj)) { this.refreshDynamic(); return; }
+
+    for (const event of this.eventsFor('click', obj.id)) {
+      if (this.checkConditions(event)) this.runEvent(event);
+    }
+    this.refreshDynamic();
+  }
+
+  /** Runs every "On click" script child of obj. Returns true if any called cancel(). */
+  runClickScripts(obj) {
+    let cancelled = false;
+    for (const s of obj.codeScripts || []) {
+      if (s.hook !== 'click' || !s.code?.trim()) continue;
+      this.runScript(s.code, this.scriptApi(obj, { dt: 0, time: this.time, cancel: () => { cancelled = true; } }),
+        s.name, err => this.onError(`"${obj.name}/${s.name}" on click: ${err.message || err}`), s.lang);
+      if (cancelled) break;
+    }
+    return cancelled;
+  }
+
+  onStageInput(e) {
+    const node = e.target.closest('.ui-object');
+    if (!node) return;
+    const obj = this.project.objects.find(o => o.id === node.dataset.objectId);
+    if (!obj || !obj.variableId) return;
+    const variable = this.project.variables.find(v => v.id === obj.variableId);
+    if (!variable) { this.onError(`Widget "${obj.name}" binds a missing variable`); return; }
+    const raw = e.target.value;
+    this.values.set(variable.id, coerceVarValue(
+      variable.type === 'number' ? toNumber(raw, 0) : variable.type === 'boolean' ? raw === 'true' : raw,
+      variable.type,
+    ));
+    // Display widgets (counter/text/progressbar/button cost) follow live values.
+    this.dirty = true;
+    this.refreshDynamic();
+  }
+
+  flipToggle(obj) {
+    if (!obj.variableId) {
+      // unbound toggle: flip its own on/off flag so it always works
+      obj.on = !obj.on;
+      this.dirty = true;
+      return;
+    }
+    const variable = this.project.variables.find(v => v.id === obj.variableId);
+    if (!variable) return;
+    if (variable.type === 'boolean') {
+      this.values.set(variable.id, !this.values.get(variable.id));
+      this.dirty = true; // force the switch node to rebuild even though widgets are focus-safe
+    } else if (variable.type === 'number') {
+      // audit fix: toggling a number flips 0 ⇄ 1 (on/off switch), matching how
+      // games use number flags — previously this only logged an error.
+      const cur = toNumber(this.values.get(variable.id), 0);
+      const next = cur ? 0 : 1;
+      this.values.set(variable.id, coerceVarValue(next, 'number'));
+      this.dirty = true;
+    } else {
+      this.onError(`Toggle "${obj.name}" must bind a boolean or number variable`);
+    }
+  }
+
+  /* ================= events ================= */
+
+  eventsFor(trigger, objectId) {
+    return this.project.events.filter(e =>
+      e.trigger === trigger && (trigger === 'start' || e.targetId === objectId)
+    );
+  }
+
+  runStartEvents() {
+    for (const event of this.eventsFor('start')) this.runEvent(event);
+    this.refreshDynamic();
+  }
+
+  tryPurchase(obj) {
+    const variable = this.project.variables.find(v => v.id === obj.costVariableId);
+    if (!variable) { this.onError(`Button "${obj.name}" cost variable is missing`); return false; }
+    const cost = toNumber(obj.costAmount, 0);
+    const have = toNumber(this.values.get(variable.id), 0);
+    if (have < cost) return false;
+    this.values.set(variable.id, variable.type === 'number' ? have - cost : have);
+    return true;
+  }
+
+  runEvent(event) {
+    let count = 0;
+    for (const action of event.actions || []) {
+      if (count++ >= MAX_ACTIONS_PER_EVENT) {
+        this.onError(`Event "${event.name}" exceeded ${MAX_ACTIONS_PER_EVENT} actions`);
+        break;
+      }
+      try {
+        this.applyAction(action);
+      } catch (err) {
+        this.onError(`Event "${event.name}": ${err.message || err}`);
+      }
+    }
+  }
+
+  checkConditions(event) {
+    for (const cond of event.conditions || []) {
+      if (!this.evalCondition(cond)) return false;
+    }
+    return true;
+  }
+
+  evalCondition(cond) {
+    const variable = this.project.variables.find(v => v.id === cond.variableId);
+    if (!variable) { this.onError(`Condition references a missing variable`); return false; }
+    const left = this.values.get(variable.id);
+    const right = cond.value;
+    switch (variable.type) {
+      case 'number': {
+        const a = toNumber(left, 0);
+        const b = toNumber(right, 0);
+        switch (cond.operator) {
+          case '>': return a > b;
+          case '<': return a < b;
+          case '>=': return a >= b;
+          case '<=': return a <= b;
+          case '==': return a === b;
+          case '!=': return a !== b;
+          default: return false;
+        }
+      }
+      case 'boolean': {
+        const a = left === true;
+        const b = right === true || right === 'true';
+        return cond.operator === '!=' ? a !== b : a === b;
+      }
+      default: {
+        const a = String(left ?? '');
+        const b = String(right ?? '');
+        switch (cond.operator) {
+          case '>': return a > b;
+          case '<': return a < b;
+          case '>=': return a >= b;
+          case '<=': return a <= b;
+          case '==': return a === b;
+          case '!=': return a !== b;
+          default: return false;
+        }
+      }
+    }
+  }
+
+  /* ================= actions ================= */
+
+  getVar(id) {
+    const variable = this.project.variables.find(v => v.id === id);
+    if (!variable) throw new Error('Unknown variable');
+    return variable;
+  }
+
+  applyAction(action) {
+    switch (action.type) {
+      case 'add': case 'subtract': case 'multiply': case 'set': {
+        const variable = this.getVar(action.variableId);
+        const current = this.values.get(variable.id);
+        let next;
+        if (variable.type === 'number') {
+          const operand = toNumber(action.value, 0);
+          const a = toNumber(current, 0);
+          next = action.type === 'add' ? a + operand
+            : action.type === 'subtract' ? a - operand
+            : action.type === 'multiply' ? a * operand
+            : operand;
+        } else if (variable.type === 'boolean') {
+          next = action.type === 'set' ? (action.value === true || action.value === 'true') : current;
+        } else { // text
+          next = action.type === 'set' ? String(action.value ?? '')
+            : action.type === 'add' ? String(current ?? '') + String(action.value ?? '')
+            : action.type === 'subtract' ? String(current ?? '').replace(String(action.value ?? ''), '')
+            : String(current ?? '');
+        }
+        this.values.set(variable.id, coerceVarValue(next, variable.type));
+        break;
+      }
+      case 'updateText': {
+        const obj = this.project.objects.find(o => o.id === action.objectId);
+        if (!obj) throw new Error('Unknown object for updateText');
+        const ctx = this.ctx();
+        this.textOverrides.set(obj.id, resolveText(action.text ?? '', ctx));
+        break;
+      }
+      case 'show': case 'hide': {
+        const obj = this.project.objects.find(o => o.id === action.objectId);
+        if (!obj) throw new Error('Unknown object for ' + action.type);
+        obj.visible = action.type === 'show';
+        break;
+      }
+      case 'setProperty': {
+        const obj = this.project.objects.find(o => o.id === action.objectId);
+        if (!obj) throw new Error('Unknown object for setProperty');
+        const prop = action.property;
+        if (!prop) throw new Error('setProperty missing property name');
+        obj[prop] = NUMBER_PROPS.has(prop) ? toNumber(action.value, obj[prop]) : action.value;
+        break;
+      }
+      case 'code': {
+        this.runScript(action.code || '', this.scriptApi(this.gameSelf, { dt: 0, time: this.time }), 'action',
+          err => { throw err; });
+        break;
+      }
+      default:
+        throw new Error(`Unknown action type: ${action.type}`);
+    }
+  }
+
+  /* ================= audio & async helpers ================= */
+
+  beep(freq = 440, ms = 80) {
+    // S4 fix (2026-12): master volume 0 used to still pop (absolute ramp
+    // target); silence is now explicit, and the ramp floor scales with volume.
+    const master = Math.min(1, Math.max(0, this.project.settings.volume ?? 1));
+    if (master <= 0) return;
+    try {
+      if (!this._audio) this._audio = new (window.AudioContext || window.webkitAudioContext)();
+      const ac = this._audio;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.frequency.value = freq;
+      osc.type = 'square';
+      gain.gain.setValueAtTime(0.06 * master, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.00001, 0.001 * master), ac.currentTime + ms / 1000);
+      osc.connect(gain).connect(ac.destination);
+      osc.start();
+      osc.stop(ac.currentTime + ms / 1000);
+    } catch { /* audio unavailable */ }
+  }
+
+  wait(sec) {
+    // usable inside async code: `await wait(1)` — resolves after N seconds of game time
+    // S2 fix (2026-12): when the runtime is stopped/reset (_waitGen bumps in
+    // unmount), pending waits never resolve → async script tails die silently
+    // instead of mutating the fresh session's values.
+    const gen = this._waitGen || 0;
+    return new Promise(res => setTimeout(() => { if ((this._waitGen || 0) === gen && !this.destroyed && this.stage) res(); }, Math.max(0, sec) * 1000));
+  }
+
+  /** Audio asset playback: upload mp3/wav in the Assets panel, then play("jump"). */
+  playAsset(name, vol = 1) {
+    const asset = (this.project.assets || []).find(a => a.name === name || a.id === name);
+    if (!asset || !asset.dataUrl) throw new Error(`Unknown sound asset: ${name}`);
+    try {
+      const a = new Audio(asset.dataUrl);
+      a.volume = Math.min(1, Math.max(0, vol)) * (this.project.settings.volume ?? 1);
+      a.play().catch(() => {});
+      // S2 fix: track live clips so Stop can silence them.
+      (this._audios = this._audios || []).push(a);
+      a.addEventListener('ended', () => { const i = this._audios.indexOf(a); if (i >= 0) this._audios.splice(i, 1); });
+      return a;
+    } catch { return null; }
+  }
+
+  /** Persistent game storage (localStorage), namespaced per project + slot. */
+  saveData(slot, data) {
+    try {
+      localStorage.setItem(`2dengine-studio-save:${this.project.id}:${slot}`, JSON.stringify(data ?? null));
+      return true;
+    } catch { return false; }
+  }
+
+  loadData(slot) {
+    try {
+      const raw = localStorage.getItem(`2dengine-studio-save:${this.project.id}:${slot}`);
+      return raw === null ? null : JSON.parse(raw);
+    } catch { return null; }
+  }
+
+  /* ================= scripting ================= */
+
+  /** @param lang 'js' (default) or 'lua' — Lua is compiled to JS by luac. */
+  compile(code, lang = 'js') {
+    const key = lang + '\u0000' + code;
+    let fn = this._fnCache.get(key);
+    if (!fn) {
+      let body = code;
+      if (lang === 'lua') {
+        try { body = luaToJs(code); }
+        catch (err) { throw new Error('Lua compile error: ' + err.message); }
+      }
+      fn = new Function('api', `"use strict";
+const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, tagged, objects,
+  hide, show, toggleVisible, setText, moveTo, moveBy, setSize, setProperty,
+  setColor, setTextColor, setOpacity, bring, spawn, destroy,
+  timerStart, timerStop, timerSet, beep, wait, vars,
+  rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching,
+  gotoScene, currentScene, restart, save, load, play, mouse, log, warn, error, pcall, len,
+  self, other, dt, time, cancel, cam, emit, view } = api;
+return (async () => {
+${body}
+})();`);
+      this._fnCache.set(key, fn);
+    }
+    return fn;
+  }
+
+  /** Run a compiled script; sync errors throw, async rejections are reported. */
+  runScript(code, api, label, onErr, lang = 'js') {
+    try {
+      const r = this.compile(code, lang)(api);
+      if (r && typeof r.catch === 'function') r.catch(err => onErr(err));
+    } catch (err) {
+      onErr(err);
+    }
+  }
+
+  scriptApi(selfObj, extra = {}) {
+    const project = this.project;
+    const runtime = this;
+    const findVar = key => {
+      const v = project.variables.find(x => x.id === key || x.name === key);
+      if (!v) throw new Error(`Unknown variable: ${key}`);
+      return v;
+    };
+    const markDirty = () => { runtime.dirty = true; };
+    const live = o => new Proxy(o, {
+      set(target, prop, value) {
+        target[prop] = NUMBER_PROPS.has(prop) ? toNumber(value, target[prop]) : value;
+        if (prop === 'text') runtime.textOverrides.set(target.id, value);
+        if (prop === 'name') runtime._objMapStale = true; // renames must re-index obj() lookups
+        markDirty();
+        return true;
+      },
+    });
+    const api = {
+      get: key => runtime.values.get(findVar(key).id),
+      set: (key, value) => {
+        let v = project.variables.find(x => x.id === key || x.name === key);
+        if (!v) { // code-first flow: set() creates the variable on the fly
+          v = { id: uid('var'), name: String(key), type: typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : 'text', value: null };
+          project.variables.push(v);
+        }
+        runtime.values.set(v.id, coerceVarValue(value, v.type));
+        markDirty();
+      },
+      add: (key, n) => { api.set(key, toNumber(api.get(key), 0) + toNumber(n, 0)); return api.get(key); },
+      subtract: (key, n) => api.set(key, toNumber(api.get(key), 0) - toNumber(n, 0)),
+      multiply: (key, n) => api.set(key, toNumber(api.get(key), 0) * toNumber(n, 0)),
+      increase: (key, n = 1) => api.add(key, n),
+      decrease: (key, n = 1) => api.subtract(key, n),
+      toggleVar: key => { const v = findVar(key); api.set(key, !(runtime.values.get(v.id) === true)); },
+      objIndex: () => this.objIndex(),
+      obj: sel => {
+        const key = sel && typeof sel === 'object' ? sel.id : sel;
+        const o = this.objIndex().get(key);
+        if (!o) throw new Error(`Unknown object: ${sel}`);
+        return live(o);
+      },
+      tagged: tag => project.objects.filter(o => (o.tags || []).includes(tag)).map(live),
+      objects: () => project.objects.map(live),
+      // --- object control ---
+      hide: sel => { api.obj(sel).visible = false; },
+      show: sel => { api.obj(sel).visible = true; },
+      toggleVisible: sel => { const o = api.obj(sel); o.visible = !(o.visible !== false); },
+      setText: (sel, t) => { api.obj(sel).text = String(t); },
+      moveTo: (sel, x, y) => { const o = api.obj(sel); o.x = x; o.y = y; },
+      moveBy: (sel, dx, dy) => { const o = api.obj(sel); o.x = toNumber(o.x, 0) + dx; o.y = toNumber(o.y, 0) + dy; },
+      setSize: (sel, w, h) => { const o = api.obj(sel); o.w = w; o.h = h; },
+      setProperty: (sel, prop, value) => { api.obj(sel)[prop] = value; },
+      setColor: (sel, css) => { api.obj(sel).bg = css; },
+      setTextColor: (sel, css) => { api.obj(sel).color = css; },
+      setOpacity: (sel, v) => { api.obj(sel).opacity = Math.max(0, Math.min(1, v)); },
+      bring: (sel, front = true) => {
+        const o = api.obj(sel);
+        const max = Math.max(...project.objects.map(x => x.layer || 0), 0);
+        const min = Math.min(...project.objects.map(x => x.layer || 0), 0);
+        o.layer = front ? max + 1 : min - 1;
+      },
+      spawn: (type, opts = {}) => {
+        const obj = createObject(type, project, opts);
+        if (obj.scene === 'main' && !opts.scene && runtime._scene) obj.scene = runtime._scene;
+        project.objects.push(obj);
+        runtime._objMapStale = true;
+        markDirty();
+        return live(obj);
+      },
+      destroy: sel => {
+        const o = typeof sel === 'object' && sel.id ? project.objects.find(x => x.id === sel.id) : api.obj(sel);
+        if (!o) return;
+        project.objects = project.objects.filter(x => x.id !== o.id);
+        runtime._objMapStale = true;
+        markDirty();
+      },
+      // --- timer control ---
+      timerStart: sel => { api.obj(sel).running = true; },
+      timerStop: sel => { api.obj(sel).running = false; },
+      timerSet: (sel, seconds) => { api.obj(sel).seconds = toNumber(seconds, 0); },
+      // --- audio & misc ---
+      beep: (freq = 440, ms = 80) => runtime.beep(freq, ms),
+      wait: sec => runtime.wait(sec),
+      vars: () => Object.fromEntries(project.variables.map(v => [v.name, runtime.values.get(v.id)])),
+      rand: (min, max) => min + Math.random() * (max - min),
+      randInt: (min, max) => Math.floor(min + Math.random() * (max - min + 1)),
+      chance: p => Math.random() < p,
+      pick: arr => arr[Math.floor(Math.random() * arr.length)],
+      clamp: (v, min, max) => Math.min(max, Math.max(min, v)),
+      key: name => runtime._keys.has(String(name).toLowerCase()),
+      pressed: name => runtime._pressed.has(String(name).toLowerCase()),
+      mouse: runtime.mouse,
+      // --- this round's upgrades ---
+      changed: name => runtime.changed(name),
+      clone: sel => { const o = api.obj(sel); if (!o) return null; const copy = cloneObject(project.objects.find(x => x.id === o.id) || o, project); runtime._objMapStale = true; return live(copy); },
+      touching: (a, b) => {
+        const oa = api.obj(a), ob = api.obj(b);
+        if (!oa || !ob) return false;
+        return runtime.overlap(oa, ob);
+      },
+      gotoScene: name => runtime.gotoScene(name),
+      currentScene: () => runtime._scene,
+      restart: () => runtime.reset(), // replay from On start (generic, for game-over "press space")
+      // --- camera & particles ---
+      cam: {
+        follow: (target, smooth = 5) => { runtime.camera._target = typeof target === 'string' ? api.obj(target) : target; runtime.camera._smooth = smooth; },
+        unfollow: () => { runtime.camera._target = null; },
+        moveTo: (x, y) => { runtime.camera.x = x; runtime.camera.y = y; },
+        shake: (mag = 8) => { runtime.camera.shake = Math.max(runtime.camera.shake || 0, mag); },
+        persp: (d = 800) => {
+          runtime.camera._persp = toNumber(d, 800);
+          if (runtime.world) {
+            runtime.world.style.perspective = runtime.camera._persp + 'px';
+            runtime.world.style.transformStyle = 'preserve-3d';
+          }
+        },
+        get x() { return runtime.camera.x; },
+        set x(v) { runtime.camera.x = v; },
+        get y() { return runtime.camera.y; },
+        set y(v) { runtime.camera.y = v; },
+      },
+      emit: (x, y, count = 12, opts = {}) => runtime.emitBurst(x, y, count, opts),
+      view: () => ({ width: runtime.dims().width, height: runtime.dims().height, scenes: (project.scenes || []).map(s2 => s2.name), scene: runtime._scene || 'main',
+        worldWidth: runtime.worldDims().width,
+        worldHeight: runtime.worldDims().height }),
+      save: (slot, data) => runtime.saveData(slot, data),
+      load: slot => runtime.loadData(slot),
+      play: (name, vol = 1) => runtime.playAsset(name, vol),
+      log: (...args) => console.log('[game]', ...args),
+      warn: (...args) => console.warn('[game]', ...args),
+      error: msg => { throw new Error(String(msg)); },
+      pcall: fn => { try { return [true, fn()]; } catch (err) { return [false, err]; } },
+      len: x => (x && x.length) || 0,
+      self: selfObj ? live(selfObj) : null,
+      other: extra.other, // set in On enter / On exit hooks: the object that crossed the trigger
+      cancel: extra.cancel || (() => {}),
+      dt: extra.dt ?? 0,
+      time: extra.time ?? this.time,
+    };
+    return api;
+  }
+}
+function resolveText(raw, ctx) {
+  return interpolate(String(raw ?? ''), ctx.getVarByName);
+}
+
+/* ============ game data ============ */
+const PROJECT = {"id":"proj_z0qa3473z7u","name":"Bubble Rush","schemaVersion":1,"createdAt":1796472109578,"updatedAt":1796472109578,"settings":{"width":960,"height":600,"background":"#12161f","showGrid":false,"gridSize":10,"snap":true,"volume":1,"gravityScale":1,"startScene":"","worldWidth":0,"worldHeight":1200},"scripts":{"onStart":"set(\"Score\", 0); set(\"TimeLeft\", 60); set(\"Playing\", false);\nconst saved = load(\"best\"); set(\"Best\", saved ? saved : 0);\ncam.unfollow();","onUpdate":"if (!get(\"Playing\")) return;\nconst t = obj(\"Clock\").seconds;\nset(\"TimeLeft\", Math.round(t));\nif (changed(\"TimeLeft\") && Math.ceil(t) % 10 === 0 && t > 0) beep(440, 30);\nif (t \u003c= 0) {\n  set(\"Playing\", false);\n  if (get(\"Score\") > get(\"Best\")) { set(\"Best\", get(\"Score\")); save(\"best\", get(\"Score\")); }\n  cam.unfollow();\n  gotoScene(\"menu\");\n}","onClick":"log(\"click at\", Math.round(mouse.x) + \",\" + Math.round(mouse.y));","onKey":"","onScene":"","lang":"js"},"scenes":[{"id":"menu","name":"menu","width":960,"height":600,"background":"#10141d"},{"id":"game","name":"game","width":960,"height":600,"background":"#0c1220"}],"groups":[],"variables":[{"id":"v_score","name":"Score","type":"number","value":0},{"id":"v_timeleft","name":"TimeLeft","type":"number","value":60},{"id":"v_best","name":"Best","type":"number","value":0},{"id":"v_playing","name":"Playing","type":"boolean","value":false},{"id":"v_soundon","name":"SoundOn","type":"boolean","value":true},{"id":"v_speedlevel","name":"SpeedLevel","type":"number","value":1},{"id":"v_playername","name":"PlayerName","type":"text","value":""}],"objects":[{"w":500,"h":64,"bg":"transparent","borderColor":"#000000","borderWidth":0,"radius":0,"text":"BUBBLE RUSH","fontSize":52,"color":"#7fd0ff","align":"center","id":"obj_reu10uk3z7u","type":"text","x":230,"y":120,"layer":1,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Title","bold":true,"codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":400,"h":24,"bg":"transparent","borderColor":"#000000","borderWidth":0,"radius":0,"text":"the official engine test game","fontSize":14,"color":"#8b95aa","align":"center","id":"obj_z9fvug63z7u","type":"text","x":280,"y":190,"layer":2,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Sub","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":500,"h":240,"bg":"#171c27","borderColor":"#2a3243","borderWidth":1,"radius":10,"id":"obj_hadgscn3z7u","type":"panel","x":230,"y":240,"layer":3,"visible":false,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"HelpPanel","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":460,"h":200,"bg":"transparent","borderColor":"#000000","borderWidth":0,"radius":0,"text":"Arrows move, Space jumps (double-tap = double!).\nClick bubbles: +1. Buy FREEZE (15) to stop the spawn.\nLava in the floor gap costs 2 points.","fontSize":16,"color":"#dde4f0","align":"left","id":"obj_5w4k7nv3z7u","type":"text","x":250,"y":260,"layer":4,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"HelpText","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":100,"h":34,"bg":"#2b3b5e","borderColor":"#40598c","borderWidth":1,"radius":8,"text":"Close","fontSize":14,"color":"#e6ecf7","align":"center","costVariableId":null,"costAmount":0,"id":"obj_vkegb4c3z7u","type":"button","x":430,"y":430,"layer":5,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"CloseHelp","codeScripts":[{"id":"s_close","name":"Close","hook":"click","code":"hide(\"HelpPanel\");","lang":"js"}],"tags":[],"blend":"","shadow":"","cursor":""},{"w":120,"h":44,"bg":"#2b3b5e","borderColor":"#40598c","borderWidth":1,"radius":8,"text":"How to play","fontSize":14,"color":"#e6ecf7","align":"center","costVariableId":null,"costAmount":0,"id":"obj_r9cc32u3z7u","type":"button","x":620,"y":420,"layer":6,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Help","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":200,"h":56,"bg":"#2b3b5e","borderColor":"#40598c","borderWidth":1,"radius":8,"text":"▶ PLAY","fontSize":20,"color":"#e6ecf7","align":"center","costVariableId":null,"costAmount":0,"id":"obj_vejnl3c3z7u","type":"button","x":230,"y":300,"layer":7,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Play","fillColor":"#4f8cff","codeScripts":[{"id":"s_play","name":"Start run","hook":"click","code":"set(\"Score\", 0); set(\"TimeLeft\", 60);\nmoveTo(\"Player\", 200, 1080); set(\"SpeedLevel\", 1);\nfor (const b of objects()) if (String(b.name).startsWith(\"bubble\")) destroy(b);\nset(\"Playing\", true); gotoScene(\"game\");","lang":"js"}],"tags":[],"blend":"","shadow":"","cursor":""},{"w":240,"h":30,"bg":"transparent","borderColor":"#000000","borderWidth":0,"radius":0,"text":"","fontSize":16,"color":"#e6ecf7","align":"left","variableId":"v_best","prefix":"Best: ","suffix":"","id":"obj_pp1j42y3z7u","type":"counter","x":60,"y":540,"layer":8,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":true,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"BestDisplay","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":220,"h":36,"bg":"#1a2030","borderColor":"#2a3243","borderWidth":1,"radius":6,"variableId":"v_playername","placeholder":"your name…","fontSize":14,"color":"#e6ecf7","id":"obj_zf8j9dm3z7v","type":"input","x":700,"y":300,"layer":9,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"NameBox","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":180,"h":30,"bg":"transparent","borderColor":"#000000","borderWidth":0,"radius":0,"variableId":"v_soundon","text":"Sound FX","fontSize":14,"color":"#e6ecf7","fillColor":"#4f8cff","id":"obj_jewil9m3z7v","type":"toggle","x":700,"y":350,"layer":10,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"SoundToggle","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":200,"h":30,"bg":"transparent","borderColor":"#000000","borderWidth":0,"radius":0,"variableId":"v_speedlevel","min":1,"max":5,"step":1,"fillColor":"#4f8cff","id":"obj_kfhyzi13z7v","type":"slider","x":700,"y":395,"layer":11,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"SpeedBox","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":18,"h":18,"bg":"#2a3243","borderColor":"#3a465c","borderWidth":1,"radius":10,"rate":6,"life":1.4,"speed":40,"spread":40,"angle":-90,"size":6,"gravity":-30,"colors":"#7fd0ff,#b197fc","running":true,"id":"obj_dv921e93z7v","type":"emitter","x":80,"y":480,"layer":12,"visible":true,"opacity":1,"scene":"menu","groupId":null,"persist":false,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Ambient","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":36,"h":36,"bg":"#ffd76e","borderColor":"#000000","borderWidth":0,"radius":6,"kind":"rect","id":"obj_5ilh6p43z7v","type":"shape","x":200,"y":1080,"layer":13,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":1500,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Player","codeScripts":[{"id":"s_pl","name":"Move","hook":"update","code":"const sp = 260, jv = 520;\nlet vxm = 0;\nif (key(\"arrowleft\")) vxm -= sp;\nif (key(\"arrowright\")) vxm += sp;\nself.x = Math.max(0, Math.min(924, self.x + vxm * dt));\nconst grounded = self.y >= 1124;\nif (pressed(\"space\") || pressed(\"arrowup\")) {\n  if (grounded) { self.vy = -jv; self._dbl = true; }\n  else if (self._dbl) { self.vy = -jv * 0.85; self._dbl = false; }\n}\nif (grounded && self.vy > 0) { self.vy = 0; self.y = 1124; self._dbl = true; }","lang":"js"}],"tags":[],"blend":"","shadow":"","cursor":""},{"w":400,"h":40,"bg":"#232b3b","borderColor":"#2a3243","borderWidth":1,"radius":10,"id":"obj_o9002db3z7v","type":"panel","x":0,"y":1160,"layer":14,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"FloorL","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":400,"h":40,"bg":"#232b3b","borderColor":"#2a3243","borderWidth":1,"radius":10,"id":"obj_3rcl7zu3z7v","type":"panel","x":560,"y":1160,"layer":15,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"FloorR","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":220,"h":18,"bg":"#2b3b5e","borderColor":"#2a3243","borderWidth":1,"radius":10,"id":"obj_kb8twm53z7v","type":"panel","x":120,"y":920,"layer":16,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Plat0","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":220,"h":18,"bg":"#2b3b5e","borderColor":"#2a3243","borderWidth":1,"radius":10,"id":"obj_p3sbazh3z7v","type":"panel","x":620,"y":720,"layer":17,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Plat1","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":220,"h":18,"bg":"#2b3b5e","borderColor":"#2a3243","borderWidth":1,"radius":10,"id":"obj_r1wibg83z7v","type":"panel","x":120,"y":520,"layer":18,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Plat2","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":220,"h":18,"bg":"#2b3b5e","borderColor":"#2a3243","borderWidth":1,"radius":10,"id":"obj_h96nhqh3z7v","type":"panel","x":620,"y":320,"layer":19,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Plat3","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":160,"h":30,"bg":"#ff5d5d","borderColor":"#000000","borderWidth":0,"radius":0,"kind":"rect","id":"obj_1ybnad33z7v","type":"shape","x":400,"y":1170,"layer":20,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Lava","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":160,"h":40,"bg":"transparent","borderColor":"#b197fc","borderWidth":1,"radius":4,"targetName":"Player","id":"obj_yhrs27i3z7v","type":"trigger","x":400,"y":1160,"layer":21,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"LavaZone","codeScripts":[{"id":"s_lava","name":"Lava burn","hook":"enter","code":"subtract(\"Score\", 2); beep(120, 180); cam.shake(10);\nmoveTo(\"Player\", 200, 1020); obj(\"Player\").vy = 0;\nlog(\"OUCH! -2\");","lang":"js"}],"tags":[],"blend":"","shadow":"","cursor":""},{"w":120,"h":40,"bg":"#171c27","borderColor":"#2a3243","borderWidth":1,"radius":8,"fontSize":22,"color":"#e6ecf7","align":"center","mode":"countdown","seconds":60,"autoStart":false,"id":"obj_htezuso3z7v","type":"timer","x":30,"y":30,"layer":22,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Clock","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":200,"h":30,"bg":"transparent","borderColor":"#000000","borderWidth":0,"radius":0,"text":"","fontSize":18,"color":"#e6ecf7","align":"left","variableId":"v_score","prefix":"Score: ","suffix":"","id":"obj_wb79huu3z7v","type":"counter","x":180,"y":34,"layer":23,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":true,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"ScoreDisplay","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":300,"h":16,"bg":"#1a2030","borderColor":"#2a3243","borderWidth":1,"radius":10,"fillColor":"#4f8cff","valueVarId":"v_timeleft","maxVarId":null,"maxValue":60,"id":"obj_9em3bu93z7v","type":"progressbar","x":420,"y":40,"layer":24,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"TimeBar","codeScripts":[],"tags":[],"blend":"","shadow":"","cursor":""},{"w":170,"h":48,"bg":"#2b3b5e","borderColor":"#40598c","borderWidth":1,"radius":8,"text":"❄ FREEZE (15)","fontSize":15,"color":"#e6ecf7","align":"center","costVariableId":"v_score","costAmount":15,"id":"obj_ej8ckro3z7w","type":"button","x":760,"y":30,"layer":25,"visible":true,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"FREEZE","codeScripts":[{"id":"s_frz","name":"Freeze","hook":"click","code":"/* generated by Blocks — do not hand-edit */\nif (get(\"Score\") >= 15) {\n  set(\"SpeedLevel\", 0);\n  await wait(2);\n  set(\"SpeedLevel\", 1);\n}\n","lang":"js","blocks":[{"type":"event_click","fields":{},"id":"blk_klysrmhoqyo"},{"type":"control_if","fields":{"ck":"var","cv":"Score","op":">=","rk":"value","rv":"15"},"children":[{"type":"var_set","fields":{"name":"SpeedLevel","value":"0"},"id":"blk_ya7pb49oqyo"},{"type":"control_wait","fields":{"secs":"2"},"id":"blk_ba471bqoqyo"},{"type":"var_set","fields":{"name":"SpeedLevel","value":"1"},"id":"blk_ddvb858oqyo"}],"elseChildren":[{"type":"var_change","fields":{"name":"Best","value":"0"},"id":"blk_19mg38voqyo"}],"id":"blk_7g3bkc2oqyo"}]}],"tags":[],"blend":"","shadow":"","cursor":""},{"w":2,"h":2,"bg":"#4f8cff","borderColor":"#000000","borderWidth":0,"radius":0,"kind":"rect","id":"obj_ux1vlyp3z7w","type":"shape","x":0,"y":0,"layer":26,"visible":false,"opacity":1,"scene":"game","groupId":null,"persist":false,"gravity":0,"vx":0,"vy":0,"bounce":false,"rotation":0,"z":0,"rotX":0,"rotY":0,"locked":false,"folderId":null,"name":"Spawner","codeScripts":[{"id":"s_lua","name":"Spawner (Lua)","hook":"update","code":"local xs = { {90, 240}, {420, 540}, {700, 880} }\nlocal pick = function()\n  local lane = xs[randInt(0, #xs - 1)][randInt(0, 1)]\n  return lane\nend\nself._acc = self._acc or 0\nlocal speed = get(\"SpeedLevel\")\nif speed == 0 then return end\nself._acc = self._acc + dt * speed\nif self._acc \u003c 0.9 then return end\nself._acc = 0\nlocal b = spawn(\"shape\", {\n  w = 28, h = 28, kind = \"ellipse\", bg = \"#7fd0ff\",\n  x = pick(), y = -30, gravity = 240 * speed,\n  name = \"bubble\" .. math.floor(time * 1000),\n  codeScripts = { { id = \"bp\" .. math.floor(time * 1000), name = \"pop\", hook = \"click\", lang = \"js\",\n    code = \"destroy(self); add(\\\"Score\\\", 1);\\nif (get(\\\"SoundOn\\\")) { play(\\\"pop\\\"); } else { beep(660, 40); }\\nemit(self.x + 14, self.y + 14, 10, { color: \\\"#7fd0ff\\\", life: 0.5, speed: 140 });\\ncam.shake(3);\" } },\n})","lang":"lua"}],"tags":[],"blend":"","shadow":"","cursor":""}],"events":[{"id":"evt_help","name":"Show help","trigger":"click","targetId":"obj_r9cc32u3z7u","conditions":[{"id":"c1","variableId":"v_score","operator":"\u003c","value":"999999"}],"actions":[{"id":"a1","type":"show","objectId":"obj_hadgscn3z7u"}]}],"assets":[{"id":"as_pop","name":"pop","dataUrl":"data:audio/wav;base64,UklGRqQCAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YYACAACAweLVoF0qIEKAvt7UpGUyIjxzr9fYtHpDJi9alMXZyZtjNyg9a6LK1sCSXTcsQW2gxtPBl2Y/LzxhkLrPyap9Ujc0S3OfwM3AoHVPODhOdJy8ycGlflk/OEdli63CxbSWcVE+PU5rjq3AwrOYd1hEPklhgJ+2wLuojW5URUJNZICcsry6rJV5YE1FSFduiKCyureplXxlU0lJU2V7kqWyt7Klkn1oV01LUV9xhZmosbSuopJ/bF1STlBZZ3iJmaausK2klod2Z1tUUVRbZnSDkp6nrK2poZaKfG9kW1ZVV11mcX2JlZ6lqaqnopqQhntwZ2BbWFhbYGdveYKLlJuhpKamo5+ZkoqCenJrZWFeXFxeYGRqcHZ9g4qQlZqdoKKioaCdmpaRjIeCfXhzb2tnZWNhYWFhYmRmaGtucnV5fICDh4qNkJKVl5iam5ycnJycnJuampiXlpWTkpCPjYuKiIeFhIKBgH99fHt6eXl4d3Z2dXV0dHNzc3NycnJycnJycnJyc3Nzc3R0dHV1dnZ3d3h5enp7fH1+f4CBgoOEhYaIiYqLjI2Oj5CRkpKTk5SUlJSTk5KRkI+NjIqIhoSCgH58eXd1dHJxcG9ubm5vcHFzdHd5fH6BhIaJi42OkJCRkI+OjIqHhYJ+e3l2dHJxcHFxc3V3en6BhIeKjI6Pj46MioeEgX16d3VzcnJzdXh7foKFiYuNjY2MiYaDf3t4dXRzdHV4e3+DhomLjIyLiIWBfXl2dXR1d3p+goWJi4yLiYaCfnp3dXV2eHyAhIeKi4qIhYF9eXd2dnh7f4OHiYqJh4N/e3h2dnh7f4SHiYqIhYF9eXd3eHt/g4eJiYeE","width":0,"height":0}],"favorite":false,"folder":"","color":""};
+/* ============ boot ============ */
+(function boot() {
+  const overlay = document.getElementById('tap-to-start');
+  const root = document.getElementById('game-root');
+  function start() {
+    overlay.remove();
+    const normalized = normalizeProject(PROJECT);
+    const runtime = new GameRuntime(normalized, {
+      onError: err => console.error('[game]', err.message || err),
+    });
+    function fit() {
+      const scale = Math.min(1, (window.innerWidth - 16) / normalized.settings.width, (window.innerHeight - 16) / normalized.settings.height);
+      root.style.transform = 'scale(' + scale + ')';
+    }
+    window.addEventListener('resize', fit);
+    fit();
+    runtime.mount(root);
+  }
+  overlay.addEventListener('click', start, { once: true });
+  overlay.addEventListener('touchstart', start, { once: true });
+})();
+</script>
+</body>
+</html>

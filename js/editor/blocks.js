@@ -28,6 +28,7 @@ const CATEGORIES = [
   ['events', 'Events'], ['control', 'Control'], ['variables', 'Variables'],
   ['motion', 'Motion'], ['looks', 'Looks'], ['sensing', 'Sensing'],
   ['timer', 'Timer'], ['sound', 'Sound'], ['scene', 'Scene'],
+  ['data', 'Data'], ['camera', 'Camera'],
 ];
 
 /* ============================ value helpers ============================ */
@@ -136,6 +137,14 @@ const DEFS = {
     label: ['when scene changes'], fields: [], gen: () => [] },
   event_touch: { cat: 'events', shape: 'hat', hooks: ['update'], gameKeys: ['onUpdate'],
     label: ['when touching', { f: 'obj' }], fields: [F('obj', 'obj', '')], gen: () => [] },
+  event_hover: { cat: 'events', shape: 'hat', hooks: ['hover'],
+    label: ['when mouse enters this'], fields: [], gen: () => [] },
+  event_unhover: { cat: 'events', shape: 'hat', hooks: ['unhover'],
+    label: ['when mouse leaves this'], fields: [], gen: () => [] },
+  event_enter: { cat: 'events', shape: 'hat', hooks: ['enter'],
+    label: ['when something enters this trigger'], fields: [], gen: () => [] },
+  event_exit: { cat: 'events', shape: 'hat', hooks: ['exit'],
+    label: ['when something exits this trigger'], fields: [], gen: () => [] },
 
   /* ---- Control ---- */
   control_if: { cat: 'control', shape: 'c', label: ['if', { cond: true }, 'then'], fields: COND_DEFS,
@@ -165,8 +174,19 @@ const DEFS = {
         line(d + 1, 'await wait(0); // yield so the engine keeps running'), line(d, '}')];
     } },
   control_wait: { cat: 'control', shape: 'stack', label: ['wait', { f: 'secs' }, 'seconds'],
-    fields: [F('secs', 'num', '1')],
-    gen(b, d) { return [line(d, `await wait(${num((b.fields || {}).secs, 1)});`)]; } },
+    fields: [F('secs', 'value', '1')],
+    gen(b, d) { return [line(d, `await wait(${valueExpr((b.fields || {}).secs)});`)]; } },
+  control_waituntil: { cat: 'control', shape: 'stack', label: ['wait until', { cond: true }], fields: COND_DEFS,
+    gen(b, d) {
+      return [line(d, `while (!(${condExpr(b.fields || {})})) {`),
+        line(d + 1, 'await wait(0); // yield so the engine keeps running'), line(d, '}')];
+    } },
+  control_repeat_until: { cat: 'control', shape: 'c', branch: 'children', label: ['repeat until', { cond: true }], fields: COND_DEFS,
+    gen(b, d, ctx) {
+      return [line(d, `while (!(${condExpr(b.fields || {})})) {`),
+        ...genStack(b.children, d + 1, ctx),
+        line(d + 1, 'await wait(0); // yield so the engine keeps running'), line(d, '}')];
+    } },
 
   /* ---- Variables ---- */
   var_set: { cat: 'variables', shape: 'stack', label: ['set', { f: 'name' }, 'to', { f: 'value' }],
@@ -199,6 +219,12 @@ const DEFS = {
   motion_changey: { cat: 'motion', shape: 'stack', label: ['change y of', { f: 'obj' }, 'by', { f: 'dy' }],
     fields: [F('obj', 'obj', ''), F('dy', 'value', '10')],
     gen(b, d) { const f = b.fields || {}; return [line(d, `moveBy(${q(f.obj)}, 0, ${valueExpr(f.dy)});`)]; } },
+  motion_setx: { cat: 'motion', shape: 'stack', label: ['set x of', { f: 'obj' }, 'to', { f: 'v' }],
+    fields: [F('obj', 'obj', ''), F('v', 'value', '0')],
+    gen(b, d) { const f = b.fields || {}; return [line(d, `setProperty(${q(f.obj)}, "x", ${valueExpr(f.v)});`)]; } },
+  motion_sety: { cat: 'motion', shape: 'stack', label: ['set y of', { f: 'obj' }, 'to', { f: 'v' }],
+    fields: [F('obj', 'obj', ''), F('v', 'value', '0')],
+    gen(b, d) { const f = b.fields || {}; return [line(d, `setProperty(${q(f.obj)}, "y", ${valueExpr(f.v)});`)]; } },
   motion_velocity: { cat: 'motion', shape: 'stack',
     label: ['set velocity of', { f: 'obj' }, 'vx', { f: 'vx' }, 'vy', { f: 'vy' }],
     fields: [F('obj', 'obj', ''), F('vx', 'value', '0'), F('vy', 'value', '0')],
@@ -231,6 +257,17 @@ const DEFS = {
     gen(b, d) { const f = b.fields || {}; return [line(d, `setSize(${q(f.obj)}, ${num(f.w, 120)}, ${num(f.h, 80)});`)]; } },
   looks_front: { cat: 'looks', shape: 'stack', label: ['bring', { f: 'obj' }, 'to front'], fields: [F('obj', 'obj', '')],
     gen(b, d) { return [line(d, `bring(${q((b.fields || {}).obj)}, "front");`)]; } },
+  looks_delete: { cat: 'looks', shape: 'stack', label: ['delete', { f: 'obj' }], fields: [F('obj', 'obj', '')],
+    gen(b, d) { return [line(d, `destroy(${q((b.fields || {}).obj)});`)]; } },
+  looks_clone: { cat: 'looks', shape: 'stack', label: ['make a clone of', { f: 'obj' }], fields: [F('obj', 'obj', '')],
+    gen(b, d) { return [line(d, `clone(${q((b.fields || {}).obj)});`)]; } },
+  looks_particles: { cat: 'looks', shape: 'stack',
+    label: ['burst', { f: 'count' }, 'particles at x', { f: 'x' }, 'y', { f: 'y' }],
+    fields: [F('count', 'num', '12'), F('x', 'value', 'self.x'), F('y', 'value', 'self.y')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `emit(${valueExpr(f.x)}, ${valueExpr(f.y)}, ${num(f.count, 12)});`)];
+    } },
 
   /* ---- Sensing (reporters: click to copy, drag into a value field) ---- */
   sense_key: { cat: 'sensing', shape: 'reporter', reporter: true,
@@ -250,6 +287,15 @@ const DEFS = {
   sense_randint: { cat: 'sensing', shape: 'reporter', reporter: true,
     label: ['random integer', { f: 'min' }, 'to', { f: 'max' }], fields: [F('min', 'value', '1'), F('max', 'value', '6')],
     snippet: f => `randInt(${valueExpr(f.min)}, ${valueExpr(f.max)})` },
+  sense_mousex: { cat: 'sensing', shape: 'reporter', reporter: true, label: ['mouse x'], fields: [], snippet: () => 'mouse.x' },
+  sense_mousey: { cat: 'sensing', shape: 'reporter', reporter: true, label: ['mouse y'], fields: [], snippet: () => 'mouse.y' },
+  sense_clock: { cat: 'sensing', shape: 'reporter', reporter: true, label: ['clock (seconds)'], fields: [], snippet: () => 'time' },
+  sense_keydown: { cat: 'sensing', shape: 'reporter', reporter: true,
+    label: ['key', { f: 'key' }, 'down?'], fields: [F('key', 'key', 'space')],
+    snippet: f => `key(${q(f.key || 'space')})` },
+  sense_changed: { cat: 'sensing', shape: 'reporter', reporter: true,
+    label: ['value of', { f: 'name' }, 'changed'], fields: [F('name', 'var', '')],
+    snippet: f => `changed(${q(f.name)})` },
 
   /* ---- Timer ---- */
   timer_start: { cat: 'timer', shape: 'stack', label: ['start timer', { f: 'name' }],
@@ -259,8 +305,8 @@ const DEFS = {
     fields: [F('name', 'text', 'timer')],
     gen(b, d) { return [line(d, `timerStop(${q((b.fields || {}).name)});`)]; } },
   timer_set: { cat: 'timer', shape: 'stack', label: ['set timer', { f: 'name' }, 'to', { f: 'secs' }, 's'],
-    fields: [F('name', 'text', 'timer'), F('secs', 'num', '10')],
-    gen(b, d) { const f = b.fields || {}; return [line(d, `timerSet(${q(f.name)}, ${num(f.secs, 10)});`)]; } },
+    fields: [F('name', 'text', 'timer'), F('secs', 'value', '10')],
+    gen(b, d) { const f = b.fields || {}; return [line(d, `timerSet(${q(f.name)}, ${valueExpr(f.secs)});`)]; } },
 
   /* ---- Sound ---- */
   sound_play: { cat: 'sound', shape: 'stack', label: ['play sound', { f: 'sound' }],
@@ -276,6 +322,28 @@ const DEFS = {
     gen(b, d) { return [line(d, `gotoScene(${q((b.fields || {}).scene)});`)]; } },
   scene_restart: { cat: 'scene', shape: 'stack', label: ['restart game'], fields: [],
     gen(b, d) { return [line(d, 'restart();')]; } },
+
+  /* ---- Data (localStorage save slots — pairs with the runtime save()/load() API) ---- */
+  data_save: { cat: 'data', shape: 'stack', label: ['save all variables to slot', { f: 'slot' }],
+    fields: [F('slot', 'text', 'save1')],
+    gen(b, d) { const f = b.fields || {}; return [line(d, `save(${q(f.slot)}, vars());`)]; } },
+  data_load: { cat: 'data', shape: 'stack', label: ['load variables from slot', { f: 'slot' }],
+    fields: [F('slot', 'text', 'save1')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `for (const [k, v] of Object.entries(load(${q(f.slot)}) || {})) set(k, v);`)];
+    } },
+
+  /* ---- Camera ---- */
+  cam_follow: { cat: 'camera', shape: 'stack', label: ['camera follow', { f: 'obj' }], fields: [F('obj', 'obj', '')],
+    gen(b, d) { return [line(d, `cam.follow(${q((b.fields || {}).obj)});`)]; } },
+  cam_unfollow: { cat: 'camera', shape: 'stack', label: ['camera: stop following'], fields: [],
+    gen(b, d) { return [line(d, 'cam.unfollow();')]; } },
+  cam_shake: { cat: 'camera', shape: 'stack', label: ['shake camera', { f: 'mag' }], fields: [F('mag', 'value', '8')],
+    gen(b, d) { return [line(d, `cam.shake(${valueExpr((b.fields || {}).mag)});`)]; } },
+  cam_warp: { cat: 'camera', shape: 'stack', label: ['warp camera to x', { f: 'x' }, 'y', { f: 'y' }],
+    fields: [F('x', 'value', '0'), F('y', 'value', '0')],
+    gen(b, d) { const f = b.fields || {}; return [line(d, `cam.moveTo(${valueExpr(f.x)}, ${valueExpr(f.y)});`)]; } },
 };
 
 /* ============================ code generation ============================ */
@@ -509,6 +577,9 @@ export class BlocksEditor {
   renderPalette(ctx) {
     clear(this.palEl);
     const p = this.editor.project;
+    // Trash hint: hidden by CSS until a canvas block is dragged over the
+    // palette (updateDrop toggles .blk-trash-hot on this.palEl).
+    this.palEl.appendChild(el('div', { class: 'blk-pal-trash', text: '\u2715 Release here to delete' }));
     for (const [cat, label] of CATEGORIES) {
       const entries = Object.entries(DEFS).filter(([, d]) => d.cat === cat && (d.shape !== 'hat' || hatAllowed(d, ctx)));
       this.palEl.appendChild(el('div', { class: `blk-cat-head blk-cat-${cat}` }, [
@@ -803,6 +874,7 @@ export class BlocksEditor {
       if (state.ghost) state.ghost.remove();
       this.dropBar.remove();
       if (state.sourceNode) state.sourceNode.classList.remove('blk-dragging');
+      this.palEl?.classList.remove('blk-trash-hot');
       if (this.wsEl) this.wsEl.querySelectorAll('.blk-input-drop').forEach(n => n.classList.remove('blk-input-drop'));
       if (this.drag === state) this.drag = null;
     };
@@ -824,6 +896,7 @@ export class BlocksEditor {
     }
     state.ghost.style.left = (ev.clientX - state.offX) + 'px';
     state.ghost.style.top = (ev.clientY - state.offY) + 'px';
+    state.ghost.classList.toggle('blk-ghost-trash', !!(state.drop && state.drop.trash));
     this.autoScroll(ev);
     this.updateDrop(ev, state);
   }
@@ -839,6 +912,17 @@ export class BlocksEditor {
     state.drop = null;
     this.dropBar.remove();
     this.wsEl.querySelectorAll('.blk-input-drop').forEach(n => n.classList.remove('blk-input-drop'));
+    // Delete zone: dragging a canvas block over the palette means "throw it
+    // away" (Scratch's trash can, but the palette is right there already).
+    if (!state.fromPalette && this.palEl) {
+      const pr = this.palEl.getBoundingClientRect();
+      if (ev.clientX >= pr.left && ev.clientX <= pr.right && ev.clientY >= pr.top && ev.clientY <= pr.bottom) {
+        this.palEl.classList.add('blk-trash-hot');
+        state.drop = { trash: true };
+        return;
+      }
+    }
+    this.palEl?.classList.remove('blk-trash-hot');
     const els = document.elementsFromPoint(ev.clientX, ev.clientY);
     if (state.reporter) {
       const inp = els.find(n => n.matches && n.matches('input.blk-text'));
@@ -883,13 +967,21 @@ export class BlocksEditor {
       return;
     }
     if (!drop) return; // invalid target: snap back, no change
+    if (drop.trash) {
+      this.mutate('Delete block', t => {
+        const loc = findBlock(t, state.data.id);
+        if (loc) loc.list.splice(loc.index, 1);
+      });
+      return;
+    }
     if (drop.input) {
+      // Drop a reporter on a value: REPLACE it (Scratch parity). Earlier this
+      // inserted at the caret, which mangled fields into garbage like
+      // "mouse.down15" — valueExpr then quietly stringified it.
       const snippet = this.snippetFor(state.type);
-      const inp = drop.input;
-      const s = inp.selectionStart ?? inp.value.length;
-      const e2 = inp.selectionEnd ?? s;
-      inp.value = inp.value.slice(0, s) + snippet + inp.value.slice(e2);
-      inp.dispatchEvent(new Event('change'));
+      if (!snippet) return;
+      drop.input.value = snippet;
+      drop.input.dispatchEvent(new Event('change'));
       return;
     }
     this.dropBlock(state, drop);

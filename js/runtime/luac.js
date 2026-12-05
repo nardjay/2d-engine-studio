@@ -128,7 +128,7 @@ function convertTables(code) {
       j++;
     }
     const inner = code.slice(i + 1, j - 1);
-    const isHash = /(^|[,;{\s(])[^\s=!,<>()+*\/\-]+\s*=(?!=)/.test(inner) || /\[[^\]]+\]\s*=/.test(inner);
+    const isHash = hasTopLevelAssign(inner) || /\[[^\]]+\]\s*=/.test(inner);
     if (inner.trim() === '') {
       out += code.slice(i, j);
     } else if (isHash) {
@@ -143,4 +143,28 @@ function convertTables(code) {
     i = j - 1;
   }
   return out;
+}
+
+/**
+ * True only when an `key =` assignment sits at brace-depth 0 of the
+ * constructor body. The old regex looked through nested braces, so a
+ * one-element list wrapping a hash (`{ { id = 1 } }` — e.g. a codeScripts
+ * array) was misdetected as a hash and produced invalid JS.
+ */
+function hasTopLevelAssign(inner) {
+  let depth = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === '=' && depth === 0 && inner[i + 1] !== '=') {
+      let k = i - 1;
+      while (k >= 0 && /\s/.test(inner[k])) k--;
+      if (k < 0) continue;
+      const pc = inner[k];
+      // a real `key =` / `"key" =` / `[expr] =` assignment ends in a name-ish char
+      if (/[\w\])"']/.test(pc) || pc === '\u0001') return true;
+    }
+  }
+  return false;
 }

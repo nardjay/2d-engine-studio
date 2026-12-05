@@ -124,4 +124,43 @@ Status ticks update as each fix lands and is verified.
   scene, S6 dead code gone, S7 names survive, S1 no duplicate click hook,
   B7 export stylesheet contains every live class.
 - [x] S3 mitigation only: visibilitychange+beforeunload both flush, but a
+  truly instant close can still lose the last sub-second edit (no sync IDB).
+
+## V2 — "Bubble Rush" full-game stress test (tests/bubble-rush.json)
+
+A real 2-scene game (26 objects, JS + Lua + Blocks scripts, triggers, camera,
+save/load, timers, audio) was built and verified live to shake out engine
+issues the earlier fixtures missed.
+
+- [x] **B6 follow-up: `luac.convertTables` misdetected `{ {id=…} }`** (a list
+  wrapped hash) as a hash table → `xs[randInt(1,#xs)]` style idiom crash-proof.
+  Fixed with a depth-aware `hasTopLevelAssign()` scanner in `js/runtime/luac.js`;
+  the game's Lua spawner (11 bubbles/frame checks, array-of-tables positions)
+  now compiles and runs — 0 script errors.
+- [x] **Blocks editor drag & drop round** (all verified by simulated pointer
+  drags in the live editor over this game's fixtures):
+  - [x] Whole canvas accepts drops (root stack filled `.blk-workspace` — a
+    short stack used to silently reject releases over empty canvas).
+  - [x] Dragging a canvas block over the palette = delete (trash-hot
+    highlight + release hint; scratch-style trash without stealing space).
+  - [x] Dropping a reporter on a value field REPLACES it (was: insert at
+    caret → garbage like `mouse.down15` silently stringified).
+  - [x] `wait`/`timer set` fields accept expressions (num inputs silently
+    killed `wait (mouse.x)`; num fallback coerced to a constant).
+  - [x] Hover/enter/exit trigger scripts are now Blocks-compatible (four new
+    event hats matching those hooks — before, such scripts showed an empty
+    Events palette and had no usable Blocks at all), plus 14 new blocks: set
+    x/y, delete object, clone, particle burst, wait-until, repeat-until
+    (auto-yielding), mouse x/y, key down?, clock, value-changed?, Data
+    category (save/load all variables to slots), Camera category (follow /
+    stop following / shake / warp).
+  - [x] Self-subtree drop guard (can't drop a C-block into itself) — verified.
+  - [x] Hat replace + hat clamping, unknown-block resilience, Lua-script lock —
+    all verified via live simulation.
+  - [x] Play mode no longer outlines EVERY clicked object in green
+    (`rt-flash` removed from editor.js + css) — console receipt stays.
+    Verified: 0 `.rt-flash` nodes after live click; CDP confirmed no
+    rt-flash rule remains in any stylesheet.
+
+- [x] S3 mitigation only: visibilitychange+beforeunload both flush, but a
   truly instant close can still lose the last sub-second edit (no sync IDB). on `main` @ `85b0002` (fresh clone state, clean tree).

@@ -1099,11 +1099,10 @@ export class Editor {
         this.log('Runtime error: ' + message, 'err');
       },
       onScene: () => { if (this._fitGame) this._fitGame(); },
-      onInteract: (obj, node) => {
-        // green pulse so you SEE which thing you just poked while testing
-        const live = this.runtime?.nodes.get(obj.id) || node;
-        live.classList.add('rt-flash');
-        setTimeout(() => live.classList.remove('rt-flash'), 500);
+      onInteract: (obj) => {
+        // Console receipt only. The old green outline flashed literally ANY
+        // object (panels, backdrops…) which made Play mode feel like edit
+        // mode — scripts can still log() what they want.
         const label = TYPE_DEFS[obj.type]?.label || obj.type;
         this.log(`Playing: clicked ${label} "${obj.name}"`, 'ok');
       },
