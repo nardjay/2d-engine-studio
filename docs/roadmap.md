@@ -3,18 +3,21 @@
 You asked: *as a tester, what would I need, and why does this take long when
 other engines make it easy?* Here is the honest answer.
 
-## What the engine can NOT do yet (today's limits)
+## What the engine can NOT do yet (today's limits — updated 2026-12)
+
+> Previous rows for gravity/`vx`/`vy`, `touching()` + trigger zones, sound
+> assets, camera & world sizes, and touch input were **false** — all shipped
+> in v1.7–v2.8. Removed from this table.
 
 | Limitation | Why it hurts | Workaround now |
 |---|---|---|
-| No physics engine (gravity, joints) | Platformers need tuning by hand | write `self.vy += 900*dt` in an update script |
-| Collisions are DIY | no `onTouch` event | distance/box checks in code |
+| No rigid-body physics engine (joints, friction, rotation inertia) | complex platformer/puzzle feel is hand-written | `vx/vy/gravity/bounce` fields + per-frame code |
+| No rigid-body response (overlap tests only) | stacked/rolling bodies tunnel | `touching()` + manual depenetration (the engine does one lift-out on scene entry) |
 | No sprite sheets / animation | character games look static | swap `image` objects with timers |
-| No sound files, only `beep()` | no music | hum along; assets for audio are planned |
 | No multi-player, no leaderboards | social games impossible | export is single-player only |
-| One canvas, no camera scroll | big worlds need manual `moveTo` math | keep games one-screen |
-| No touch input API | mobile games can't read drags | buttons/inputs work on mobile, just no drag API |
-| Undo history is capped | deep undo lost | save often (Ctrl+S) |
+| No drag API (touch works as one pointer, `mouse.x/y/down`) | multitouch gestures | button/widget widgets cover taps |
+| Undo history is capped (60 snapshots) | deep undo lost | save often (Ctrl+S) |
+| No debugger/breakpoints | bigger scripts get hard to trace | Console + auto-disable + error lines |
 
 ## Why features take longer here than in Godot/Unity
 

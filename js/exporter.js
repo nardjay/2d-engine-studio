@@ -138,11 +138,19 @@ const EXPORT_CSS = `
   .ui-object-counter{display:flex;align-items:center;color:#fff;font-variant-numeric:tabular-nums;padding:2px 4px}
   .ui-object-timer{display:flex;align-items:center;justify-content:center;color:#fff;font-variant-numeric:tabular-nums;
     background:#1c2433;border:1px solid #33405a;border-radius:6px}
-  .ui-object-input input{width:100%;box-sizing:border-box;background:#11151d;color:#fff;border:1px solid #33405a;border-radius:5px;padding:6px 8px;font-size:inherit}
-  .ui-object-slider input{width:100%;accent-color:#4f8cff}
-  .ui-object-toggle{display:flex;align-items:center;gap:8px;color:#fff}
-  .ui-object-toggle .tg-box{width:34px;height:18px;border-radius:9px;background:#33405a;position:relative;flex:none}
-  .ui-object-toggle .tg-box.on{background:#4f8cff}
-  .ui-object-toggle .tg-box::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .12s}
-  .ui-object-toggle .tg-box.on::after{left:18px}
+  .ui-object-image img{width:100%;height:100%;display:block}
+  .img-missing{display:flex;align-items:center;justify-content:center;width:100%;height:100%;
+    border:1px dashed #39445a;color:#5b657a;font-size:11px}
+  .ui-object-shape{display:block}
+  .ui-object-input,.ui-object-slider,.ui-object-toggle,.ui-object-timer{display:flex;align-items:center;padding:0 10px;user-select:none}
+  .rt-disabled{filter:grayscale(.6) brightness(.72);cursor:not-allowed}
+  .up-label{font-weight:600}
+  .up-cost{font-size:.75em;opacity:.85;margin-top:2px}
+  .rt-input{flex:1;min-width:0;background:transparent;border:none;outline:none;color:inherit;padding:0}
+  .rt-input::placeholder{color:#5b657a;opacity:.8}
+  .rt-range{flex:1;min-width:0;height:20px}
+  .rt-switch{flex:none;width:34px;height:19px;border-radius:10px;background:#39445a;position:relative;transition:background .15s}
+  .rt-switch::after{content:"";position:absolute;top:2.5px;left:2.5px;width:14px;height:14px;border-radius:50%;background:#cfd8ea;transition:transform .15s}
+  .rt-switch.on{background:var(--sw-on,#4f8cff)}
+  .rt-switch.on::after{transform:translateX(15px)}
 `;

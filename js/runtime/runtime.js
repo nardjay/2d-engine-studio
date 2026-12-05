@@ -99,18 +99,14 @@ export class GameRuntime {
     host.appendChild(this.stage);
     this._keys = new Set();
     this._pressed = new Set();
-    if (!GameRuntime._keyRef) {
-      GameRuntime._keyRef = { count: 0 };
-    }
     window.addEventListener('keydown', this._onKey = e => this.onKey(e, true));
     window.addEventListener('keyup', this._onKeyUp = e => this.onKey(e, false));
-    GameRuntime._keyRef.count++;
     this.render();
     // SCENE OWNERSHIP at boot: objects belong to one scene unless persist.
     // Applies even with no startScene set — scenes are a partition, not opt-in.
     {
       const start = this.project.settings.startScene || this.sceneFirstName();
-      if (start) this.gotoScene(start, { silent: true });
+      if (start && this.sceneExists(start)) this.gotoScene(start, { silent: true });
       else for (const o of this.project.objects) o.visible = (o.scene || 'main') === 'main' || o.persist === true;
     }
     window.__rt = this; // debug handle for console/automation
@@ -146,7 +142,20 @@ export class GameRuntime {
     return { width: sc ? sc.width : st.width, height: sc ? sc.height : st.height, background: sc ? sc.background : st.background };
   }
 
+  /** True only for an actual scene (exact or case-insensitive) — unlike
+   *  sceneByName(), no 'main' fallback. Used by the S5 unknown-scene guard. */
+  sceneExists(name) {
+    const n = String(name).toLowerCase();
+    return (this.project.scenes || []).some(sc => sc.name === String(name) || sc.name.toLowerCase() === n);
+  }
+
   gotoScene(name, opts = {}) {
+    // S5 fix (2026-12): a typo'd scene used to hide every object and say
+    // nothing. Unknown names now report and keep the current scene.
+    if (!this.sceneExists(name)) {
+      this.onError(`Unknown scene "${name}" — still on "${this._scene || 'main'}". Create it in the scene bar first.`);
+      return;
+    }
     this._scene = String(name);
     // scene ownership: objects belong to one scene UNLESS persist === true
     // (persistent objects — the player, HUD brains — travel across scenes)
@@ -174,7 +183,7 @@ export class GameRuntime {
           const oy = Math.min(o.y + o.h, s.y + s.h) - Math.max(o.y, s.y);
           if (ox > 0 && oy > 0 && o.y + o.h <= s.y + s.h + 2) { o.y = s.y - o.h; o.vy = 0; }
         }
-        if (o.y > d.height + 200) { o.y = 40; o.vy = 0; }
+        if (o.y > this.worldDims().height + 200) { o.y = 40; o.vy = 0; }
       }
     }
     this.dirty = true;
@@ -237,6 +246,11 @@ export class GameRuntime {
   }
 
   unmount() {
+    // S2 fix: bump the wait generation and silence playing clips so async
+    // script tails cannot write into a stopped/reset session.
+    this._waitGen = (this._waitGen || 0) + 1;
+    for (const a of this._audios || []) { try { a.pause(); } catch { /* fine */ } }
+    this._audios = [];
     if (this._raf) cancelAnimationFrame(this._raf);
     this._raf = null;
     if (this._onKey) { window.removeEventListener('keydown', this._onKey); this._onKey = null; }
@@ -311,8 +325,15 @@ export class GameRuntime {
     for (let i = objs.length - 1; i >= 0; i--) {
       const obj = objs[i];
       let node = this.nodes.get(obj.id);
-      const varVal = (obj.type === 'counter' || obj.type === 'progressbar' || obj.type === 'slider' || obj.type === 'toggle' || obj.type === 'input') ? this.values.get(obj.variableId) : '';
-      const sig = JSON.stringify([obj.type, obj.text, obj.bg, obj.color, obj.fontSize, obj.bold, obj.italic, obj.kind, obj.visible, obj.opacity, obj.rotation, obj.running, obj.seconds, obj.value, obj.assetId, obj.fillColor, obj.maxValue, obj.on, this.textOverrides.get(obj.id) || '', varVal, obj.variableId]);
+      const isWidget = obj.type === 'counter' || obj.type === 'progressbar' || obj.type === 'slider' || obj.type === 'toggle' || obj.type === 'input';
+      const varVal = isWidget ? this.values.get(obj.variableId) : '';
+      // B2/B3 fix (2026-12): progress bars render from valueVarId/maxVarId and
+      // buy-buttons render the cost variable's live value — none were part of
+      // the signature, so their DOM went stale whenever only the variable moved.
+      const extraVal = obj.type === 'progressbar'
+        ? [this.values.get(obj.valueVarId), this.values.get(obj.maxVarId)]
+        : (obj.costVariableId ? [this.values.get(obj.costVariableId)] : []);
+      const sig = JSON.stringify([obj.type, obj.text, obj.bg, obj.color, obj.fontSize, obj.bold, obj.italic, obj.kind, obj.visible, obj.opacity, obj.rotation, obj.running, obj.seconds, obj.value, obj.assetId, obj.fillColor, obj.maxValue, obj.on, this.textOverrides.get(obj.id) || '', varVal, obj.variableId, ...extraVal]);
       if (!node || node._dsig !== sig) {
         if (node === activeNode) { node.style.left = obj.x + 'px'; node.style.top = obj.y + 'px'; ref = node; continue; }
         const fresh = this.materialize(obj, ctx);
@@ -399,10 +420,23 @@ export class GameRuntime {
     }
   }
 
+  /**
+   * B4 fix (2026-12): effective world size. Settings use 0 to mean
+   * "same as view" (see editor world field); toNumber(0, fallback) kept the 0,
+   * so bouncing bodies got floor = 0 - h and stuck at the top of the canvas.
+   */
+  worldDims() {
+    const d = this.dims();
+    const s = this.project.settings || {};
+    return {
+      width: Math.max(d.width, toNumber(s.worldWidth, 0) || 0),
+      height: Math.max(d.height, toNumber(s.worldHeight, 0) || 0),
+    };
+  }
+
   tickPhysics(dt) {
-    const { width, height } = this.project.settings;
-    const worldW = toNumber(this.project.settings.worldWidth, width);
-    const worldH = toNumber(this.project.settings.worldHeight, height);
+    const worldW = this.worldDims().width;
+    const worldH = this.worldDims().height;
     for (const obj of this.project.objects) {
       const g = toNumber(obj.gravity, 0) * toNumber(this.project.settings.gravityScale, 1);
       const vx = toNumber(obj.vx, 0);
@@ -895,6 +929,10 @@ export class GameRuntime {
   /* ================= audio & async helpers ================= */
 
   beep(freq = 440, ms = 80) {
+    // S4 fix (2026-12): master volume 0 used to still pop (absolute ramp
+    // target); silence is now explicit, and the ramp floor scales with volume.
+    const master = Math.min(1, Math.max(0, this.project.settings.volume ?? 1));
+    if (master <= 0) return;
     try {
       if (!this._audio) this._audio = new (window.AudioContext || window.webkitAudioContext)();
       const ac = this._audio;
@@ -902,10 +940,9 @@ export class GameRuntime {
       const gain = ac.createGain();
       osc.frequency.value = freq;
       osc.type = 'square';
-      gain.gain.setValueAtTime(0.06, ac.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + ms / 1000);
+      gain.gain.setValueAtTime(0.06 * master, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.00001, 0.001 * master), ac.currentTime + ms / 1000);
       osc.connect(gain).connect(ac.destination);
-      gain.gain.value = gain.gain.value * (this.project.settings.volume ?? 1);
       osc.start();
       osc.stop(ac.currentTime + ms / 1000);
     } catch { /* audio unavailable */ }
@@ -913,7 +950,11 @@ export class GameRuntime {
 
   wait(sec) {
     // usable inside async code: `await wait(1)` — resolves after N seconds of game time
-    return new Promise(res => setTimeout(res, Math.max(0, sec) * 1000));
+    // S2 fix (2026-12): when the runtime is stopped/reset (_waitGen bumps in
+    // unmount), pending waits never resolve → async script tails die silently
+    // instead of mutating the fresh session's values.
+    const gen = this._waitGen || 0;
+    return new Promise(res => setTimeout(() => { if ((this._waitGen || 0) === gen && !this.destroyed && this.stage) res(); }, Math.max(0, sec) * 1000));
   }
 
   /** Audio asset playback: upload mp3/wav in the Assets panel, then play("jump"). */
@@ -924,6 +965,9 @@ export class GameRuntime {
       const a = new Audio(asset.dataUrl);
       a.volume = Math.min(1, Math.max(0, vol)) * (this.project.settings.volume ?? 1);
       a.play().catch(() => {});
+      // S2 fix: track live clips so Stop can silence them.
+      (this._audios = this._audios || []).push(a);
+      a.addEventListener('ended', () => { const i = this._audios.indexOf(a); if (i >= 0) this._audios.splice(i, 1); });
       return a;
     } catch { return null; }
   }
@@ -1105,8 +1149,8 @@ ${body}
       },
       emit: (x, y, count = 12, opts = {}) => runtime.emitBurst(x, y, count, opts),
       view: () => ({ width: runtime.dims().width, height: runtime.dims().height, scenes: (project.scenes || []).map(s2 => s2.name), scene: runtime._scene || 'main',
-        worldWidth: toNumber(project.settings.worldWidth, project.settings.width),
-        worldHeight: toNumber(project.settings.worldHeight, project.settings.height) }),
+        worldWidth: runtime.worldDims().width,
+        worldHeight: runtime.worldDims().height }),
       save: (slot, data) => runtime.saveData(slot, data),
       load: slot => runtime.loadData(slot),
       play: (name, vol = 1) => runtime.playAsset(name, vol),

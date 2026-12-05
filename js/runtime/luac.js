@@ -66,6 +66,7 @@ export function luaToJs(src) {
     .replace(/\bor\b/g, '||')
     .replace(/\bnot\s+/g, '!')
     .replace(/\bprint\b/g, 'log')
+    .replace(/\bfunction\s*(\([^)]*\))/g, 'function $1 {') // B5 fix (2026-12): anonymous functions — local f = function(x) ... end
     .replace(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*$/gm, 'function $1($2) {');
   // Lua uses `then`, `do`, `end`, `repeat`, `until`; elseif/else via placeholders
   // so generated "else" text is never re-matched.
@@ -131,12 +132,13 @@ function convertTables(code) {
     if (inner.trim() === '') {
       out += code.slice(i, j);
     } else if (isHash) {
-      const objBody = inner
+      // B6 fix (2026-12): recurse so nested literals convert too: { {1,2}, k = {a=1} }
+      const objBody = convertTables(inner)
         .replace(/\[([^\]]+)\]\s*=(?!=)/g, '[$1]: ')
         .replace(/(^|[,\s])([A-Za-z_$][\w$]*)\s*=(?!=)/g, '$1$2: ');
       out += '{' + objBody + '}';
     } else {
-      out += '[' + inner + ']';
+      out += '[' + convertTables(inner) + ']'; // B6: nested tables inside list constructors
     }
     i = j - 1;
   }

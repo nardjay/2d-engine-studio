@@ -37,33 +37,6 @@ function openDB() {
   return dbPromise;
 }
 
-async function withStore(mode, fn) {
-  let db;
-  try { db = await openDB(); } catch (e) { return fn(useMemory(e.message), true); }
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    const store = tx.objectStore(STORE);
-    let output;
-    const request = fn(store, false);
-    if (request && typeof request === 'object' && 'onsuccess' in request) {
-      request.onsuccess = () => { output = request.result; };
-    } else output = request;
-    tx.oncomplete = () => resolve(output);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
-  });
-}
-
-/** Memory store mimics the IDBObjectStore API subset we use. */
-function memoryRequest(map, op) {
-  const req = { onsuccess: null, result: undefined };
-  Promise.resolve().then(() => {
-    req.result = op(map);
-    req.onsuccess?.();
-  });
-  return req;
-}
-
 export async function listProjects() {
   try {
     const db = await openDB();

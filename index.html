@@ -14,6 +14,23 @@
   <div id="runtime-overlay" class="hidden"></div>
   <div id="modal-root"></div>
   <div id="toast-root"></div>
-  <script type="module" src="js/main.js"></script>
+  <script>
+    // L1 fix (2026-12): over file:// browsers block ES-module imports, so the
+    // app silently never boots. This classic inline script still runs there.
+    if (location.protocol === 'file:') {
+      document.getElementById('app').innerHTML =
+        '<div style="max-width:520px;margin:18vh auto;padding:28px;font-family:Segoe UI,sans-serif;' +
+        'color:#dde4f0;background:#171c27;border:1px solid #2a3243;border-radius:12px">' +
+        '<h2 style="margin:0 0 10px">Open with the server, not the file</h2>' +
+        '<p style="line-height:1.6;margin:0 0 12px">Browsers block the app\'s ' +
+        'JavaScript modules on <code>file://</code> pages, so a double-clicked ' +
+        'index.html cannot boot.</p>' +
+        '<p style="line-height:1.6;margin:0 0 12px"><b>Fix:</b> double-click ' +
+        '<code>start.bat</code> in this folder (built-in PowerShell server, ' +
+        'nothing to install), then visit <code>http://localhost:8000</code>.</p>' +
+        '<p style="opacity:.7;margin:0">Offline docs open fine from the file: docs.html</p></div>';
+    }
+  </script>
+  <script type="module" src="js/main.js?v=30"></script>
 </body>
 </html>

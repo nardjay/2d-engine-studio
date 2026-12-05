@@ -233,8 +233,12 @@ function normalizeObject(raw) {
   const object = { ...deepClone(def), ...raw };
   object.id = raw.id || uid('obj');
   object.type = type;
-  object.name = typeof object.name === 'string' && object.name && object.name !== 'Upgrade Button'
-    ? object.name : TYPE_DEFS[type].label;
+  // S7 fix (2026-12): only the LEGACY upgrade→button migration renames the
+  // default "Upgrade Button"; a user-chosen name must survive normalization.
+  const legacyUpgrade = raw.type === 'upgrade';
+  let nm = typeof object.name === 'string' && object.name ? object.name : '';
+  if (legacyUpgrade && nm === 'Upgrade Button') nm = '';
+  object.name = nm || TYPE_DEFS[type].label;
   for (const field of OBJECT_NUMBER_FIELDS) {
     if (object[field] !== undefined) object[field] = toNumber(object[field], def[field] ?? 0);
   }
@@ -262,13 +266,16 @@ function normalizeObject(raw) {
       })
     : [];
   for (const hook of HOOKS) {
-    if (String(sc[hook] ?? '').trim()) {
-      kids.push({
-        id: uid('scr'),
-        name: HOOK_LABEL[hook] || 'Script',
-        hook, code: String(sc[hook]),
-      });
-    }
+    // S1 fix (2026-12): migrate a legacy hook string only when no codeScripts
+    // entry already covers this hook — previously both existed and click hooks
+    // fired twice on migrated projects.
+    if (!String(sc[hook] ?? '').trim()) continue;
+    if (kids.some(s => s.hook === hook)) continue;
+    kids.push({
+      id: uid('scr'),
+      name: HOOK_LABEL[hook] || 'Script',
+      hook, code: String(sc[hook]),
+    });
   }
   object.codeScripts = kids;
   object.scene = typeof raw.scene === 'string' && raw.scene ? raw.scene : 'main';

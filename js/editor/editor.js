@@ -55,12 +55,17 @@ export class Editor {
     if (!this._unloadGuard) { // flush pending autosave when the tab closes/refreshes with unsaved edits
       this._unloadGuard = () => { if (this.project && this.saveState === 'dirty') this.autosave.flush?.(); };
       window.addEventListener('beforeunload', this._unloadGuard);
+      // S3 fix (2026-12): pagehide/visibilitychange fire earlier than unload and
+      // while async IDB writes can still complete — far fewer lost final edits.
+      this._visGuard = () => { if (document.visibilityState === 'hidden' && this.project && this.saveState === 'dirty') this.autosave.flush?.(); };
+      document.addEventListener('visibilitychange', this._visGuard);
     }
   }
 
   close() {
     this.stopRuntime();
     this.autosave.flush?.();
+    if (this.workspace) { this.workspace.destroy(); this.workspace = null; } // B1
     this.root.classList.add('hidden');
     this.project = null;
     this.built = false;
@@ -71,7 +76,13 @@ export class Editor {
     clear(this.root);
     // Custom menus everywhere: suppress the browser default inside the editor.
     // (Panel-specific contextmenu handlers still fire normally.)
-    this.root.addEventListener('contextmenu', e => e.preventDefault());
+    // B1 fix (2026-12): bind once for the lifetime of this Editor — buildUI()
+    // runs again after every project re-open; duplicate binds made one Ctrl+Z
+    // undo N steps (N = re-opens).
+    if (!this._contextMenuBound) {
+      this.root.addEventListener('contextmenu', e => e.preventDefault());
+      this._contextMenuBound = true;
+    }
     this.root.appendChild(this.buildTopbar());
 
     const main = el('div', { class: 'editor-main' });
@@ -151,6 +162,7 @@ export class Editor {
     this.root.appendChild(main);
     this.addSplitters(main);
 
+    if (this.workspace) this.workspace.destroy(); // B1: detach old window pointer listeners
     this.workspace = new Workspace(this.workspaceHost, this);
     this.inspector = new Inspector(this.inspectorHost, this);
     this.hierarchy = new Hierarchy(this.explorerHost, this);
@@ -1233,6 +1245,10 @@ export class Editor {
         this.workspace.nudge(dx, dy);
       }
     };
-    document.addEventListener('keydown', this._keyHandler);
+    // B1 fix: key handler must be attached exactly once (see _contextMenuBound).
+    if (!this._keyBound) {
+      document.addEventListener('keydown', this._keyHandler);
+      this._keyBound = true;
+    }
   }
 }

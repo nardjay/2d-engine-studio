@@ -95,6 +95,8 @@ pressed log warn error pcall vars cancel self dt time`.
 | `goto`, coroutines, metatables, `setmetatable` | plain code; engine objects already behave like tables |
 | `obj:method()` colon calls | `obj.method(...)` |
 | multi-return `a, b = f()` | return a table `{a, b}` |
+| **1-based table indexing** | lists compile to plain JS arrays: **`t[0]` is the first item**. `t[1]` is the SECOND (real Lua would call it the first). Iterate with `ipairs` or start counting at 0 |
+| Lua truthiness (`0`/`""` are truthy in Lua) | `and`/`or` follow JS: `0`, `""`, `null` are falsy |
 | `string.format` etc. | string concatenation `..` |
 | one-line `if x then y end` | put body on its own lines |
 | `..` between two numbers adds them (JS quirk) | `.. "a"` at least one side string, or use `tostring()` |
@@ -113,9 +115,12 @@ Lua here is a **compiler to JavaScript** (141 lines, regex-based), not a real Lu
 **Speed:** zero runtime cost — compiled once per edit (cached), then runs as native JS.
 Same speed as JavaScript scripts, always.
 
-**Fixed bugs (v1.4):**
+**Fixed bugs:**
 - `math.random(1, 10)` used to compile to `Math.random` (0–1!) — now `randInt(1,10)`
 - `table.insert(t, 3, v)` (insert at position) and `table.remove(t, i)` now work
+- v2.9 (2026-12): **anonymous functions** (`local f = function(x) … end`) now compile
+  correctly, and **nested tables** (`{ {1,2}, {3,4} }`) convert recursively
+  (both used to produce broken JS).
 
 **Still unsupported — the compiler will produce broken JS, so avoid these:**
 - metatables, `setmetatable`, `__index` / operator overloading

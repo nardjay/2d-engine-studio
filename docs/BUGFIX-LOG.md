@@ -1,0 +1,127 @@
+# Bug Hunt — December 2026
+
+Every item below was **reproduced live in the browser or with executed test
+cases** (ESM-parse fuzz, runtime fixtures, DOM inspection), not by eyeballing.
+Status ticks update as each fix lands and is verified.
+
+## Red — confirmed bugs (live-repro'd)
+
+- [x] **B1. One Ctrl+Z can wipe many edits (duplicated key handlers)**
+  `js/editor/editor.js`: `buildUI()` adds a fresh `keydown` handler to
+  `document` on every editor open; none are ever removed (`close()` sets
+  `built=false` → next open re-registers). Proof: after 4 re-opens, one
+  synthetic Ctrl+Z undid **3 history steps at once** (index 3→0, objects lost).
+  Related leak: `workspace.js` adds `pointermove`/`pointerup` on `window` per
+  construction, never removed → one orphan pair per editor re-open.
+
+- [x] **B2. Progress bars freeze during play**
+  `runtime.js refreshDynamic()`: the rebuild signature `_dsig` includes each
+  object's `variableId` value, but progress bars bind **`valueVarId`/`maxVarId`**
+  instead. Proof: Score set to 42 → fill stayed `width: 0%` across frames.
+  Repaints only when the bar's own properties change.
+
+- [x] **B3. Button cost readout goes stale after any variable change**
+  Same `_dsig` gap: `costVariableId`'s value is not part of a button's
+  signature. Proof: var holding 42, button still rendered `Cost: 5 (0)`.
+
+- [x] **B4. Bounce physics traps objects at the top of the canvas**
+  `runtime.js tickPhysics()`: new projects ship `worldWidth/worldHeight: 0`;
+  `toNumber(0, fallback)` returns `0` (fallback fires only on non-numeric), so
+  floor = `0 − h` → bouncing bodies stick at `y ≈ 0` instead of the canvas
+  floor. Proof: gravity+bounce ball ended at `y: 0` on a 600 px scene after
+  1.2 s. `view()` also reports `0`, and `gotoScene`'s fall-through rescue uses
+  scene dims — inconsistent with the physics bound.
+
+- [x] **B5. Lua: anonymous functions compile to invalid JS**
+  `luac.js`: the function regex is name-gated, so
+  `local f = function(x) return x * 2 end` compiles to
+  `let f = function(x) return x * 2 }` — broken (missing `{`).
+  Every anonymous callback / function-as-value errors at compile time.
+
+- [x] **B6. Lua: nested table literals break**
+  `convertTables()` spans to the matching `}` and never recurses:
+  `{ {1,2}, {3,4} }` → `[ {1,2}, {3,4} ]` → SyntaxError.
+  Tile grids / matrices (the roadmap's tile map) can't be written in Lua.
+
+- [x] **B7. Exported games lose widget styling (class-name drift)**
+  `render.js`/runtime emit `.rt-switch`, `.rt-disabled`, `.rt-input`,
+  `.rt-range`, `.up-cost`, `.up-label`, `.img-missing` and
+  `.ui-object-image img` — all verified missing from `js/exporter.js`
+  `EXPORT_CSS` (textual diff vs `css/styles.css`). The legacy `.tg-box` rules
+  in EXPORT_CSS reference an obsolete class (dead CSS).
+  Exported toggles/sliders/inputs/buy-buttons render unstyled.
+
+## Yellow — smaller issues
+
+- [x] **S1. Legacy `raw.scripts` migration can double-run scripts**
+  `normalizeObject` pushes migrated hook scripts even when a `codeScripts`
+  entry already exists for the same object+hook → click hooks fire twice.
+
+- [x] **S2. Async script tail survives Stop**
+  `await wait(1)` continuations keep writing variables into the live runtime
+  after stopRuntime; `playAsset` Audio objects have no stop-all.
+  Users see values/stat text change after pressing Stop.
+
+- [x] **S3. beforeunload autosave is async — can still lose ~1 s of edits**
+  The IndexedDB write started during unload may not complete.
+
+- [x] **S4. Beep at master volume 0 still makes a tiny pop**
+  `gain.exponentialRampToValueAtTime(0.001, …)` uses an absolute target,
+  unscaled by `settings.volume`.
+
+- [x] **S5. `gotoScene("typo")` silently blanks the game**
+  Unknown name falls back to main-scene dims but hides every object and
+  reports nothing.
+
+- [x] **S6. Dead code**
+  `storage.js`: `withStore()`/`memoryRequest()` never used.
+  `runtime.js`: `GameRuntime._keyRef` incremented but never read.
+
+- [x] **S7. An object legitimately named "Upgrade Button" gets renamed to the
+  type label** by legacy normalization in `normalizeObject`.
+
+## Orange — limitations to document at minimum
+
+- [x] **L1. README claims `index.html` opens directly — false on Chrome/Edge**
+  `file://` module scripts are CORS-blocked; only `start.bat` / `serve.ps1`
+  work. Fix wording + detect and warn on file:// at boot.
+
+- [x] **L2. Lua table indexing compiles straight to JS semantics**
+  `t[1]` returns the first JS array element in Lua terms the *second* one.
+  Off-by-one silently. Minimum: document + lint warn on `t[1]`-style reads.
+
+- [x] **L3. Lua `and`/`or` return JS truthiness** (`false`/`""`/`0`) instead of
+  Lua semantics; document.
+
+- [x] **L4. `docs/roadmap.md` contradicts `docs/limitations.md`**
+  Roadmap "can NOT do yet" still lists sound files and camera, both shipped.
+
+- [ ] **L5. Unimplemented feature matrix gaps** (multi-return, `require`,
+  sprite flipbooks, custom event bus, debugger/breakpoints) — already partly
+  documented; keep honest.
+
+- [x] **L6. In-browser storage is gone on reload when run from `file://`**
+  (fallout of L1; the memory fallback is per-tab — moot once the boot guard steers
+  users to the server.)
+
+- [x] **S8. (found during fix verification) Stale ES modules with `py -m http.server`**
+  `py` fallback (and `start.bat`'s fallback) serves JS with no cache headers, so
+  after an engine update browsers can keep booting OLD modules — verified
+  directly during this session (fix present on disk, old behavior in page until
+  the server sent `no-store`). `serve.ps1` already sends `Cache-Control:
+  no-store`; index.html now also uses `js/main.js?v=30` per the existing
+  convention. Remaining gap: nested module-graph imports still follow browser
+  heuristics — README now recommends the PowerShell server.
+
+## Verification
+
+- [x] V0. Baseline audit
+- [x] V1. All fixes re-verified on a no-store server (deterministic runtime
+  fixtures + editor reopen flow): B1 = 1 undo step per Ctrl+Z after 3 re-opens;
+  B2 = 42%, B3 = "Cost: 5 (42)", B4 ball rests at y=560 with world 960x600,
+  Lua anon fn + nested grid compile & run (Out=6, 0 errors), S2 wait tail
+  killed on unmount, S4 silent at volume 0, S5 unknown scene warns + keeps
+  scene, S6 dead code gone, S7 names survive, S1 no duplicate click hook,
+  B7 export stylesheet contains every live class.
+- [x] S3 mitigation only: visibilitychange+beforeunload both flush, but a
+  truly instant close can still lose the last sub-second edit (no sync IDB). on `main` @ `85b0002` (fresh clone state, clean tree).

@@ -11,16 +11,21 @@ Double-click **`start.bat`**. A small PowerShell server (built into Windows — 
 install) starts on `127.0.0.1:8000` and opens your browser. Python is no longer
 required; `start.bat` still falls back to it automatically.
 
-
-## Run it
-
 ```bash
-# easiest: just open index.html in a browser
-
-# better (needed for stable storage + preview):
+# manual equivalent:
 py -m http.server 8000 --bind 127.0.0.1
 # then open http://localhost:8000
 ```
+
+> **Why not just double-click `index.html`?** Modern Chrome/Edge block ES
+> module scripts over `file://` (CORS), so the app won't boot from the raw
+> file. That's exactly what `start.bat` is for — it runs the built-in
+> PowerShell server for you. (`docs.html` alone *does* open directly.)
+>
+> **Why `start.bat` beats `py -m http.server` for upgrades:** the PowerShell
+> server sends `Cache-Control: no-store`, so you always boot the current
+> engine. `py`'s server sends no cache headers, and browsers may keep serving
+> stale JS modules after an update until you hard-reload (Ctrl+F5).
 
 ## What you get
 

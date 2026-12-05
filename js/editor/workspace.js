@@ -92,8 +92,18 @@ export class Workspace {
       if (assetId) this.editor.addObject('image', this.clientToStage(e.clientX, e.clientY), { assetId, w: 160, h: 160 });
       else this.editor.addObject(type, this.clientToStage(e.clientX, e.clientY));
     });
-    window.addEventListener('pointermove', e => this.onPointerMove(e));
-    window.addEventListener('pointerup', e => this.onPointerUp(e));
+    // B1 fix: named handlers so destroy() can detach them; previously each
+    // Workspace construction leaked a permanent window pointer pair.
+    this._onWinMove = e => this.onPointerMove(e);
+    this._onWinUp = e => this.onPointerUp(e);
+    window.addEventListener('pointermove', this._onWinMove);
+    window.addEventListener('pointerup', this._onWinUp);
+  }
+
+  destroy() {
+    window.removeEventListener('pointermove', this._onWinMove);
+    window.removeEventListener('pointerup', this._onWinUp);
+    if (this._zoomAnim) { cancelAnimationFrame(this._zoomAnim); this._zoomAnim = null; }
   }
 
   /* ---------------- render ---------------- */
