@@ -33,8 +33,9 @@ py -m http.server 8000 --bind 127.0.0.1
 - **Editor** — Explorer (object tree + scripts), Properties, Scene/Game tabs,
   resizable panels (drag the dividers, double-click to reset), zoom dropdown with
   smooth animated wheel zoom, custom right-click menus everywhere, drag-and-drop palette.
-- **Objects** — button, text, image, panel, shape, progress bar, counter, timer,
-  input, slider, toggle. Rotation, bold/italic, colors, opacity.
+- **Objects** — button, text, image, panel, shape, **video (YouTube embeds)**, progress bar,
+  counter, timer, input, slider, toggle. Rotation, bold/italic, colors, opacity.
+  Buttons and shapes can carry an **image label** (any asset, behind the text).
 - **Scripts** — Roblox-style script children per object (`On create`, `Every frame`,
   `On click`) plus game-wide `On start` / `On update`, with a syntax-colored editor.
 - **Two languages** — every script tab switches between JavaScript and **Lua**
@@ -54,7 +55,7 @@ py -m http.server 8000 --bind 127.0.0.1
 - **[docs.html](docs.html)** — full documentation in one page (open it in the browser).
 - [docs/getting-started.md](docs/getting-started.md) — first project in 5 minutes
 - [docs/scripting-api.md](docs/scripting-api.md) — every command with examples
-- [docs/objects.md](docs/objects.md) — the 11 object types
+- [docs/objects.md](docs/objects.md) — the 15 object types
 - [docs/roadmap.md](docs/roadmap.md) — known limits & what's next
 - [docs/lua.md](docs/lua.md) — the Lua language guide
 - [docs/limitations.md](docs/limitations.md) — the honest checklist + full development log

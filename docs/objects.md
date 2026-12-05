@@ -7,6 +7,8 @@ visibility, and can hold any number of script children.
 Clickable. Optional shop behavior: set **Cost variable** + **Cost amount** —
 in Play it auto-checks the variable, deducts the cost, and fires purchase
 events. `cancel()` in a click script skips that.
+A button can also carry a **picture behind its label** (Inspector → Picture —
+any image asset, cover/contain/stretch). Nice for icon-buttons and cards.
 
 ## text
 
@@ -18,6 +20,16 @@ Supports `{{VariableName}}` interpolation — updates live every frame.
 
 ## image
 Shows an asset (Assets panel → upload PNG/JPG/SVG). Fit: cover / contain / stretch.
+
+## video
+Embedded YouTube player. Paste **any** YouTube link into Properties → URL —
+watch, youtu.be and Shorts links are converted to the embed form automatically
+(other https URLs are embedded as-is). The player is fully interactive in
+Game/Play mode and exported games; in the Scene editor it's click-through so
+you can still drag and resize it. Requires an internet connection at runtime.
+
+Shapes accept a picture too (Inspector → Picture) — it's clipped by the shape
+(stars, circles…), perfect for token/game-piece objects.
 
 ## panel
 Box for backgrounds and UI frames. Color, border, radius.

@@ -8,7 +8,7 @@ export const TYPE_DEFS = {
     defaults: {
       w: 180, h: 56, bg: '#2b3b5e', borderColor: '#40598c', borderWidth: 1, radius: 8,
       text: 'Click Me', fontSize: 18, color: '#e6ecf7', align: 'center',
-      costVariableId: null, costAmount: 0,
+      costVariableId: null, costAmount: 0, assetId: null, fit: 'cover',
     },
   },
   text: {
@@ -43,7 +43,11 @@ export const TYPE_DEFS = {
   },
   shape: {
     label: 'Shape', icon: 'shape',
-    defaults: { w: 120, h: 80, bg: '#4f8cff', borderColor: '#000000', borderWidth: 0, radius: 0, kind: 'rect' },
+    defaults: { w: 120, h: 80, bg: '#4f8cff', borderColor: '#000000', borderWidth: 0, radius: 0, kind: 'rect', assetId: null, fit: 'cover' },
+  },
+  video: {
+    label: 'Video', icon: 'image',
+    defaults: { w: 320, h: 180, bg: '#000000', borderColor: '#000000', borderWidth: 0, radius: 8, url: '' },
   },
   input: {
     label: 'Input', icon: 'input',

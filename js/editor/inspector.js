@@ -26,8 +26,8 @@ function numberInput(value, onChange, { min, max, step = 1 } = {}) {
   return input;
 }
 
-function textInput(value, onChange) {
-  const input = el('input', { class: 'input', value: value ?? '' });
+function textInput(value, onChange, opts) {
+  const input = el('input', { class: 'input', value: value ?? '', ...(opts || {}) });
   input.addEventListener('input', () => onChange(input.value));
   return input;
 }
@@ -362,6 +362,9 @@ export class Inspector {
           el('label', { class: 'row', style: { gap: '4px', fontSize: '11px' } }, [checkboxInput(obj.italic, v => update({ italic: v })), el('span', { text: 'Italic' })]),
         ])));
         s.appendChild(field('Align', selectInput(ALIGN_OPTIONS, obj.align, v => update({ align: v }))));
+        const btnAssets = [['', '— none —'], ...project.assets.map(a => [a.id, a.name])];
+        s.appendChild(field('Picture (behind label)', selectInput(btnAssets, obj.assetId || '', v => update({ assetId: v || null }))));
+        if (obj.assetId) s.appendChild(field('Fit', selectInput([['cover', 'Cover'], ['contain', 'Contain'], ['fill', 'Stretch']], obj.fit || 'cover', v => update({ fit: v }))));
         // Purchase mode: pick a currency variable and the button doubles as a buy/upgrade button.
         s.appendChild(field('Cost variable', selectInput(variableOptions, obj.costVariableId || '', v => update({ costVariableId: v || null }))));
         if (obj.costVariableId) {
@@ -444,6 +447,19 @@ export class Inspector {
         const s = section('Shape');
         s.appendChild(field('Kind', selectInput([['rect', 'Rectangle'], ['ellipse', 'Ellipse'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['pentagon', 'Pentagon'], ['hexagon', 'Hexagon'], ['star', 'Star'], ['arrow', 'Arrow']], obj.kind, v => update({ kind: v }))));
         s.appendChild(field('Corner radius', numberInput(obj.radius, v => update({ radius: v }), { min: 0, max: 200 })));
+        const shapeAssets = [['', '— none —'], ...project.assets.map(a => [a.id, a.name])];
+        s.appendChild(field('Picture', selectInput(shapeAssets, obj.assetId || '', v => update({ assetId: v || null }))));
+        if (obj.assetId) s.appendChild(field('Fit', selectInput([['cover', 'Cover'], ['contain', 'Contain'], ['fill', 'Stretch']], obj.fit || 'cover', v => update({ fit: v }))));
+        wrap.appendChild(s);
+        break;
+      }
+      case 'video': {
+        const s = section('Video');
+        s.appendChild(field('URL', textInput(obj.url, v => update({ url: v }), { placeholder: 'https://www.youtube.com/watch?v=…' })));
+        s.appendChild(el('div', {
+          class: 'faint', style: { fontSize: '10px', lineHeight: '1.5' },
+          text: 'Paste any YouTube link (watch, youtu.be or Shorts) — it becomes an embedded player. Interactive in Play mode; in the editor the video is click-through so you can still drag it.',
+        }));
         wrap.appendChild(s);
         break;
       }

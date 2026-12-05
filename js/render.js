@@ -78,10 +78,33 @@ function justifyFor(align) {
   return 'center';
 }
 
+/** Image assets can decorate buttons & shapes too ("image label"), behind the text. */
+function applyBgImage(node, obj, ctx) {
+  if (!obj.assetId) return;
+  const asset = ctx.project.assets.find(a => a.id === obj.assetId);
+  if (!asset || !asset.dataUrl) return;
+  node.style.backgroundImage = `url("${asset.dataUrl}")`;
+  node.style.backgroundSize = obj.fit || 'cover';
+  node.style.backgroundPosition = 'center';
+  node.style.backgroundRepeat = 'no-repeat';
+}
+
+/** YouTube watch/share/shorts links → privacy-friendly embed URL for <iframe>. */
+function youtubeEmbed(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const m = s.match(/[?&]v=([\w-]{6,})/) || s.match(/youtu\.be\/([\w-]{6,})/)
+    || s.match(/\/embed\/([\w-]{6,})/) || s.match(/\/shorts\/([\w-]{6,})/);
+  if (m) return 'https://www.youtube.com/embed/' + m[1] + '?rel=0';
+  if (/^https:\/\/[^\s"']+$/.test(s)) return s; // assume any other http(s) URL is embeddable
+  return null;
+}
+
 function renderContent(node, obj, ctx, options = {}) {
   if (obj.type === 'upgrade') obj = Object.assign({}, obj, { type: 'button' }); // legacy alias
   switch (obj.type) {
     case 'button': {
+      applyBgImage(node, obj, ctx);
       const label = document.createElement('span');
       label.className = 'up-label';
       label.style.fontSize = (obj.fontSize || 16) + 'px';
@@ -158,6 +181,7 @@ function renderContent(node, obj, ctx, options = {}) {
       break;
     }
     case 'shape': {
+      applyBgImage(node, obj, ctx);
       if (obj.kind === 'ellipse') node.style.borderRadius = '50%';
       else if (obj.kind === 'triangle') node.style.clipPath = 'polygon(50% 0%, 100% 100%, 0% 100%)';
       else if (obj.kind === 'diamond') node.style.clipPath = 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)';
@@ -165,6 +189,28 @@ function renderContent(node, obj, ctx, options = {}) {
       else if (obj.kind === 'hexagon') node.style.clipPath = 'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)';
       else if (obj.kind === 'star') node.style.clipPath = 'polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)';
       else if (obj.kind === 'arrow') node.style.clipPath = 'polygon(0% 35%, 60% 35%, 60% 0%, 100% 50%, 60% 100%, 60% 65%, 0% 65%)';
+      break;
+    }
+    case 'video': {
+      node.style.overflow = 'hidden';
+      const url = youtubeEmbed(obj.url);
+      if (url) {
+        const frame = document.createElement('iframe');
+        frame.src = url;
+        frame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:#000';
+        frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share';
+        frame.allowFullscreen = true;
+        frame.loading = 'lazy';
+        // In the editor the iframe would swallow pointer events and you could
+        // never drag the object — only the running game may interact.
+        if (!options.interactive) frame.style.pointerEvents = 'none';
+        node.appendChild(frame);
+      } else {
+        const ph = document.createElement('span');
+        ph.textContent = '🎬 set a YouTube URL in Properties';
+        ph.style.cssText = 'font-size:12px;color:#8b93a7';
+        node.appendChild(ph);
+      }
       break;
     }
     case 'input': {
