@@ -13,9 +13,9 @@ const WIDGET_TYPES = new Set(['input', 'slider', 'toggle']);
  * code hooks (init/update/click), bound widgets and automatic purchases.
  */
 export class GameRuntime {
-  constructor(sourceProject, { onError = () => {}, onScene = null, onInteract = null } = {}) {
+  constructor(sourceProject, { onError = () => {}, onScene = null, onInteract = null, onEventFired = null } = {}) {
     this.onError = onError;
-    this.opts = { onScene, onInteract };
+    this.opts = { onScene, onInteract, onEventFired };
     this.source = sourceProject;
     this.mountHost = null;
     this.destroyed = false;
@@ -190,6 +190,7 @@ export class GameRuntime {
     if (this.world) this.render(); // full rebuild: sizes & visibility changed wholesale
     if (this.opts && this.opts.onScene) this.opts.onScene();
     if (!opts.silent) this.runGameHook('onScene', { other: String(name) }, 'On scene');
+    if (!opts.silent) this.fireEvents('scene');
   }
 
   /** Shape-aware overlap: ellipses use a circular hitbox, everything else a box. */
@@ -241,6 +242,7 @@ export class GameRuntime {
       if (e.repeat) { this._keys.add(k); return; } // held key auto-repeat must NOT re-trigger pressed()
       this._keys.add(k); this._pressed.add(k);
       if (this.project.scripts?.onKey?.trim()) this.runGameHook('onKey', { other: k }, 'On key');
+      this.fireEvents('key', null, k);
     }
     else this._keys.delete(k);
   }
@@ -333,7 +335,7 @@ export class GameRuntime {
       const extraVal = obj.type === 'progressbar'
         ? [this.values.get(obj.valueVarId), this.values.get(obj.maxVarId)]
         : (obj.costVariableId ? [this.values.get(obj.costVariableId)] : []);
-      const sig = JSON.stringify([obj.type, obj.text, obj.bg, obj.color, obj.fontSize, obj.bold, obj.italic, obj.kind, obj.visible, obj.opacity, obj.rotation, obj.running, obj.seconds, obj.value, obj.assetId, obj.fillColor, obj.maxValue, obj.on, this.textOverrides.get(obj.id) || '', varVal, obj.variableId, ...extraVal]);
+      const sig = JSON.stringify([obj.type, obj.text, obj.bg, obj.color, obj.fontSize, obj.bold, obj.italic, obj.kind, obj.visible, obj.opacity, obj.rotation, obj.running, obj.seconds, obj.value, obj.assetId, obj.fillColor, obj.maxValue, obj.on, obj.url, obj.videoSrc, obj.loop, obj.autoplay, obj.muted, this.textOverrides.get(obj.id) || '', varVal, obj.variableId, ...extraVal]);
       if (!node || node._dsig !== sig) {
         if (node === activeNode) { node.style.left = obj.x + 'px'; node.style.top = obj.y + 'px'; ref = node; continue; }
         const fresh = this.materialize(obj, ctx);
@@ -408,7 +410,7 @@ export class GameRuntime {
       if (obj.mode === 'stopwatch') s += dt;
       else {
         s = Math.max(0, s - dt);
-        if (s === 0) obj.running = false;
+        if (s === 0) { obj.running = false; this.fireEvents('timer', obj.id); }
       }
       obj.seconds = s;
       // Update display text in place (cheap, no rebuild, no transition loss).
@@ -517,8 +519,8 @@ export class GameRuntime {
       if (inside === was) continue;
       this._triggerIn.set(t.id, inside);
       if (target) {
-        if (inside) this.runHookScripts(t, 'enter', { other: target });
-        else this.runHookScripts(t, 'exit', { other: target });
+        if (inside) { this.runHookScripts(t, 'enter', { other: target }); this.fireEvents('enter', t.id); }
+        else { this.runHookScripts(t, 'exit', { other: target }); this.fireEvents('exit', t.id); }
       }
     }
   }
@@ -716,12 +718,13 @@ export class GameRuntime {
     if (this.runClickScripts(obj)) { this.refreshDynamic(); return; }
 
     // Purchase mode: cost-enabled buttons deduct automatically; a failed
-    // purchase swallows the click (no events run).
-    if (obj.costVariableId && !this.tryPurchase(obj)) { this.refreshDynamic(); return; }
-
-    for (const event of this.eventsFor('click', obj.id)) {
-      if (this.checkConditions(event)) this.runEvent(event);
+    // purchase swallows the click (no click events run) but fires "can't afford".
+    if (obj.costVariableId) {
+      if (!this.tryPurchase(obj)) { this.fireEvents('broke', obj.id); this.refreshDynamic(); return; }
+      this.fireEvents('purchase', obj.id);
     }
+
+    this.fireEvents('click', obj.id);
     this.refreshDynamic();
   }
 
@@ -780,10 +783,22 @@ export class GameRuntime {
 
   /* ================= events ================= */
 
-  eventsFor(trigger, objectId) {
+  eventsFor(trigger, objectId, keyName) {
     return this.project.events.filter(e =>
-      e.trigger === trigger && (trigger === 'start' || e.targetId === objectId)
+      e.trigger === trigger && (
+        trigger === 'start' || trigger === 'scene'
+        || (trigger === 'key' && (!e.keyName || String(e.keyName).toLowerCase() === keyName))
+        || e.targetId === objectId)
     );
+  }
+
+  /** Fire every event matching a trigger (conditions gate the actions). */
+  fireEvents(trigger, objectId, keyName) {
+    for (const event of this.eventsFor(trigger, objectId, keyName)) {
+      if (!this.checkConditions(event)) continue;
+      try { this.opts.onEventFired?.(event, trigger); } catch { /* panel gone */ }
+      this.runEvent(event);
+    }
   }
 
   runStartEvents() {
@@ -1080,6 +1095,7 @@ ${body}
       setProperty: (sel, prop, value) => { api.obj(sel)[prop] = value; },
       setColor: (sel, css) => { api.obj(sel).bg = css; },
       setTextColor: (sel, css) => { api.obj(sel).color = css; },
+      setVideo: (sel, src) => { api.obj(sel).videoSrc = String(src ?? ''); },
       setOpacity: (sel, v) => { api.obj(sel).opacity = Math.max(0, Math.min(1, v)); },
       bring: (sel, front = true) => {
         const o = api.obj(sel);

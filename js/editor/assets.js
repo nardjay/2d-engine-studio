@@ -22,6 +22,10 @@ export class AssetsPanel {
         class: 'btn', text: '+ Import Sound',
         onclick: () => this.importSound(),
       }),
+      el('button', {
+        class: 'btn', text: '+ Import Video',
+        onclick: () => this.importVideo(),
+      }),
     ]);
     head.addEventListener('dragover', e => { e.preventDefault(); head.style.borderColor = 'var(--accent)'; });
     head.addEventListener('dragleave', () => { head.style.borderColor = ''; });
@@ -50,7 +54,7 @@ export class AssetsPanel {
         oncontextmenu: e => {
           e.preventDefault();
           contextMenu([
-            { label: 'Place on canvas', onClick: () => this.editor.addObject('image', null, { assetId: asset.id, w: 160, h: 160 }) },
+            { label: 'Place on canvas', onClick: () => this.editor.addObject(asset.kind === 'video' ? 'video' : 'image', null, asset.kind === 'video' ? { url: asset.name, w: 320, h: 180 } : { assetId: asset.id, w: 160, h: 160 }) },
             { label: 'Rename…', onClick: () => this.renameAsset(asset) },
             { label: 'Copy to clipboard', onClick: () => this.copyAsset(asset) },
             '-',
@@ -64,6 +68,19 @@ export class AssetsPanel {
         thumb.innerHTML = '<div class="snd-ico">🎵</div>';
         thumb.title = 'Click to preview sound';
         thumb.addEventListener('click', () => { const a = new Audio(asset.dataUrl); a.volume = 0.5; a.play().catch(() => toast('Could not play sound', 'error')); });
+      } else if (asset.kind === 'video') {
+        thumb.classList.add('audio');
+        thumb.innerHTML = '<div class="snd-ico">🎬</div>';
+        thumb.title = 'Click to preview video';
+        thumb.addEventListener('click', () => {
+          const v = document.createElement('video');
+          v.src = asset.dataUrl; v.controls = true; v.autoplay = true;
+          v.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9999;width:360px;border-radius:10px;box-shadow:0 10px 40px rgba(0,0,0,.6);border:1px solid var(--border)';
+          const off = () => v.remove();
+          v.addEventListener('dblclick', off);
+          document.body.appendChild(v);
+          toast('Double-click the video to close it', 'info', 2500);
+        });
       } else {
         thumb.appendChild(el('img', { src: asset.dataUrl, alt: asset.name }));
       }
@@ -113,11 +130,43 @@ export class AssetsPanel {
     input.click();
   }
 
+  importVideo() {
+    const input = el('input', { type: 'file', accept: 'video/*' });
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      input.remove();
+      if (!file) return;
+      this.readVideo(file);
+    });
+    input.click();
+  }
+
+  readVideo(file) {
+    if (!file.type.startsWith('video/')) { toast('Not a video file', 'error'); return; }
+    // videos inline as base64 into the project — keep them small or the save/export bloats
+    if (file.size > 12 * 1024 * 1024) { toast('Video must be under 12 MB (it stores inside the project). For bigger, use a YouTube link.', 'error'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const project = this.editor.project;
+      const asset = { id: uid('asset'), name: file.name.replace(/\.[^.]+$/, ''), kind: 'video', dataUrl: reader.result };
+      project.assets.push(asset);
+      this.editor.commitHistory('Import video');
+      this.editor.refreshPanels();
+      this.editor.scheduleAutosave();
+      toast(`Video imported — pick it in a Video object's Asset field, or setVideo("${asset.name}") in code`, 'success');
+    };
+    reader.onerror = () => toast('Failed to read video', 'error');
+    reader.readAsDataURL(file);
+  }
+
   importFile(file) {
     if (!file) return;
     if (file.type.startsWith('image/')) return this.readImage(file);
     if (file.type.startsWith('audio/')) return this.readSound(file);
-    toast('Only images and sounds can be imported', 'error');
+    if (file.type.startsWith('video/')) return this.readVideo(file);
+    toast('Only images, sounds and videos can be imported', 'error');
   }
 
   async readImage(file) {

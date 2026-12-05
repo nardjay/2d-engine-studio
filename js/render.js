@@ -89,15 +89,34 @@ function applyBgImage(node, obj, ctx) {
   node.style.backgroundRepeat = 'no-repeat';
 }
 
-/** YouTube watch/share/shorts links → privacy-friendly embed URL for <iframe>. */
-function youtubeEmbed(raw) {
+/**
+ * SECURITY: a video source is resolved against a strict allowlist — nothing
+ * else reaches the DOM. Accepted: YouTube links (watch / youtu.be / shorts /
+ * embed), Vimeo player URLs, uploaded video assets (name or id), https URLs
+ * ending in a video extension, and data:video URLs. Everything else (http,
+ * javascript:, unknown sites) is rejected — no iframe is created at all.
+ */
+function resolveVideo(raw, ctx) {
   const s = String(raw || '').trim();
   if (!s) return null;
-  const m = s.match(/[?&]v=([\w-]{6,})/) || s.match(/youtu\.be\/([\w-]{6,})/)
-    || s.match(/\/embed\/([\w-]{6,})/) || s.match(/\/shorts\/([\w-]{6,})/);
-  if (m) return 'https://www.youtube.com/embed/' + m[1] + '?rel=0';
-  if (/^https:\/\/[^\s"']+$/.test(s)) return s; // assume any other http(s) URL is embeddable
-  return null;
+  const asset = (ctx.project.assets || []).find(a => a.id === s || a.name === s);
+  if (asset && asset.kind === 'video') return { kind: 'file', src: asset.dataUrl };
+  if (/^data:video\//i.test(s)) return { kind: 'file', src: s };
+  let u;
+  try { u = new URL(s, location.href); } catch { return { kind: 'bad', src: s }; }
+  if (u.protocol !== 'https:') return { kind: 'bad', src: s };
+  const host = u.hostname.replace(/^www\./, '').toLowerCase();
+  if (host === 'youtu.be') {
+    const id = u.pathname.slice(1).match(/^[\w-]{6,}/)?.[0];
+    return id ? { kind: 'yt', src: 'https://www.youtube.com/embed/' + id + '?rel=0' } : { kind: 'bad', src: s };
+  }
+  if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+    const id = u.searchParams.get('v') || u.pathname.match(/\/(?:embed|shorts|v)\/([\w-]{6,})/)?.[1];
+    return id ? { kind: 'yt', src: 'https://www.youtube.com/embed/' + id + '?rel=0' } : { kind: 'bad', src: s };
+  }
+  if (host === 'player.vimeo.com' && /^\/video\/\d+$/.test(u.pathname)) return { kind: 'file', src: s, embed: true };
+  if (/\.(mp4|webm|ogv?|m4v)(\?|#|$)/i.test(u.pathname)) return { kind: 'file', src: s };
+  return { kind: 'bad', src: s };
 }
 
 function renderContent(node, obj, ctx, options = {}) {
@@ -193,22 +212,40 @@ function renderContent(node, obj, ctx, options = {}) {
     }
     case 'video': {
       node.style.overflow = 'hidden';
-      const url = youtubeEmbed(obj.url);
-      if (url) {
+      const src = resolveVideo(obj.videoSrc || obj.url, ctx);
+      if (src && (src.kind === 'yt' || src.embed)) {
         const frame = document.createElement('iframe');
-        frame.src = url;
+        frame.src = src.src;
         frame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:#000';
         frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share';
+        // sandbox keeps the player out of the game page's reach while still
+        // letting YouTube/Vimeo run their own scripts on their own origin
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+        frame.referrerPolicy = 'strict-origin-when-cross-origin';
         frame.allowFullscreen = true;
         frame.loading = 'lazy';
         // In the editor the iframe would swallow pointer events and you could
         // never drag the object — only the running game may interact.
         if (!options.interactive) frame.style.pointerEvents = 'none';
         node.appendChild(frame);
+      } else if (src && src.kind === 'file') {
+        const video = document.createElement('video');
+        video.src = src.src;
+        video.controls = true;
+        if (obj.loop) video.loop = true;
+        if (obj.muted) video.muted = true;
+        if (obj.autoplay) { video.autoplay = true; video.muted = true; }
+        video.playsInline = true;
+        video.preload = 'metadata';
+        video.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000;display:block';
+        if (!options.interactive) video.style.pointerEvents = 'none';
+        node.appendChild(video);
       } else {
         const ph = document.createElement('span');
-        ph.textContent = '🎬 set a YouTube URL in Properties';
-        ph.style.cssText = 'font-size:12px;color:#8b93a7';
+        ph.textContent = src && src.kind === 'bad'
+          ? '🚫 blocked: use a YouTube/Vimeo link or an imported video asset'
+          : '🎬 set a YouTube URL or pick a video asset';
+        ph.style.cssText = 'font-size:11px;color:#8b93a7;padding:6px;text-align:center';
         node.appendChild(ph);
       }
       break;

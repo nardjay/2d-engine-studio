@@ -329,6 +329,15 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .ev-item{padding:7px 9px;border-radius:4px;cursor:pointer;display:flex;align-items:center;gap:8px}
 .ev-item:hover{background:var(--bg-2)}
 .ev-item.selected{background:#1d2b45}
+/* live activity feed (Events tab) */
+.ev-feed{margin-top:10px;border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:3px}
+.ev-feed-head{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text-dim)}
+.ev-feed-empty{font-size:11px;padding:4px 2px;line-height:1.5}
+.ev-feed-row{display:flex;align-items:center;gap:6px;font-size:11px;padding:3px 6px;border-radius:5px;background:var(--bg-2)}
+.ev-feed-tag{font-size:9px;font-weight:700;color:#8fb7ff;background:rgba(90,140,255,.14);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.ev-feed-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes evflash{0%{background:rgba(53,208,127,.35)}100%{background:transparent}}
+.ev-item.ev-fired{animation:evflash 1.2s ease-out}
 .ev-item .ev-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .ev-detail{overflow:auto;padding:12px}
 .ev-block{border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:10px;background:var(--bg-2)}

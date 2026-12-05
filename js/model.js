@@ -47,7 +47,7 @@ export const TYPE_DEFS = {
   },
   video: {
     label: 'Video', icon: 'image',
-    defaults: { w: 320, h: 180, bg: '#000000', borderColor: '#000000', borderWidth: 0, radius: 8, url: '' },
+    defaults: { w: 320, h: 180, bg: '#000000', borderColor: '#000000', borderWidth: 0, radius: 8, url: '', videoSrc: null, loop: false, autoplay: false, muted: false },
   },
   input: {
     label: 'Input', icon: 'input',

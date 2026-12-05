@@ -22,14 +22,21 @@ Supports `{{VariableName}}` interpolation — updates live every frame.
 Shows an asset (Assets panel → upload PNG/JPG/SVG). Fit: cover / contain / stretch.
 
 ## video
-Embedded YouTube player. Paste **any** YouTube link into Properties → URL —
-watch, youtu.be and Shorts links are converted to the embed form automatically
-(other https URLs are embedded as-is). The player is fully interactive in
-Game/Play mode and exported games; in the Scene editor it's click-through so
-you can still drag and resize it. Requires an internet connection at runtime.
+Embedded player with a strict source allowlist:
+- **YouTube** — paste any watch / youtu.be / Shorts link, it converts to the embed form
+- **Vimeo** — `player.vimeo.com/video/…` URLs
+- **Imported video files** — Assets panel → *Import Video* (mp4/webm, ≤12 MB; it
+  stores inside the project so it works offline and in exports). Pick it in
+  Properties → Asset, or reference by name.
+- **Direct https file links** ending in .mp4/.webm/.ogg/.m4v
 
-Shapes accept a picture too (Inspector → Picture) — it's clipped by the shape
-(stars, circles…), perfect for token/game-piece objects.
+Anything else (plain http, unknown sites, `javascript:`…) is **rejected** — no
+iframe is created at all. Embeds run sandboxed (`allow-scripts allow-same-origin
+allow-presentation allow-popups`) so the player can't touch your game page.
+Loop / Muted / Autoplay options apply to file videos (autoplay requires muted —
+browser rule). Interactive in Play & exports; click-through in the editor so you
+can drag it. From scripts: `setVideo("TV", "https://youtu.be/…")` — or the
+**set video** block (Looks).
 
 ## panel
 Box for backgrounds and UI frames. Color, border, radius.
@@ -37,6 +44,8 @@ Box for backgrounds and UI frames. Color, border, radius.
 ## shape
 `rect` / `ellipse` / `triangle`. The workhorse for players, balls, enemies,
 particles. Color + rotation + opacity.
+A shape can also carry a **picture** (Inspector → Picture — any image asset) —
+it's clipped by the shape (circles, stars, hexagons…), perfect for tokens.
 
 ## progressbar
 Visualizes a variable between 0 and Max. HP bars, XP bars, loading bars.

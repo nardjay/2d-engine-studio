@@ -273,6 +273,9 @@ const DEFS = {
       const f = b.fields || {};
       return [line(d, `emit(${valueExpr(f.x)}, ${valueExpr(f.y)}, ${num(f.count, 12)});`)];
     } },
+  looks_setvideo: { cat: 'looks', shape: 'stack', label: ['set video of', { f: 'obj' }, 'to', { f: 'url' }],
+    fields: [F('obj', 'obj', ''), F('url', 'value', '')],
+    gen(b, d) { const f = b.fields || {}; return [line(d, `setVideo(${osel(f.obj)}, ${valueExpr(f.url)});`)]; } },
 
   /* ---- Sensing (reporters: click to copy, drag into a value field) ---- */
   sense_key: { cat: 'sensing', shape: 'reporter', reporter: true,

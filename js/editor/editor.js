@@ -1099,6 +1099,10 @@ export class Editor {
         this.log('Runtime error: ' + message, 'err');
       },
       onScene: () => { if (this._fitGame) this._fitGame(); },
+      onEventFired: (event, trigger) => {
+        this.log(`Event "${event.name}" fired (${trigger})`, 'ok');
+        this.events?.pushFeed?.(event, trigger);
+      },
       onInteract: (obj) => {
         // Console receipt only. The old green outline flashed literally ANY
         // object (panels, backdrops…) which made Play mode feel like edit

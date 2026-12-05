@@ -455,10 +455,17 @@ export class Inspector {
       }
       case 'video': {
         const s = section('Video');
+        const videoAssets = [['', '— none —'], ...project.assets.filter(a => a.kind === 'video').map(a => [a.name, a.name + ' (imported file)'])];
+        s.appendChild(field('Asset', selectInput(videoAssets, typeof obj.url === 'string' && videoAssets.some(v => v[0] === obj.url) ? obj.url : '', v => update({ url: v }))));
         s.appendChild(field('URL', textInput(obj.url, v => update({ url: v }), { placeholder: 'https://www.youtube.com/watch?v=…' })));
+        s.appendChild(field('Options', el('div', { class: 'row', style: { gap: '12px' } }, [
+          el('label', { class: 'row', style: { gap: '4px', fontSize: '11px' } }, [checkboxInput(obj.loop, v => update({ loop: v })), el('span', { text: 'Loop' })]),
+          el('label', { class: 'row', style: { gap: '4px', fontSize: '11px' } }, [checkboxInput(obj.muted, v => update({ muted: v })), el('span', { text: 'Muted' })]),
+          el('label', { class: 'row', style: { gap: '4px', fontSize: '11px' } }, [checkboxInput(obj.autoplay, v => update({ autoplay: v })), el('span', { text: 'Autoplay*' })]),
+        ])));
         s.appendChild(el('div', {
           class: 'faint', style: { fontSize: '10px', lineHeight: '1.5' },
-          text: 'Paste any YouTube link (watch, youtu.be or Shorts) — it becomes an embedded player. Interactive in Play mode; in the editor the video is click-through so you can still drag it.',
+          text: 'YouTube (watch / youtu.be / Shorts) and Vimeo links embed as players; imported video files play natively (Loop/Muted/Autoplay* apply to files — *autoplay requires muted, browser rule). Only https sources are allowed — anything else is blocked. Code: setVideo("Name", url).',
         }));
         wrap.appendChild(s);
         break;

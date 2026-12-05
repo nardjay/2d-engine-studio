@@ -19,11 +19,59 @@ const ACTION_LABELS = [
 ];
 const SETTABLE_PROPS = ['opacity', 'rotation', 'x', 'y', 'w', 'h', 'radius', 'borderWidth', 'bg', 'color', 'fillColor'];
 
+/** Every trigger the runtime actually fires (see runtime.fireEvents). */
+const TRIGGERS = [
+  ['click', 'On click'],
+  ['purchase', 'On purchase (cost paid)'],
+  ['broke', "On can't afford"],
+  ['start', 'On game start'],
+  ['key', 'On key press'],
+  ['scene', 'On scene change'],
+  ['enter', 'On trigger zone: enter'],
+  ['exit', 'On trigger zone: exit'],
+  ['timer', 'On timer hits 0'],
+];
+const TRIGGER_LABEL = Object.fromEntries(TRIGGERS);
+/** triggers that act on a specific object (target dropdown shown) */
+const OBJECT_TRIGGERS = ['click', 'purchase', 'broke', 'enter', 'exit', 'timer'];
+
+const ago = t => {
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  return s < 1 ? 'now' : s < 60 ? Math.floor(s) + 's ago' : Math.floor(s / 60) + 'm ago';
+};
+
 export class EventsPanel {
   constructor(host, editor) {
     this.host = host;
     this.editor = editor;
     this.selectedId = null;
+    this.feed = []; // live "what just fired" log while playing
+  }
+
+  /** Called by the editor when the runtime fires an event. */
+  pushFeed(event, trigger) {
+    this.feed.unshift({ name: event.name || 'Event', trigger, t: Date.now() });
+    if (this.feed.length > 24) this.feed.length = 24;
+    const box = this.host.querySelector('.ev-feed');
+    if (box) this.renderFeed(box);
+    const item = this.host.querySelector(`.ev-item[data-evt="${event.id}"]`);
+    if (item) { item.classList.remove('ev-fired'); void item.offsetWidth; item.classList.add('ev-fired'); }
+  }
+
+  renderFeed(box) {
+    clear(box);
+    box.appendChild(el('div', { class: 'ev-feed-head', text: `⚡ Live activity ${this.editor.runtime ? '' : '(press Play)'}` }));
+    if (!this.feed.length) {
+      box.appendChild(el('div', { class: 'faint ev-feed-empty', text: 'Events that fire during Play show up here, newest first.' }));
+      return;
+    }
+    for (const f of this.feed.slice(0, 8)) {
+      box.appendChild(el('div', { class: 'ev-feed-row' }, [
+        el('span', { class: 'ev-feed-tag', text: TRIGGER_LABEL[f.trigger] || f.trigger }),
+        el('span', { class: 'ev-feed-name', text: f.name }),
+        el('span', { class: 'faint', text: ago(f.t) }),
+      ]));
+    }
   }
 
   toScriptCode(event) {
@@ -51,7 +99,11 @@ export class EventsPanel {
     if (this.selectedId && !project.events.some(e => e.id === this.selectedId)) this.selectedId = null;
 
     const layout = el('div', { class: 'ev-layout' });
-    layout.append(this.renderList(), this.renderDetail());
+    const list = this.renderList();
+    const feedBox = el('div', { class: 'ev-feed' });
+    this.renderFeed(feedBox);
+    list.appendChild(feedBox);
+    layout.append(list, this.renderDetail());
     this.host.appendChild(layout);
   }
 
@@ -73,15 +125,18 @@ export class EventsPanel {
     if (!project.events.length) {
       wrap.appendChild(el('div', {
         class: 'faint', style: { fontSize: '11px', padding: '8px', lineHeight: '1.6' },
-        text: 'No events yet. Events link clicks and game start to actions.',
+        text: 'No events yet. An event = when TRIGGER happens (click, purchase, key, timer, trigger zone, scene change, game start) → if conditions pass → run its actions. Press Play and the Live activity box below shows every fire.',
       }));
     }
 
     for (const event of project.events) {
       const target = getObjectById(project, event.targetId);
-      const subtitle = event.trigger === 'start' ? 'Game start' : (target ? target.name : 'no target');
+      let subtitle = TRIGGER_LABEL[event.trigger] || event.trigger;
+      if (event.trigger === 'key') subtitle += event.keyName ? ` · ${event.keyName}` : ' · any key';
+      else if (OBJECT_TRIGGERS.includes(event.trigger)) subtitle += ' · ' + (target ? target.name : '⚠ no target');
       wrap.appendChild(el('div', {
         class: 'ev-item' + (event.id === this.selectedId ? ' selected' : ''),
+        dataset: { evt: event.id },
         onclick: () => { this.selectedId = event.id; this.render(); },
         oncontextmenu: e => {
           e.preventDefault();
@@ -192,13 +247,17 @@ export class EventsPanel {
     ]));
 
     const triggerSelect = el('select', { class: 'select' });
-    for (const [val, label] of [['click', 'On Click'], ['start', 'On Game Start']]) {
+    for (const [val, label] of TRIGGERS) {
       const opt = el('option', { value: val, text: label });
       if (val === event.trigger) opt.selected = true;
       triggerSelect.appendChild(opt);
     }
     triggerSelect.addEventListener('change', () => {
       event.trigger = triggerSelect.value;
+      if (OBJECT_TRIGGERS.includes(event.trigger) && !event.targetId) {
+        const first = (this.editor.project.objects || [])[0];
+        event.targetId = first ? first.id : null;
+      }
       commit('Change trigger');
       this.render();
     });
@@ -207,7 +266,15 @@ export class EventsPanel {
       triggerSelect,
     ]));
 
-    if (event.trigger === 'click') {
+    if (event.trigger === 'key') {
+      const keyIn = el('input', { class: 'input', value: event.keyName || '', placeholder: 'any key (e.g. space, a, arrowleft)' });
+      keyIn.addEventListener('change', () => { event.keyName = keyIn.value.trim().toLowerCase(); commit('Event key filter'); });
+      header.appendChild(el('div', { class: 'cond-row' }, [
+        el('span', { class: 'field-label', text: 'Key' }), keyIn,
+      ]));
+    }
+
+    if (OBJECT_TRIGGERS.includes(event.trigger)) {
       const objectSelect = el('select', { class: 'select' });
       const options = [['', '— choose object —'], ...project.objects.map(o => [o.id, `${o.name} (${o.type})`])];
       for (const [val, label] of options) {
