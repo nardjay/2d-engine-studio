@@ -693,7 +693,7 @@ export class Editor {
       if (!applied) return;
       sc.width = Math.min(8192, Math.max(160, toNumber(w.value, sc.width)));
       sc.height = Math.min(8192, Math.max(120, toNumber(h.value, sc.height)));
-      sc.background = bg.value;
+      sc.background = bgImg.value || bg.value;
       this.commitHistory('Scene settings'); this.refreshPanels(); this.scheduleAutosave();
     });
   }

@@ -48,6 +48,7 @@ export function iconBtn(iconName, title, onClick, className = 'btn icon-only') {
 /* ---------------- toasts ---------------- */
 export function toast(message, type = 'info', duration = 2600) {
   const root = document.getElementById('toast-root');
+  if (!root) return;
   const node = el('div', { class: `toast ${type}`, text: message });
   root.appendChild(node);
   setTimeout(() => {
