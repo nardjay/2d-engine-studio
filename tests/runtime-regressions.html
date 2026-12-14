@@ -489,6 +489,43 @@
       }
     });
 
+    await test('timer reset and change blocks cover timer values', async () => {
+      const project = createProject('timer block regression');
+      project.objects.push(
+        { id: 'clock-id', type: 'timer', name: 'Clock', scene: 'main', seconds: 30, mode: 'countdown', autoStart: false },
+        { id: 'stopwatch-id', type: 'timer', name: 'Elapsed', scene: 'main', seconds: 0, mode: 'stopwatch', autoStart: false },
+      );
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: () => {} });
+      try {
+        runtime.mount(el);
+        const api = runtime.scriptApi();
+        api.timerSet('Clock', 12);
+        api.timerChange('Clock', 3);
+        assert(runtime.project.objects.find(object => object.name === 'Clock').seconds === 15, 'timer change did not update seconds');
+        api.timerReset('Clock');
+        const clock = runtime.project.objects.find(object => object.name === 'Clock');
+        assert(clock.seconds === 12 && clock.running === false, 'timer reset did not restore countdown');
+
+        api.timerSet('Elapsed', 25);
+        api.timerReset('Elapsed');
+        const elapsed = runtime.project.objects.find(object => object.name === 'Elapsed');
+        assert(elapsed.seconds === 0 && elapsed.running === false, 'timer reset did not reset stopwatch');
+
+        const code = generateBlocksCode([
+          { id: 'start', type: 'timer_start', fields: { name: 'Clock' } },
+          { id: 'change', type: 'timer_change', fields: { name: 'Clock', secs: '5' } },
+          { id: 'reset', type: 'timer_reset', fields: { name: 'Clock' } },
+        ]);
+        assert(code.includes('timerStart(obj("Clock"))'), 'timer start block code is missing');
+        assert(code.includes('timerChange(obj("Clock"), 5)'), 'timer change block code is missing');
+        assert(code.includes('timerReset(obj("Clock"))'), 'timer reset block code is missing');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';

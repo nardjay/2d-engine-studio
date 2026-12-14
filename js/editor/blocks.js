@@ -392,6 +392,18 @@ const DEFS = {
   timer_set: { cat: 'timer', shape: 'stack', label: ['set timer', { f: 'name' }, 'to', { f: 'secs' }, 's'],
     fields: [F('name', 'obj', ''), F('secs', 'value', '10')],
     gen(b, d) { const f = b.fields || {}; return [line(d, `timerSet(${osel(f.name)}, ${valueExpr(f.secs)});`)]; } },
+  timer_change: { cat: 'timer', shape: 'stack', label: ['change timer', { f: 'name' }, 'by', { f: 'secs' }, 's'],
+    fields: [F('name', 'obj', ''), F('secs', 'value', '1')],
+    gen(b, d) { const f = b.fields || {}; return [line(d, `timerChange(${osel(f.name)}, ${valueExpr(f.secs)});`)]; } },
+  timer_reset: { cat: 'timer', shape: 'stack', label: ['reset timer', { f: 'name' }],
+    fields: [F('name', 'obj', '')],
+    gen(b, d) { return [line(d, `timerReset(${osel((b.fields || {}).name)});`)]; } },
+  timer_seconds: { cat: 'timer', shape: 'reporter', reporter: true,
+    label: ['timer', { f: 'name' }, 'seconds'], fields: [F('name', 'obj', '')],
+    snippet: f => `${osel(f.name)}.seconds` },
+  timer_running: { cat: 'timer', shape: 'reporter', reporter: true,
+    label: ['timer', { f: 'name' }, 'running?'], fields: [F('name', 'obj', '')],
+    snippet: f => `Boolean(${osel(f.name)}.running)` },
 
   /* ---- Sound ---- */
   sound_play: { cat: 'sound', shape: 'stack', label: ['play sound', { f: 'sound' }],
