@@ -8,6 +8,9 @@ const HOOKS = [
   ['unhover', 'On unhover'],
   ['enter', 'On enter (trigger)'],
   ['exit', 'On exit (trigger)'],
+  ['purchase', 'On purchase'],
+  ['broke', 'When unaffordable'],
+  ['timer', 'When timer ends'],
   ['init', 'On create'],
 ];
 

@@ -255,7 +255,7 @@ function normalizeObject(raw) {
   object.layer = Math.round(object.layer ?? 1);
   const sc = raw.scripts && typeof raw.scripts === 'object' ? raw.scripts : {};
   // Script children (Roblox-style). Legacy per-object hook strings migrate in.
-  const HOOKS = ['init', 'click', 'update', 'hover', 'unhover', 'enter', 'exit'];
+  const HOOKS = ['init', 'click', 'update', 'hover', 'unhover', 'enter', 'exit', 'purchase', 'broke', 'timer'];
   const kids = Array.isArray(raw.codeScripts)
     ? raw.codeScripts.filter(s => s && typeof s === 'object').map(s => {
         const rec = {
@@ -294,7 +294,11 @@ function normalizeObject(raw) {
   return object;
 }
 
-export const HOOK_LABEL = { init: 'On create', click: 'On click', update: 'Every frame', hover: 'On hover', unhover: 'On unhover' };
+export const HOOK_LABEL = {
+  init: 'On create', click: 'On click', update: 'Every frame',
+  hover: 'On hover', unhover: 'On unhover', enter: 'On enter', exit: 'On exit',
+  purchase: 'On purchase', broke: 'When unaffordable', timer: 'When timer ends',
+};
 
 /** Fills gaps / repairs malformed data so a broken file never crashes the editor. */
 export function normalizeProject(raw) {

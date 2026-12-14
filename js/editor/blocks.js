@@ -26,7 +26,7 @@ const KEYS = [
 ];
 const CATEGORIES = [
   ['motion', 'Motion'], ['looks', 'Looks'], ['sound', 'Sound'],
-  ['events', 'Events'], ['control', 'Control'], ['sensing', 'Sensing'],
+  ['events', 'Events'], ['control', 'Control'], ['operators', 'Operators'], ['sensing', 'Sensing'],
   ['variables', 'Variables'], ['timer', 'Timer'], ['scene', 'Scene'],
   ['data', 'Data'], ['camera', 'Camera'],
 ];
@@ -146,6 +146,12 @@ const DEFS = {
     label: ['when mouse enters this'], fields: [], gen: () => [] },
   event_unhover: { cat: 'events', shape: 'hat', hooks: ['unhover'],
     label: ['when mouse leaves this'], fields: [], gen: () => [] },
+  event_purchase: { cat: 'events', shape: 'hat', hooks: ['purchase'],
+    label: ['when this is purchased'], fields: [], gen: () => [] },
+  event_broke: { cat: 'events', shape: 'hat', hooks: ['broke'],
+    label: ['when this cannot be purchased'], fields: [], gen: () => [] },
+  event_timer: { cat: 'events', shape: 'hat', hooks: ['timer'],
+    label: ['when this timer reaches zero'], fields: [], gen: () => [] },
   event_enter: { cat: 'events', shape: 'hat', hooks: ['enter'],
     label: ['when something enters this trigger'], fields: [], gen: () => [] },
   event_exit: { cat: 'events', shape: 'hat', hooks: ['exit'],
@@ -277,6 +283,44 @@ const DEFS = {
     fields: [F('obj', 'obj', ''), F('url', 'value', '')],
     gen(b, d) { const f = b.fields || {}; return [line(d, `setVideo(${osel(f.obj)}, ${valueExpr(f.url)});`)]; } },
 
+  /* ---- Operators (reporters: drag into a value field) ---- */
+  op_add: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, '+', { f: 'b' }], fields: [F('a', 'value', '1'), F('b', 'value', '2')],
+    snippet: f => `(Number(${valueExpr(f.a)}) + Number(${valueExpr(f.b)}))` },
+  op_subtract: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, '-', { f: 'b' }], fields: [F('a', 'value', '3'), F('b', 'value', '1')],
+    snippet: f => `(Number(${valueExpr(f.a)}) - Number(${valueExpr(f.b)}))` },
+  op_multiply: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, '×', { f: 'b' }], fields: [F('a', 'value', '2'), F('b', 'value', '3')],
+    snippet: f => `(Number(${valueExpr(f.a)}) * Number(${valueExpr(f.b)}))` },
+  op_divide: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, '÷', { f: 'b' }], fields: [F('a', 'value', '6'), F('b', 'value', '2')],
+    snippet: f => `(Number(${valueExpr(f.a)}) / Number(${valueExpr(f.b)}))` },
+  op_modulo: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, 'mod', { f: 'b' }], fields: [F('a', 'value', '7'), F('b', 'value', '3')],
+    snippet: f => `(Number(${valueExpr(f.a)}) % Number(${valueExpr(f.b)}))` },
+  op_gt: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, '>', { f: 'b' }], fields: [F('a', 'value', '2'), F('b', 'value', '1')],
+    snippet: f => `Boolean(Number(${valueExpr(f.a)}) > Number(${valueExpr(f.b)}))` },
+  op_lt: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, '<', { f: 'b' }], fields: [F('a', 'value', '1'), F('b', 'value', '2')],
+    snippet: f => `Boolean(Number(${valueExpr(f.a)}) < Number(${valueExpr(f.b)}))` },
+  op_equal: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, '=', { f: 'b' }], fields: [F('a', 'value', '1'), F('b', 'value', '1')],
+    snippet: f => `Boolean(Number(${valueExpr(f.a)}) === Number(${valueExpr(f.b)}))` },
+  op_and: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, 'and', { f: 'b' }], fields: [F('a', 'value', 'true'), F('b', 'value', 'true')],
+    snippet: f => `Boolean(${valueExpr(f.a)} && ${valueExpr(f.b)})` },
+  op_or: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: [{ f: 'a' }, 'or', { f: 'b' }], fields: [F('a', 'value', 'true'), F('b', 'value', 'false')],
+    snippet: f => `Boolean(${valueExpr(f.a)} || ${valueExpr(f.b)})` },
+  op_not: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: ['not', { f: 'a' }], fields: [F('a', 'value', 'true')],
+    snippet: f => `Boolean(!(${valueExpr(f.a)}))` },
+  op_join: { cat: 'operators', shape: 'reporter', reporter: true,
+    label: ['join', { f: 'a' }, { f: 'b' }], fields: [F('a', 'value', '"hello "'), F('b', 'value', '"world"')],
+    snippet: f => `(String(${valueExpr(f.a)}) + String(${valueExpr(f.b)}))` },
+
   /* ---- Sensing (reporters: click to copy, drag into a value field) ---- */
   sense_key: { cat: 'sensing', shape: 'reporter', reporter: true,
     label: ['key', { f: 'key' }, 'pressed?'], fields: [F('key', 'key', 'space')],
@@ -357,7 +401,7 @@ const DEFS = {
 /* ============================ code generation ============================ */
 
 /** Pure: block tree -> JavaScript string (with the do-not-hand-edit header). */
-export function generateBlocksCode(tree) {
+export function generateBlocksCode(tree, options = {}) {
   const blocks = Array.isArray(tree) ? tree : [];
   const ctx = { loop: 0 };
   let body = blocks;
@@ -368,7 +412,12 @@ export function generateBlocksCode(tree) {
     body = blocks.slice(1);
     const f = first.fields || {};
     if (first.type === 'event_key') wrap = `pressed(${q(f.key || 'space')})`;
-    else if (first.type === 'event_touch') wrap = `touching(self, ${osel(f.obj)})`;
+    else if (first.type === 'event_touch') {
+      const subject = options.isGame && options.gameObjectName
+        ? `obj(${q(options.gameObjectName)})`
+        : 'self';
+      wrap = `touching(${subject}, ${osel(f.obj)})`;
+    }
   }
   let lines = genStack(body, wrap ? 1 : 0, ctx);
   if (wrap) lines = [`if (${wrap}) {`, ...lines, '}'];
@@ -450,7 +499,7 @@ function defaultFor(fd, p) {
   }
 }
 
-function makeBlock(type, p) {
+function makeBlock(type, p, ctx = null) {
   const def = DEFS[type];
   const fields = {};
   for (const fd of def.fields || []) fields[fd.key] = defaultFor(fd, p);
@@ -460,6 +509,10 @@ function makeBlock(type, p) {
   const objs = objectNames(p);
   if ('cb' in fields) fields.cb = objs[1] || objs[0] || 'Object';
   if (type === 'sense_touching') fields.b = objs[1] || objs[0] || 'Object';
+  if (type === 'event_touch') {
+    const selfName = ctx?.isGame ? objs[0] : ctx?.obj?.name;
+    fields.obj = objs.find(name => name !== selfName) || objs[0] || 'Object';
+  }
   return b;
 }
 
@@ -538,7 +591,10 @@ export class BlocksEditor {
     const tree = Array.isArray(ctx.script.blocks) ? ctx.script.blocks : [];
     fn(tree);
     ctx.script.blocks = tree;
-    ctx.script.code = generateBlocksCode(tree);
+    ctx.script.code = generateBlocksCode(tree, {
+      isGame: ctx.isGame,
+      gameObjectName: ctx.isGame ? objectNames(this.editor.project)[0] : '',
+    });
     this.editor.commitHistory(label);
     this.editor.scheduleAutosave();
     this.editor.hierarchy?.render?.();
@@ -627,7 +683,7 @@ export class BlocksEditor {
       return;
     }
     for (const [type, def] of active.entries) {
-      const data = makeBlock(type, p);
+      const data = makeBlock(type, p, ctx);
       const item = el('div', { class: 'blk-pal-item' }, [this.blockNode(data, false)]);
       item.title = def.reporter
         ? 'Click to copy this value, or drag it onto a white value field.'
