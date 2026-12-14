@@ -477,8 +477,9 @@ export class GameRuntime {
     }
     // clamp to world bounds (when world is bigger than the view)
     const d = this.dims();
-    const ww = toNumber(this.project.settings.worldWidth, d.width);
-    const wh = toNumber(this.project.settings.worldHeight, d.height);
+    const world = this.worldDims();
+    const ww = world.width;
+    const wh = world.height;
     cam.x = Math.max(0, Math.min(cam.x, Math.max(0, ww - d.width)));
     cam.y = Math.max(0, Math.min(cam.y, Math.max(0, wh - d.height)));
     // shake: decaying random offset, purely visual (doesn't move game state)

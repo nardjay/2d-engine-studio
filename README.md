@@ -1,7 +1,7 @@
 # 2D Engine Studio
 
 A web-based 2D game engine with a Unity/Roblox-Studio-style editor. Pure HTML/CSS/JS —
-no build step, no dependencies, no install. Open `index.html` (or run a local server) and make games.
+no build step, no dependencies, no install. Run the local server and make games.
 
 **Created by Jaynard** (@nardjay) — MIT licensed; games you build are 100% yours.
 
@@ -48,7 +48,13 @@ py -m http.server 8000 --bind 127.0.0.1
 - **Systems** — scenes (each with its own size/background), groups, camera with
   follow + shake + culling, trigger zones, particle emitters, CSS 3D (`z/rotX/rotY`),
   gravity/bounce physics, touch input, persistent game saves.
-- **Storage** — projects autosave to IndexedDB; Export produces a standalone HTML game.
+- **Storage** — projects autosave to IndexedDB, with clear warnings when browser storage
+  is unavailable or temporarily in-memory. Project JSON can be downloaded/imported
+  in bulk. Export produces a standalone HTML game that fits the active scene size.
+- **Dashboard** — search, sorting, grid/list views, folders, favorites, project duplication,
+  card colors, and one-click standalone-game export.
+- **Reliability** — undo/redo history, autosave unload guards, scene-aware runtime
+  bounds, stopped-script cleanup, and missing-object/storage errors that stay visible.
 
 ## Docs
 
@@ -70,6 +76,8 @@ js/render.js        shared object renderer (editor + runtime + export)
 js/runtime/         GameRuntime: loop, script API, input, audio
 js/editor/          workspace, inspector, hierarchy, script editor, panels
 js/exporter.js      standalone HTML export
+js/dashboard.js      project dashboard, search, folders, and backup tools
+js/storage.js        IndexedDB persistence with a non-persistent fallback
 css/styles.css      all styling
 LICENSE             MIT
 ```
@@ -79,7 +87,8 @@ LICENSE             MIT
 - **Local-only by design.** `start.bat` serves on `127.0.0.1:8000` (not reachable
   from other devices). Projects and game saves live in your browser storage
   (IndexedDB / localStorage) — nothing is uploaded anywhere; the app makes zero
-  external network requests.
+  external network requests. If IndexedDB is blocked, the dashboard warns that
+  projects are in-memory only and will be lost when the tab closes.
 - **Exports are standalone HTML files** — no server or runtime dependency. Open
   them straight from disk (`file://`) or host them anywhere.
 - **CSP note for web hosting:** the engine is a scripting host — scripts you
@@ -90,4 +99,4 @@ LICENSE             MIT
   with your browser permissions when you press Play. Don't open project files
   from strangers if that concerns you.
 - **Dependencies:** none. Any modern evergreen browser (Chrome/Edge/Firefox/Safari)
-  and that is it — `start.bat` uses only built-in Windows PowerShell.
+  works — `start.bat` uses only built-in Windows PowerShell.

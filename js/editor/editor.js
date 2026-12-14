@@ -1075,9 +1075,15 @@ export class Editor {
     this.setSaveState('saving');
     try {
       this.project.updatedAt = Date.now();
-      await putProject(this.project);
-      this.setSaveState('saved');
-      if (explicit) toast('Project saved', 'success');
+      const saved = await putProject(this.project);
+      if (saved) {
+        this.setSaveState('saved');
+        if (explicit) toast('Project saved', 'success');
+      } else {
+        this.setSaveState('error');
+        this.log('Save unavailable: browser storage is temporarily in-memory only', 'err');
+        if (explicit) toast('Could not persist project: storage is unavailable', 'error');
+      }
     } catch (err) {
       this.setSaveState('error');
       this.log('Save failed: ' + err.message, 'err');

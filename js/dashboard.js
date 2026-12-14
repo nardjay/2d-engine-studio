@@ -1,7 +1,7 @@
 import { el, clear, toast, promptDialog, confirmDialog, contextMenu } from './ui.js';
 import { icon } from './icons.js';
 import { createProject, normalizeProject } from './model.js';
-import { listProjects, getProject, putProject, deleteProjectById } from './storage.js';
+import { listProjects, getProject, putProject, deleteProjectById, isPersistent } from './storage.js';
 import { formatDate, uid } from './util.js';
 
 const MAX_PROJECTS = 100; // hard cap so one browser profile never groans under a thousand projects
@@ -61,6 +61,14 @@ export class Dashboard {
 
     const body = el('div', { class: 'dash-body' });
     this.root.append(head, body);
+
+    if (!isPersistent()) {
+      body.appendChild(el('div', {
+        class: 'toast info',
+        style: { position: 'static', margin: '12px 0', width: '100%', boxSizing: 'border-box' },
+        text: 'Browser storage is unavailable. Projects will only last until this tab closes.',
+      }));
+    }
 
     let projects = [];
     try {

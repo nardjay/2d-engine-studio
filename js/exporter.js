@@ -77,10 +77,20 @@ const PROJECT = ${data};
     const normalized = normalizeProject(PROJECT);
     const runtime = new GameRuntime(normalized, {
       onError: err => console.error('[game]', err.message || err),
+      onScene: fit,
     });
+    let currentWidth = normalized.settings.width;
+    let currentHeight = normalized.settings.height;
     function fit() {
-      const scale = Math.min(1, (window.innerWidth - 16) / normalized.settings.width, (window.innerHeight - 16) / normalized.settings.height);
+      const start = normalized.settings.startScene || (normalized.scenes?.[0]?.name) || 'main';
+      const scene = (normalized.scenes || []).find(s => s.name === (runtime._scene || start)) ||
+        (normalized.scenes || []).find(s => s.name.toLowerCase() === String(runtime._scene || start).toLowerCase());
+      currentWidth = scene?.width || normalized.settings.width;
+      currentHeight = scene?.height || normalized.settings.height;
+      const scale = Math.min(1, (window.innerWidth - 16) / currentWidth, (window.innerHeight - 16) / currentHeight);
       root.style.transform = 'scale(' + scale + ')';
+      root.style.width = currentWidth + 'px';
+      root.style.height = currentHeight + 'px';
     }
     window.addEventListener('resize', fit);
     fit();
