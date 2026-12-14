@@ -1,112 +1,73 @@
 # 2D Engine Studio
 
-A web-based 2D game engine with a Unity/Roblox-Studio-style editor. Pure HTML/CSS/JS —
-no build step, no dependencies, no install. Run the local server and make games.
+Make and play 2D games in your browser. Build scenes with a visual editor, add
+behavior with Scratch-style Blocks or JavaScript/Lua, then export a game as a
+standalone HTML file.
 
-**Created by Jaynard** (@nardjay) — MIT licensed; games you build are 100% yours.
+The app runs locally in your browser: no account, installer, or build step is
+needed. Your projects are saved in your browser.
 
-## Run it
+## Open the app
 
-Double-click **`start.bat`**. A small PowerShell server (built into Windows — nothing to
-install) starts on `127.0.0.1:8000` and opens your browser. Python is no longer
-required; `start.bat` still falls back to it automatically.
+On Windows, double-click **`start.bat`**. It starts a small local web server
+and opens the app at <http://127.0.0.1:8000>.
+
+On macOS or Linux, start a local server from the project folder:
 
 ```bash
-# manual equivalent:
-py -m http.server 8000 --bind 127.0.0.1
-# then open http://localhost:8000
+python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-> **Why not just double-click `index.html`?** Modern Chrome/Edge block ES
-> module scripts over `file://` (CORS), so the app won't boot from the raw
-> file. That's exactly what `start.bat` is for — it runs the built-in
-> PowerShell server for you. (`docs.html` alone *does* open directly.)
->
-> **Why `start.bat` beats `py -m http.server` for upgrades:** the PowerShell
-> server sends `Cache-Control: no-store`, so you always boot the current
-> engine. `py`'s server sends no cache headers, and browsers may keep serving
-> stale JS modules after an update until you hard-reload (Ctrl+F5).
+Then open <http://127.0.0.1:8000> in a modern browser.
 
-## What you get
+> Don't open `index.html` directly from your files. Browsers block the app's
+> JavaScript modules on `file://`; use the local server instead.
 
-- **Settings** — canvas size & presets, background, grid/snap, master volume, global gravity scale, start scene.
-- **Editor** — Explorer (object tree + scripts), Properties, Scene/Game tabs,
-  resizable panels (drag the dividers, double-click to reset), zoom dropdown with
-  smooth animated wheel zoom, custom right-click menus everywhere, drag-and-drop palette.
-- **Objects** — button, text, image, panel, shape, **video (YouTube embeds)**, progress bar,
-  counter, timer, input, slider, toggle. Rotation, bold/italic, colors, opacity.
-  Buttons and shapes can carry an **image label** (any asset, behind the text).
-- **Scripts** — Roblox-style script children per object (`On create`, `Every frame`,
-  `On click`) plus game-wide `On start` / `On update`, with a syntax-colored editor.
-- **Scratch-style Blocks** — colored categories, drag-and-drop stacks, editable
-  fields, and a dotted workspace. Blocks generate JavaScript automatically; the
-  Code tab shows the result.
-- **Two languages** — every script tab switches between JavaScript and **Lua**
-  (a real Lua-subset compiler ships inside the engine and inside the export)
-- **Script API** — ~40 commands: variables (`get/set/add/subtract/multiply/toggleVar`),
-  objects (`hide/show/setText/moveTo/spawn/destroy/setColor/bring/…`), timers,
-  keyboard (`key()/pressed()`), sound (`beep()`), async (`await wait(1)`), math
-  (`rand/randInt/chance/pick/clamp`). No pre-declaring: `set("Coins", 5)` creates the variable.
-- **Game loop** — requestAnimationFrame; `dt` and `time` in update scripts.
-- **Systems** — scenes (each with its own size/background), groups, camera with
-  follow + shake + culling, trigger zones, particle emitters, CSS 3D (`z/rotX/rotY`),
-  gravity/bounce physics, touch input, persistent game saves.
-- **Storage** — projects autosave to IndexedDB, with clear warnings when browser storage
-  is unavailable or temporarily in-memory. Project JSON can be downloaded/imported
-  in bulk. Export produces a standalone HTML game that fits the active scene size.
-- **Dashboard** — search, sorting, grid/list views, folders, favorites, project duplication,
-  card colors, and one-click standalone-game export.
-- **Reliability** — undo/redo history, autosave unload guards, scene-aware runtime
-  bounds, stopped-script cleanup, and missing-object/storage errors that stay visible.
+## Make a game
 
-## Docs
+1. Click **New Project** and give your game a name.
+2. Drag an object from the palette onto the canvas. Select it to change its
+   size, color, position, and other properties.
+3. Add behavior with **Blocks**. Choose a category, add blocks, and edit their
+   fields. The **Code** tab shows the JavaScript generated for you. Empty
+   movement scripts also offer a ready-made arrow-key example.
+4. Press **Play** to try your game. Use the **Console** to see errors and
+   plain-language suggestions when something goes wrong.
+5. Use the export button to download a standalone `.html` game you can open or
+   share.
 
-- **[docs.html](docs.html)** — full documentation in one page (open it in the browser).
-- [docs/getting-started.md](docs/getting-started.md) — first project in 5 minutes
-- [docs/scripting-api.md](docs/scripting-api.md) — every command with examples
-- [docs/objects.md](docs/objects.md) — the 15 object types
-- [docs/roadmap.md](docs/roadmap.md) — known limits & what's next
-- [docs/lua.md](docs/lua.md) — the Lua language guide
-- [docs/limitations.md](docs/limitations.md) — the honest checklist + full development log
+You can also write scripts in JavaScript or Lua when you want more control.
+Projects autosave in browser storage; use the dashboard's data tools to import
+or download project files.
 
-## Project layout
+## Try a sample game
 
-```
-index.html          dashboard + editor shell
-docs.html           full documentation
-js/model.js         data model, object types
-js/render.js        shared object renderer (editor + runtime + export)
-js/runtime/         GameRuntime: loop, script API, input, audio
-js/editor/          workspace, inspector, hierarchy, script editor, panels
-js/exporter.js      standalone HTML export
-js/dashboard.js      project dashboard, search, folders, and backup tools
-js/storage.js        IndexedDB persistence with a non-persistent fallback
-css/styles.css      all styling
-LICENSE             MIT
-```
+Import [`examples/catch-the-star.json`](examples/catch-the-star.json) from the
+dashboard using **Data → Import projects (.json)…**. Open **Catch the Star**,
+press **Play**, and click the star before time runs out. The example uses
+Blocks for scoring, random movement, sound, timers, and scene changes.
 
-## Run browser regression checks
+## What you can build
 
-Start the local server, then open
-`http://127.0.0.1:8000/tests/runtime-regressions.html`. The page runs without
-extra dependencies and reports timer, event-error, image-background, asset
-normalization, canceled-import, and Catch the Star Blocks/gameplay checks.
+- Interactive games with scenes, buttons, text, shapes, images, and video
+- Keyboard and touch controls, timers, triggers, and sound
+- Moving objects, camera effects, particles, and basic physics
+- Standalone browser games exported as a single HTML file
 
-## Distribution & security notes
+## Guides
 
-- **Local-only by design.** `start.bat` serves on `127.0.0.1:8000` (not reachable
-  from other devices). Projects and game saves live in your browser storage
-  (IndexedDB / localStorage) — nothing is uploaded anywhere; the app makes zero
-  external network requests. If IndexedDB is blocked, the dashboard warns that
-  projects are in-memory only and will be lost when the tab closes.
-- **Exports are standalone HTML files** — no server or runtime dependency. Open
-  them straight from disk (`file://`) or host them anywhere.
-- **CSP note for web hosting:** the engine is a scripting host — scripts you
-  write are compiled and run with `new Function`. If you host an exported game
-  behind a Content-Security-Policy, it must allow `'unsafe-eval'` for scripts.
-  Hosting on a static file server or opening locally needs no configuration.
-- **Trust model:** a project file is like a saved game macro — its scripts run
-  with your browser permissions when you press Play. Don't open project files
-  from strangers if that concerns you.
-- **Dependencies:** none. Any modern evergreen browser (Chrome/Edge/Firefox/Safari)
-  works — `start.bat` uses only built-in Windows PowerShell.
+- [Full in-app documentation](docs.html)
+- [Getting started](docs/getting-started.md)
+- [Blocks, scripts, and the Console](docs/getting-started.md#4-add-behavior-with-code)
+- [Scripting API](docs/scripting-api.md)
+- [Object types](docs/objects.md)
+- [Lua guide](docs/lua.md)
+- [Known limitations](docs/limitations.md)
+
+## Your projects and safety
+
+Projects are stored in your browser, not uploaded to a project account. Exported
+games are standalone HTML files. Project scripts run in your browser when you
+play them, so only import projects from sources you trust.
+
+2D Engine Studio is MIT licensed. Games you create are yours.
