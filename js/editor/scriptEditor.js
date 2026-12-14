@@ -186,7 +186,7 @@ export class ScriptEditor {
       ['randInt', 'randInt(1, 6)'], ['chance', 'chance(0.5)'], ['pick', 'pick(["a", "b"])'],
       ['hide', 'hide("Name")'], ['show', 'show("Name")'], ['setText', 'setText("Name", "...")'],
       ['moveTo', 'moveTo("Name", 100, 200)'], ['spawn', 'spawn("shape", { x: 40, y: 40 })'],
-      ['destroy', 'destroy("Name")'], ['beep', 'beep(440, 80)'], ['wait', 'await wait(1)'],
+      ['destroy', 'destroy("Name")'], ['beep', 'beep(440, 80)'], ['wait', 'await wait(1)'], ['wait ms', 'await wait(250 / 1000)'],
       ['timerReset', 'timerReset("Clock")'], ['timerChange', 'timerChange("Clock", 5)'],
       ['log', 'log(vars())'], ['cancel', 'cancel()'],
     ]) chips.appendChild(chip(label, snippet));

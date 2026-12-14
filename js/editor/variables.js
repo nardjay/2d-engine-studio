@@ -12,18 +12,25 @@ export class VariablesPanel {
     clear(this.host);
     const project = this.editor.project;
     const wrap = el('div', { style: { padding: '4px 0 12px' } });
+    const addVariable = async () => {
+      const name = (await promptDialog('Create variable', 'Variable name', 'NewVariable'))?.trim();
+      if (!name) return;
+      if (project.variables.some(v => v.name === name)) {
+        this.editor.log(`Variable name "${name}" already exists`, 'warn');
+        return;
+      }
+      const variable = createVariable(project, { name, type: 'number', value: 0 });
+      project.variables.push(variable);
+      this.editor.commitHistory('Add variable');
+      this.editor.refreshPanels();
+      this.editor.scheduleAutosave();
+    };
 
     const head = el('div', { class: 'row', style: { padding: '8px 12px' } }, [
       el('div', { class: 'spacer' }),
       el('button', {
         class: 'btn primary', text: '+ Add Variable',
-        onclick: () => {
-          const variable = createVariable(project, { name: 'NewVariable', type: 'number', value: 0 });
-          project.variables.push(variable);
-          this.editor.commitHistory('Add variable');
-          this.editor.refreshPanels();
-          this.editor.scheduleAutosave();
-        },
+        onclick: addVariable,
       }),
     ]);
     wrap.appendChild(head);
@@ -33,13 +40,7 @@ export class VariablesPanel {
         el('span', { text: 'No variables defined yet.' }),
         el('button', {
           class: 'btn primary', text: '+ Add Variable',
-          onclick: () => {
-            const variable = createVariable(project, { name: 'NewVariable', type: 'number', value: 0 });
-            project.variables.push(variable);
-            this.editor.commitHistory('Add variable');
-            this.editor.refreshPanels();
-            this.editor.scheduleAutosave();
-          },
+          onclick: addVariable,
         }),
       ]));
       this.host.appendChild(wrap);

@@ -489,6 +489,46 @@
       }
     });
 
+    await test('wait milliseconds and hide show opacity blocks work', async () => {
+      const waitCode = generateBlocksCode([
+        { id: 'wait-ms', type: 'control_wait_ms', fields: { ms: '250' } },
+      ]);
+      assert(waitCode.includes('await wait(250 / 1000)'), 'millisecond wait block generated incorrect code');
+
+      const project = createProject('looks block regression');
+      project.objects.push({
+        id: 'shape-id', type: 'shape', name: 'Box', scene: 'main',
+        x: 10, y: 10, w: 50, h: 50, kind: 'rect', visible: true, opacity: 1,
+      });
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: () => {} });
+      try {
+        runtime.mount(el);
+        const api = runtime.scriptApi();
+        api.hide('Box');
+        api.setOpacity('Box', 0.25);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        const box = runtime.project.objects.find(object => object.name === 'Box');
+        const node = runtime.nodes.get('shape-id');
+        assert(box.visible === false, 'hide block did not hide the object');
+        assert(box.opacity === 0.25, 'opacity block did not update opacity');
+        assert(node.style.visibility === 'hidden', 'hidden object DOM state is stale');
+        assert(node.style.opacity === '0.25', 'opacity DOM state is stale');
+
+        api.show('Box');
+        api.setOpacity('Box', 1);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        assert(box.visible === true, 'show block did not show the object');
+        assert(box.opacity === 1, 'opacity block did not restore opacity');
+        const shownNode = runtime.nodes.get('shape-id');
+        assert(shownNode.style.visibility !== 'hidden', 'shown object DOM state is stale');
+        assert(shownNode.style.opacity === '1', 'restored opacity DOM state is stale');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
     await test('timer reset and change blocks cover timer values', async () => {
       const project = createProject('timer block regression');
       project.objects.push(
