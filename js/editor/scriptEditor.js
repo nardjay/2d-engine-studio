@@ -186,7 +186,8 @@ export class ScriptEditor {
       ['randInt', 'randInt(1, 6)'], ['chance', 'chance(0.5)'], ['pick', 'pick(["a", "b"])'],
       ['hide', 'hide("Name")'], ['show', 'show("Name")'], ['setText', 'setText("Name", "...")'],
       ['moveTo', 'moveTo("Name", 100, 200)'], ['spawn', 'spawn("shape", { x: 40, y: 40 })'],
-      ['destroy', 'destroy("Name")'], ['beep', 'beep(440, 80)'], ['wait', 'await wait(1)'],
+      ['destroy', 'destroy("Name")'], ['beep', 'beep(440, 80)'], ['wait', 'await wait(1)'], ['wait ms', 'await wait(250 / 1000)'],
+      ['timerReset', 'timerReset("Clock")'], ['timerChange', 'timerChange("Clock", 5)'],
       ['log', 'log(vars())'], ['cancel', 'cancel()'],
     ]) chips.appendChild(chip(label, snippet));
     wrap.appendChild(chips);
@@ -198,7 +199,7 @@ export class ScriptEditor {
     seWrap.append(hl, area);
     const KW = new Set(['const', 'let', 'var', 'if', 'else', 'return', 'function', 'for', 'while', 'do', 'of', 'in', 'new', 'await', 'async', 'break', 'continue', 'true', 'false', 'null', 'undefined', 'typeof', 'try', 'catch', 'switch', 'case']);
     const LUA_KW = new Set(['if', 'then', 'else', 'elseif', 'end', 'for', 'while', 'do', 'repeat', 'until', 'in', 'local', 'function', 'return', 'and', 'or', 'not', 'nil', 'true', 'false', 'break']);
-    const APIFNS = new Set(['get', 'set', 'add', 'subtract', 'multiply', 'increase', 'decrease', 'toggleVar', 'obj', 'objects', 'hide', 'show', 'toggleVisible', 'setText', 'moveTo', 'moveBy', 'setSize', 'setProperty', 'setColor', 'setTextColor', 'setOpacity', 'setVideo', 'bring', 'spawn', 'destroy', 'timerStart', 'timerStop', 'timerSet', 'beep', 'wait', 'vars', 'rand', 'randInt', 'chance', 'pick', 'clamp', 'log', 'cancel', 'key', 'pressed', 'print', 'pcall', 'error', 'warn', 'len', 'changed', 'clone', 'touching', 'gotoScene', 'currentScene', 'nextScene', 'previousScene', 'cam', 'emit', 'view', 'restart', 'cam', 'emit', 'view', 'other', 'save', 'load', 'hasSave', 'clearSave', 'play', 'mouse']);
+    const APIFNS = new Set(['get', 'set', 'add', 'subtract', 'multiply', 'increase', 'decrease', 'toggleVar', 'obj', 'objects', 'hide', 'show', 'toggleVisible', 'setText', 'moveTo', 'moveBy', 'setSize', 'setProperty', 'setColor', 'setTextColor', 'setOpacity', 'setVideo', 'bring', 'spawn', 'destroy', 'timerStart', 'timerStop', 'timerSet', 'timerReset', 'timerChange', 'beep', 'wait', 'vars', 'rand', 'randInt', 'chance', 'pick', 'clamp', 'log', 'cancel', 'key', 'pressed', 'print', 'pcall', 'error', 'warn', 'len', 'changed', 'clone', 'touching', 'gotoScene', 'currentScene', 'nextScene', 'previousScene', 'cam', 'emit', 'view', 'restart', 'cam', 'emit', 'view', 'other', 'save', 'load', 'hasSave', 'clearSave', 'play', 'mouse']);
     const SPECIAL = new Set(['self', 'dt', 'time']);
     const isLua = () => (script.lang || 'js') === 'lua';
     const escH = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

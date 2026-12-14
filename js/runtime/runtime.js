@@ -38,7 +38,11 @@ export class GameRuntime {
     this.values = new Map(this.project.variables.map(v => [v.id, v.value]));
     this.textOverrides = new Map(); // objectId -> runtime text override
     for (const o of this.project.objects) {
-      if (o.type === 'timer') { o.seconds = toNumber(o.seconds, 0); o.running = !!o.autoStart; }
+      if (o.type === 'timer') {
+        o.seconds = toNumber(o.seconds, 0);
+        o._initialSeconds = o.seconds;
+        o.running = !!o.autoStart;
+      }
     }
     this.dirty = false;
     this.nodes = new Map(); // objectId -> live DOM node (incremental refresh)
@@ -1106,7 +1110,7 @@ export class GameRuntime {
 const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, tagged, objects,
   hide, show, toggleVisible, setText, moveTo, moveBy, setSize, setProperty,
   setColor, setTextColor, setOpacity, bring, spawn, destroy,
-  timerStart, timerStop, timerSet, beep, wait, vars,
+  timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
   self, other, dt, time, cancel, cam, emit, view } = api;
@@ -1220,7 +1224,23 @@ ${body}
       // --- timer control ---
       timerStart: sel => { api.obj(sel).running = true; markDirty(); },
       timerStop: sel => { api.obj(sel).running = false; markDirty(); },
-      timerSet: (sel, seconds) => { api.obj(sel).seconds = toNumber(seconds, 0); markDirty(); },
+      timerSet: (sel, seconds) => {
+        const o = api.obj(sel);
+        o.seconds = toNumber(seconds, 0);
+        o._initialSeconds = o.mode === 'stopwatch' ? 0 : o.seconds;
+        markDirty();
+      },
+      timerReset: sel => {
+        const o = api.obj(sel);
+        o.seconds = toNumber(o._initialSeconds, o.mode === 'stopwatch' ? 0 : o.seconds);
+        o.running = false;
+        markDirty();
+      },
+      timerChange: (sel, seconds) => {
+        const o = api.obj(sel);
+        o.seconds = Math.max(0, toNumber(o.seconds, 0) + toNumber(seconds, 0));
+        markDirty();
+      },
       // --- audio & misc ---
       beep: (freq = 440, ms = 80) => runtime.beep(freq, ms),
       wait: sec => runtime.wait(sec),

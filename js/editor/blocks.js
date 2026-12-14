@@ -12,7 +12,8 @@
  * plus `elseChildren` for if-else. Sensing blocks are reporters: click to copy
  * or drag them into a value field.
  */
-import { el, clear, contextMenu, toast, confirmDialog } from '../ui.js';
+import { el, clear, contextMenu, toast, confirmDialog, promptDialog } from '../ui.js';
+import { createVariable } from '../model.js';
 import { uid, deepClone } from '../util.js';
 
 /** Exact prefix written above generated code (also used by scriptEditor.js). */
@@ -187,6 +188,9 @@ const DEFS = {
   control_wait: { cat: 'control', shape: 'stack', label: ['wait', { f: 'secs' }, 'seconds'],
     fields: [F('secs', 'value', '1')],
     gen(b, d) { return [line(d, `await wait(${valueExpr((b.fields || {}).secs)});`)]; } },
+  control_wait_ms: { cat: 'control', shape: 'stack', label: ['wait', { f: 'ms' }, 'milliseconds'],
+    fields: [F('ms', 'value', '500')],
+    gen(b, d) { return [line(d, `await wait(${valueExpr((b.fields || {}).ms)} / 1000);`)]; } },
   control_waituntil: { cat: 'control', shape: 'stack', label: ['wait until', { cond: true }], fields: COND_DEFS,
     gen(b, d) {
       return [line(d, `while (!(${condExpr(b.fields || {})})) {`),
@@ -392,6 +396,18 @@ const DEFS = {
   timer_set: { cat: 'timer', shape: 'stack', label: ['set timer', { f: 'name' }, 'to', { f: 'secs' }, 's'],
     fields: [F('name', 'obj', ''), F('secs', 'value', '10')],
     gen(b, d) { const f = b.fields || {}; return [line(d, `timerSet(${osel(f.name)}, ${valueExpr(f.secs)});`)]; } },
+  timer_change: { cat: 'timer', shape: 'stack', label: ['change timer', { f: 'name' }, 'by', { f: 'secs' }, 's'],
+    fields: [F('name', 'obj', ''), F('secs', 'value', '1')],
+    gen(b, d) { const f = b.fields || {}; return [line(d, `timerChange(${osel(f.name)}, ${valueExpr(f.secs)});`)]; } },
+  timer_reset: { cat: 'timer', shape: 'stack', label: ['reset timer', { f: 'name' }],
+    fields: [F('name', 'obj', '')],
+    gen(b, d) { return [line(d, `timerReset(${osel((b.fields || {}).name)});`)]; } },
+  timer_seconds: { cat: 'timer', shape: 'reporter', reporter: true,
+    label: ['timer', { f: 'name' }, 'seconds'], fields: [F('name', 'obj', '')],
+    snippet: f => `${osel(f.name)}.seconds` },
+  timer_running: { cat: 'timer', shape: 'reporter', reporter: true,
+    label: ['timer', { f: 'name' }, 'running?'], fields: [F('name', 'obj', '')],
+    snippet: f => `Boolean(${osel(f.name)}.running)` },
 
   /* ---- Sound ---- */
   sound_play: { cat: 'sound', shape: 'stack', label: ['play sound', { f: 'sound' }],
@@ -893,6 +909,34 @@ export class BlocksEditor {
       const loc = findBlock(tree, b.id);
       if (loc) loc.block.fields[fd.key] = v;
     });
+    if (fd.kind === 'var') {
+      const sel = el('select', { class: 'blk-input blk-select' });
+      let opts = this.optionsFor(fd);
+      if (cur && !opts.includes(cur)) opts = [cur, ...opts];
+      if (!opts.length) opts = ['(none)'];
+      opts = [...opts, '+ Add Variable...'];
+      for (const o of opts) sel.appendChild(el('option', { value: o, text: o, selected: o === cur }));
+      sel.addEventListener('change', async () => {
+        if (sel.value !== '+ Add Variable...') {
+          commit(sel.value);
+          return;
+        }
+        sel.value = cur;
+        const name = (await promptDialog('Create variable', 'Variable name', 'NewVariable'))?.trim();
+        if (!name) return;
+        if (this.editor.project.variables.some(v => v.name === name)) {
+          toast(`Variable "${name}" already exists`, 'warn');
+          return;
+        }
+        const variable = createVariable(this.editor.project, { name, type: 'number', value: 0 });
+        this.editor.project.variables.push(variable);
+        this.editor.commitHistory('Add variable');
+        this.editor.refreshPanels();
+        this.editor.scheduleAutosave();
+        commit(name);
+      });
+      return sel;
+    }
     if (['select', 'obj', 'var', 'key', 'scene', 'sound'].includes(fd.kind)) {
       const sel = el('select', { class: 'blk-input blk-select' });
       let opts = this.optionsFor(fd);
