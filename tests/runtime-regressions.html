@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Runtime regression tests</title>
+  <style>
+    body { margin: 24px; background: #111827; color: #e6ecf7; font: 14px/1.5 system-ui, sans-serif; }
+    pre { white-space: pre-wrap; }
+    [data-status="fail"] { color: #ff8c8c; }
+    [data-status="pass"] { color: #8ef0a0; }
+  </style>
+</head>
+<body>
+  <h1>Runtime regression tests</h1>
+  <pre id="results" data-status="running">Running…</pre>
+  <script type="module">
+    import { createProject, normalizeProject } from '../js/model.js?test=runtime-regressions-v3';
+    import { Workspace } from '../js/editor/workspace.js?test=runtime-regressions-v3';
+    import { GameRuntime } from '../js/runtime/runtime.js?test=runtime-regressions-v3';
+    import { AssetsPanel } from '../js/editor/assets.js?test=runtime-regressions-v3';
+    import { generateBlocksCode } from '../js/editor/blocks.js?test=runtime-regressions-v3';
+
+    const results = [];
+    const assert = (condition, message) => {
+      if (!condition) throw new Error(message);
+    };
+    const host = () => {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;left:-10000px;top:0';
+      document.body.appendChild(el);
+      return el;
+    };
+    const imageProject = showGrid => {
+      const project = createProject('background regression');
+      project.settings.background = 'img:test-image';
+      project.settings.showGrid = showGrid;
+      project.scenes[0].background = 'img:test-image';
+      project.assets = [{ id: 'test-image', name: 'test', kind: 'image', dataUrl: 'data:image/png;base64,AA==' }];
+      return project;
+    };
+    const test = async (name, fn) => {
+      try {
+        await fn();
+        results.push(`PASS ${name}`);
+      } catch (error) {
+        results.push(`FAIL ${name}: ${error.message}`);
+      }
+    };
+
+    await test('timer-end events observe zero seconds', async () => {
+      const project = createProject('timer event regression');
+      project.objects.push({ id: 'clock-id', type: 'timer', name: 'Clock', scene: 'main', seconds: 0.03, mode: 'countdown', autoStart: true });
+      project.variables.push({ id: 'observed-id', name: 'Observed', type: 'number', value: -1 });
+      project.events.push({
+        id: 'timer-event', name: 'Timer end', trigger: 'timer', targetId: 'clock-id', conditions: [],
+        actions: [{ id: 'observe', type: 'code', code: 'set("Observed", obj("Clock").seconds);' }],
+      });
+      const errors = [];
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 100));
+        assert(runtime.project.objects.find(object => object.name === 'Clock').seconds === 0, 'timer did not expire');
+        assert(runtime.values.get('observed-id') === 0, 'timer event read the stale timer value');
+        assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('event code failures report without unhandled rejections', async () => {
+      const errors = [];
+      const unhandled = [];
+      const onUnhandled = event => { unhandled.push(event.reason); event.preventDefault(); };
+      window.addEventListener('unhandledrejection', onUnhandled);
+      const el = host();
+      const runtime = new GameRuntime(createProject('event error regression'), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        runtime.runEvent({ name: 'Broken event', actions: [{ type: 'code', code: 'throw new Error("expected failure")' }] });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert(errors.some(error => error.includes('expected failure')), 'runtime did not report the code-action error');
+        assert(unhandled.length === 0, 'code action created an unhandled rejection');
+      } finally {
+        window.removeEventListener('unhandledrejection', onUnhandled);
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    for (const showGrid of [false, true]) {
+      await test(`editor image background remains visible with grid ${showGrid ? 'on' : 'off'}`, () => {
+        const project = imageProject(showGrid);
+        const el = host();
+        const workspace = new Workspace(el, { project, selection: [], activeScene: () => null });
+        try {
+          workspace.render();
+          const image = workspace.stage.style.backgroundImage;
+          assert(image.includes('data:image/png;base64,AA=='), 'image data URL is missing from the background');
+          assert(image.includes('linear-gradient') === showGrid, 'grid layer does not match the setting');
+        } finally {
+          workspace.destroy();
+          el.remove();
+        }
+      });
+    }
+
+    await test('runtime image backgrounds use the asset data URL and cover sizing', () => {
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(imageProject(false)));
+      try {
+        runtime.mount(el);
+        assert(runtime.stage.style.backgroundImage.includes('data:image/png;base64,AA=='), 'image data URL is missing from the runtime background');
+        assert(runtime.stage.style.backgroundSize === 'cover', 'runtime background does not cover the scene');
+        assert(runtime.stage.style.backgroundRepeat === 'no-repeat', 'runtime background repeats');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('project normalization preserves and infers asset kinds', () => {
+      const project = createProject('asset kind regression');
+      project.assets = [
+        { id: 'image', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+        { id: 'audio', kind: 'audio', dataUrl: 'data:audio/wav;base64,AA==' },
+        { id: 'video', kind: 'video', dataUrl: 'data:video/mp4;base64,AA==' },
+        { id: 'legacy-audio', dataUrl: 'data:audio/wav;base64,AA==' },
+      ];
+      const kinds = normalizeProject(project).assets.map(asset => asset.kind);
+      assert(kinds.join(',') === 'image,audio,video,audio', `unexpected asset kinds: ${kinds.join(',')}`);
+    });
+
+    await test('canceling image import is harmless', async () => {
+      const originalClick = HTMLInputElement.prototype.click;
+      const unhandled = [];
+      const onUnhandled = event => { unhandled.push(event.reason); event.preventDefault(); };
+      HTMLInputElement.prototype.click = function() {};
+      window.addEventListener('unhandledrejection', onUnhandled);
+      const project = createProject('cancel import regression');
+      const panel = new AssetsPanel(document.createElement('div'), {
+        project, commitHistory() {}, refreshPanels() {}, scheduleAutosave() {},
+      });
+      try {
+        panel.importImage();
+        const input = [...document.querySelectorAll('input[type="file"]')].find(node => node.accept === 'image/*');
+        assert(input, 'image picker was not created');
+        input.dispatchEvent(new Event('change'));
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert(!input.isConnected, 'image picker was not removed');
+        assert(project.assets.length === 0, 'canceling import added an asset');
+        assert(unhandled.length === 0, 'canceling import created an unhandled rejection');
+      } finally {
+        HTMLInputElement.prototype.click = originalClick;
+        window.removeEventListener('unhandledrejection', onUnhandled);
+        document.querySelectorAll('input[type="file"][accept="image/*"]').forEach(node => node.remove());
+      }
+    });
+
+    await test('Catch the Star project code matches its saved blocks', async () => {
+      const project = await fetch('../examples/catch-the-star.json').then(response => response.json());
+      const scripts = [
+        ...Object.entries(project.scripts)
+          .filter(([key, blocks]) => key.endsWith('Blocks') && Array.isArray(blocks))
+          .map(([key, blocks]) => [key.slice(0, -6), blocks, project.scripts[key.slice(0, -6)]]),
+        ...project.objects.flatMap(object => (object.codeScripts || [])
+          .filter(script => Array.isArray(script.blocks))
+          .map(script => [`${object.name}/${script.name}`, script.blocks, script.code])),
+      ];
+      assert(scripts.length === 5, `expected 5 Blocks scripts, found ${scripts.length}`);
+      for (const [name, blocks, code] of scripts) {
+        assert(generateBlocksCode(blocks) === code, `${name} no longer matches generated Blocks code`);
+      }
+    });
+
+    await test('Catch the Star can score, end, return, and replay', async () => {
+      const raw = await fetch('../examples/catch-the-star.json').then(response => response.json());
+      const errors = [];
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(raw), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        const click = name => {
+          const object = runtime.project.objects.find(item => item.name === name);
+          const node = object && runtime.stage.querySelector(`[data-object-id="${object.id}"]`);
+          assert(node, `${name} is not visible`);
+          node.click();
+        };
+        click('Play');
+        click('Star');
+        click('Star');
+        assert(runtime.values.get('var_score') === 2, 'star clicks did not add to the score');
+        runtime.project.objects.find(object => object.name === 'Clock').seconds = 0;
+        await new Promise(resolve => setTimeout(resolve, 80));
+        assert(runtime.values.get('var_playing') === false, 'game did not stop when the timer ended');
+        assert(runtime.textOverrides.get('obj_message') === "Time's up! Final score: 2", 'game-over message is incorrect');
+        click('BackToMenu');
+        click('Play');
+        assert(runtime.values.get('var_score') === 0, 'replay did not reset the score');
+        assert(runtime.values.get('var_playing') === true, 'replay did not start the game');
+        assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    const failed = results.some(result => result.startsWith('FAIL'));
+    const output = document.querySelector('#results');
+    output.dataset.status = failed ? 'fail' : 'pass';
+    output.textContent = `${results.join('\n')}\n\n${results.filter(result => result.startsWith('PASS')).length}/${results.length} passed`;
+  </script>
+</body>
+</html>

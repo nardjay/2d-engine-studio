@@ -25,9 +25,9 @@ const KEYS = [
   ...'abcdefghijklmnopqrstuvwxyz'.split(''), ...'0123456789'.split(''),
 ];
 const CATEGORIES = [
-  ['events', 'Events'], ['control', 'Control'], ['variables', 'Variables'],
-  ['motion', 'Motion'], ['looks', 'Looks'], ['sensing', 'Sensing'],
-  ['timer', 'Timer'], ['sound', 'Sound'], ['scene', 'Scene'],
+  ['motion', 'Motion'], ['looks', 'Looks'], ['sound', 'Sound'],
+  ['events', 'Events'], ['control', 'Control'], ['sensing', 'Sensing'],
+  ['variables', 'Variables'], ['timer', 'Timer'], ['scene', 'Scene'],
   ['data', 'Data'], ['camera', 'Camera'],
 ];
 
@@ -486,8 +486,10 @@ export class BlocksEditor {
     this.editor = editor;
     this.target = null;   // { gameKey } | { objId, scriptId } — ids only, never stale refs
     this.host = null;
+    this.catEl = null;
     this.palEl = null;
     this.wsEl = null;
+    this.category = 'motion';
     this.drag = null;
     this.dropBar = el('div', { class: 'blk-dropbar' });
   }
@@ -563,16 +565,17 @@ export class BlocksEditor {
       el('button', { class: 'btn blk-tool', text: 'Clear all', disabled: lua, onclick: () => this.clearAll() }),
       el('span', { class: 'faint blk-count', text: `${countBlocks(this.getTree())} blocks` }),
       el('div', { class: 'spacer' }),
-      el('span', { class: 'faint blk-hint', text: 'Blocks generate JavaScript into the Code tab' }),
+      el('span', { class: 'faint blk-hint', text: 'Click to add · drag to connect · press Play to test' }),
     );
     host.appendChild(bar);
     if (lua) {
       host.appendChild(el('div', { class: 'blk-notice', text: 'Blocks generate JavaScript. Switch this script to JS to use Blocks.' }));
     }
     const body = el('div', { class: 'blk-body' + (lua ? ' blk-disabled' : '') });
-    this.palEl = el('div', { class: 'blk-palette' });
+    this.catEl = el('nav', { class: 'blk-categories', 'aria-label': 'Block categories' });
+    this.palEl = el('div', { class: 'blk-palette', 'aria-label': 'Motion blocks' });
     this.wsEl = el('div', { class: 'blk-workspace' });
-    body.append(this.palEl, this.wsEl);
+    body.append(this.catEl, this.palEl, this.wsEl);
     host.appendChild(body);
     this.renderPalette(ctx);
     this.renderWorkspace();
@@ -583,32 +586,57 @@ export class BlocksEditor {
   /* ---------------- palette ---------------- */
 
   renderPalette(ctx) {
+    clear(this.catEl);
     clear(this.palEl);
     const p = this.editor.project;
+    const categories = CATEGORIES.map(([cat, label]) => ({
+      cat,
+      label,
+      entries: Object.entries(DEFS).filter(([, d]) => d.cat === cat && (d.shape !== 'hat' || hatAllowed(d, ctx))),
+    }));
+    if (!categories.some(c => c.cat === this.category)) this.category = CATEGORIES[0][0];
+    for (const { cat, label } of categories) {
+      const tab = el('button', {
+        class: `blk-category-tab blk-cat-${cat}` + (cat === this.category ? ' active' : ''),
+        type: 'button',
+        title: `${label} blocks`,
+        'aria-pressed': cat === this.category,
+        onclick: () => {
+          this.category = cat;
+          this.renderPalette(this.find());
+          this.palEl.scrollTop = 0;
+        },
+      }, [
+        el('span', { class: 'blk-cat-dot' }),
+        el('span', { class: 'blk-category-label', text: label }),
+      ]);
+      this.catEl.appendChild(tab);
+    }
+
+    const active = categories.find(c => c.cat === this.category);
+    this.palEl.setAttribute('aria-label', `${active.label} blocks`);
     // Trash hint: hidden by CSS until a canvas block is dragged over the
     // palette (updateDrop toggles .blk-trash-hot on this.palEl).
     this.palEl.appendChild(el('div', { class: 'blk-pal-trash', text: '\u2715 Release here to delete' }));
-    for (const [cat, label] of CATEGORIES) {
-      const entries = Object.entries(DEFS).filter(([, d]) => d.cat === cat && (d.shape !== 'hat' || hatAllowed(d, ctx)));
-      this.palEl.appendChild(el('div', { class: `blk-cat-head blk-cat-${cat}` }, [
-        el('span', { class: 'blk-cat-dot' }), el('span', { text: label }),
-      ]));
-      if (!entries.length) {
-        this.palEl.appendChild(el('div', { class: 'blk-pal-empty faint', text: 'This hook fires on its own — no hat needed.' }));
-        continue;
-      }
-      for (const [type, def] of entries) {
-        const data = makeBlock(type, p);
-        const item = el('div', { class: 'blk-pal-item' }, [this.blockNode(data, false)]);
-        item.title = def.reporter
-          ? `Click to copy · drag into a value field\n${this.snippetFor(type)}`
-          : generateBlocksCode([data]).split('\n').slice(1).join('\n').trim();
-        item.addEventListener('pointerdown', e => {
-          if (e.button !== 0 || this.drag) return;
-          this.beginDrag(e, { type, data, fromPalette: true, reporter: !!def.reporter, sourceNode: null, previewEl: item });
-        });
-        this.palEl.appendChild(item);
-      }
+    this.palEl.appendChild(el('div', { class: 'blk-palette-head' }, [
+      el('span', { class: 'blk-palette-title', text: active.label }),
+      el('span', { class: 'blk-palette-count', text: `${active.entries.length}` }),
+    ]));
+    if (!active.entries.length) {
+      this.palEl.appendChild(el('div', { class: 'blk-pal-empty faint', text: 'This script already runs at its chosen time, so no event block is needed here.' }));
+      return;
+    }
+    for (const [type, def] of active.entries) {
+      const data = makeBlock(type, p);
+      const item = el('div', { class: 'blk-pal-item' }, [this.blockNode(data, false)]);
+      item.title = def.reporter
+        ? 'Click to copy this value, or drag it onto a white value field.'
+        : 'Click to add this block. Drag it into your script; right-click it for more options.';
+      item.addEventListener('pointerdown', e => {
+        if (e.button !== 0 || this.drag) return;
+        this.beginDrag(e, { type, data, fromPalette: true, reporter: !!def.reporter, sourceNode: null, previewEl: item });
+      });
+      this.palEl.appendChild(item);
     }
   }
 
@@ -620,7 +648,37 @@ export class BlocksEditor {
     const root = el('div', { class: 'blk-stack blk-root' });
     this.renderStack(root, tree, null);
     if (!tree.length) {
-      root.appendChild(el('div', { class: 'blk-empty-hint', text: 'Click a block in the palette, or drag it here. Event hats (when …) go on top.' }));
+      const ctx = this.find();
+      const targetName = ctx?.obj?.name || objectNames(this.editor.project)[0];
+      const canAddArrowExample = !!targetName &&
+        (ctx?.isGame ? ctx.gameKey === 'onUpdate' : ctx?.hook === 'update');
+      root.appendChild(el('section', { class: 'blk-empty-hint', 'aria-label': 'Blocks quick start' }, [
+        el('div', { class: 'blk-empty-title', text: 'New to Blocks? Start here.' }),
+        el('ol', { class: 'blk-quick-start-list' }, [
+          el('li', { text: 'Choose a colored category, then click a block to add it. Drag blocks to reorder them or place them inside an open Control block, like if or repeat.' }),
+          el('li', { text: 'Click the white fields to change a number, choose an object, or enter a value.' }),
+          el('li', { text: 'Press Play to test your script. The Code tab shows the JavaScript made from your blocks.' }),
+        ]),
+        canAddArrowExample ? el('div', { class: 'blk-example-card' }, [
+          el('strong', { text: 'Want to see it work?' }),
+          el('span', { text: 'Add a ready-made example. In Play mode, hold the Right Arrow key to move this object.' }),
+          el('button', {
+            class: 'btn blk-quick-start-btn',
+            text: 'Add arrow-key example',
+            onclick: () => this.addArrowMovementExample(),
+          }),
+        ]) : null,
+        el('div', { class: 'blk-empty-tip', text: 'Need a key or touch trigger? Open Events.' }),
+        el('button', {
+          class: 'btn blk-quick-start-btn',
+          text: 'Open Events blocks',
+          onclick: () => {
+            this.category = 'events';
+            this.renderPalette(this.find());
+            this.catEl.querySelector('.blk-cat-events')?.focus();
+          },
+        }),
+      ]));
     }
     this.wsEl.appendChild(root);
   }
@@ -642,7 +700,8 @@ export class BlocksEditor {
     }
     const isC = def.shape === 'c' || def.shape === 'c2';
     const node = el('div', {
-      class: `blk-block blk-cat-${def.cat}` + (def.shape === 'hat' ? ' blk-hat' : '') + (isC ? ' blk-c' : ''),
+      class: `blk-block blk-cat-${def.cat}` + (def.shape === 'hat' ? ' blk-hat' : '') +
+        (def.shape === 'reporter' ? ' blk-reporter' : '') + (isC ? ' blk-c' : ''),
     });
     node.appendChild(this.rowFor(b, def, interactive));
     if (isC) {
@@ -734,7 +793,7 @@ export class BlocksEditor {
     const inp = el('input', { class: 'blk-input blk-text', type: 'text', value: cur, spellcheck: 'false' });
     inp.addEventListener('change', () => commit(inp.value));
     if (fd.kind === 'value') {
-      const pick = el('button', { class: 'blk-pick', text: '▾', title: 'Insert a variable or reporter. Plain words become text; anything with a call like get("x") is used as an expression.' });
+      const pick = el('button', { class: 'blk-pick', text: '▾', title: 'Choose a variable, key, mouse value, or random number.' });
       pick.addEventListener('click', e => { e.stopPropagation(); this.fieldMenu(inp, e.clientX, e.clientY); });
       return el('span', { class: 'blk-valuewrap' }, [inp, pick]);
     }
@@ -752,12 +811,12 @@ export class BlocksEditor {
       inp.dispatchEvent(new Event('change'));
     };
     for (const v of p.variables || []) {
-      items.push({ label: `get(${q(v.name)})`, onClick: () => insert(`get(${q(v.name)})`) });
+      items.push({ label: `Use variable: ${v.name}`, onClick: () => insert(`get(${q(v.name)})`) });
     }
     if ((p.variables || []).length) {
       items.push('-');
       for (const v of p.variables || []) {
-        items.push({ label: `text + ${v.name}`, onClick: () => {
+        items.push({ label: `Add ${v.name} to this text`, onClick: () => {
           const cur = inp.value.trim();
           const base = !cur ? '""' : (valueExpr(cur) === JSON.stringify(cur) ? JSON.stringify(cur) : cur);
           inp.value = `${base} + get(${q(v.name)})`;
@@ -770,11 +829,13 @@ export class BlocksEditor {
     const a = objs[0] || 'A';
     const b2 = objs[1] || objs[0] || 'B';
     for (const [label, snippet] of [
-      ['pressed("space")', 'pressed("space")'],
-      ['mouse.x', 'mouse.x'], ['mouse.y', 'mouse.y'], ['mouse.down', 'mouse.down'],
-      [`touching(${a}, ${b2})`, `touching(obj(${q(a)}), obj(${q(b2)}))`],
-      ['rand(0, 10)', 'rand(0, 10)'], ['randInt(1, 6)', 'randInt(1, 6)'],
-      ['dt', 'dt'], ['time', 'time'],
+      ['Space key pressed?', 'pressed("space")'],
+      ['Mouse horizontal position', 'mouse.x'], ['Mouse vertical position', 'mouse.y'],
+      ['Mouse button down?', 'mouse.down'],
+      [`${a} touching ${b2}?`, `touching(obj(${q(a)}), obj(${q(b2)}))`],
+      ['Random number from 0 to 10', 'rand(0, 10)'],
+      ['Random whole number from 1 to 6', 'randInt(1, 6)'],
+      ['Time since game started', 'time'], ['Time since last frame', 'dt'],
     ]) items.push({ label, onClick: () => insert(snippet) });
     contextMenu(items, x, y);
   }
@@ -839,6 +900,21 @@ export class BlocksEditor {
         t.push(data);
       }
     });
+  }
+
+  addArrowMovementExample() {
+    const ctx = this.find();
+    const targetName = ctx?.obj?.name || objectNames(this.editor.project)[0];
+    if (!targetName || (ctx?.isGame ? ctx.gameKey !== 'onUpdate' : ctx?.hook !== 'update')) return;
+
+    const whenKey = makeBlock('event_key', this.editor.project);
+    whenKey.fields.key = 'arrowright';
+    const move = makeBlock('motion_changex', this.editor.project);
+    move.fields.obj = targetName;
+    move.fields.dx = '3';
+    this.category = 'motion';
+    this.mutate('Add arrow-key example', tree => { tree.push(whenKey, move); });
+    toast(`Press Play and hold Right Arrow to move "${targetName}".`, 'info', 3000);
   }
 
   cleanup() {

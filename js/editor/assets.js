@@ -170,10 +170,17 @@ export class AssetsPanel {
   }
 
   async readImage(file) {
+    if (!file) return;
     if (file.size > 8 * 1024 * 1024) { toast('Image must be under 8 MB', 'error'); return; }
-    const dataUrl = await new Promise((res, rej) => {
-      const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file);
-    });
+    let dataUrl;
+    try {
+      dataUrl = await new Promise((res, rej) => {
+        const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file);
+      });
+    } catch {
+      toast('Failed to read image', 'error');
+      return;
+    }
     // downscale/compress big images: keeps projects & exported HTML small and fast
     let finalUrl = dataUrl, note = '';
     try {

@@ -38,6 +38,9 @@ py -m http.server 8000 --bind 127.0.0.1
   Buttons and shapes can carry an **image label** (any asset, behind the text).
 - **Scripts** — Roblox-style script children per object (`On create`, `Every frame`,
   `On click`) plus game-wide `On start` / `On update`, with a syntax-colored editor.
+- **Scratch-style Blocks** — colored categories, drag-and-drop stacks, editable
+  fields, and a dotted workspace. Blocks generate JavaScript automatically; the
+  Code tab shows the result.
 - **Two languages** — every script tab switches between JavaScript and **Lua**
   (a real Lua-subset compiler ships inside the engine and inside the export)
 - **Script API** — ~40 commands: variables (`get/set/add/subtract/multiply/toggleVar`),
@@ -81,6 +84,13 @@ js/storage.js        IndexedDB persistence with a non-persistent fallback
 css/styles.css      all styling
 LICENSE             MIT
 ```
+
+## Run browser regression checks
+
+Start the local server, then open
+`http://127.0.0.1:8000/tests/runtime-regressions.html`. The page runs without
+extra dependencies and reports timer, event-error, image-background, asset
+normalization, canceled-import, and Catch the Star Blocks/gameplay checks.
 
 ## Distribution & security notes
 

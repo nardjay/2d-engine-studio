@@ -135,10 +135,11 @@ export class Workspace {
     if (bgv.startsWith('img:')) {
       const a = (project.assets || []).find(x => x.id === bgv.slice(4));
       this.stage.style.backgroundColor = '#000';
-      this.stage.style.backgroundImage = a ? 'url(' + a.url + ') center / cover no-repeat' : 'none';
+      this._bgImage = a ? `url("${a.dataUrl}")` : '';
       this._bgIsImage = true;
     } else {
       this.stage.style.backgroundColor = bgv;
+      this._bgImage = '';
       this._bgIsImage = false;
     }
     this.viewW = width;
@@ -193,14 +194,29 @@ export class Workspace {
 
   applyGrid() {
     const s = this.editor.project.settings;
+    const images = [];
+    const sizes = [];
+    const repeats = [];
+    const positions = [];
     if (s.showGrid) {
-      this.stage.style.backgroundImage =
-        `linear-gradient(to right, rgba(255,255,255,.05) 1px, transparent 1px),` +
-        `linear-gradient(to bottom, rgba(255,255,255,.05) 1px, transparent 1px)`;
-      this.stage.style.backgroundSize = `${s.gridSize}px ${s.gridSize}px`;
-    } else {
-      this.stage.style.backgroundImage = 'none';
+      images.push(
+        'linear-gradient(to right, rgba(255,255,255,.05) 1px, transparent 1px)',
+        'linear-gradient(to bottom, rgba(255,255,255,.05) 1px, transparent 1px)',
+      );
+      sizes.push(`${s.gridSize}px ${s.gridSize}px`, `${s.gridSize}px ${s.gridSize}px`);
+      repeats.push('repeat', 'repeat');
+      positions.push('0 0', '0 0');
     }
+    if (this._bgImage) {
+      images.push(this._bgImage);
+      sizes.push('cover');
+      repeats.push('no-repeat');
+      positions.push('center');
+    }
+    this.stage.style.backgroundImage = images.join(', ') || 'none';
+    this.stage.style.backgroundSize = sizes.join(', ');
+    this.stage.style.backgroundRepeat = repeats.join(', ');
+    this.stage.style.backgroundPosition = positions.join(', ');
     this.gridToggle.style.color = s.showGrid ? 'var(--accent)' : '';
   }
 

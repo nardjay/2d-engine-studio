@@ -1210,7 +1210,6 @@ export class Editor {
   /* ================= misc ================= */
   log(message, type = 'info') {
     this.debug?.log(message, type);
-    if (this.bottom?.active === 'debug') this.bottom.renderActive();
   }
 
   bindKeyboard() {

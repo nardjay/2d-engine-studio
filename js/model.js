@@ -400,9 +400,16 @@ export function normalizeProject(raw) {
     : [];
 
   project.assets = Array.isArray(project.assets)
-    ? project.assets.filter(a => a && a.id && a.dataUrl).map(a => ({
-        id: a.id, name: a.name || 'Asset', dataUrl: a.dataUrl, width: a.width || 0, height: a.height || 0,
-      }))
+    ? project.assets.filter(a => a && a.id && typeof a.dataUrl === 'string' && a.dataUrl).map(a => {
+        const kind = ['image', 'audio', 'video'].includes(a.kind) ? a.kind
+          : /^data:audio\//i.test(a.dataUrl) ? 'audio'
+          : /^data:video\//i.test(a.dataUrl) ? 'video'
+          : 'image';
+        return {
+          id: a.id, name: a.name || 'Asset', kind, dataUrl: a.dataUrl,
+          width: a.width || 0, height: a.height || 0,
+        };
+      })
     : [];
 
   return project;

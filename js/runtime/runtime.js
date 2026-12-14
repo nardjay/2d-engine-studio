@@ -60,7 +60,11 @@ export class GameRuntime {
     const bg0 = this.bgFor(this.dims().background);
     this.stage = el('div', {
       class: 'rt-stage',
-      style: { width: width + 'px', height: height + 'px', backgroundColor: bg0.color, backgroundImage: bg0.image },
+      style: {
+        width: width + 'px', height: height + 'px',
+        backgroundColor: bg0.color, backgroundImage: bg0.image,
+        backgroundSize: bg0.size, backgroundRepeat: bg0.repeat, backgroundPosition: bg0.position,
+      },
     });
     // world layer: everything moves inside it; the camera translates this div
     this.world = el('div', { class: 'rt-world', style: { position: 'absolute', left: '0', top: '0', width: '0', height: '0' } });
@@ -134,9 +138,9 @@ export class GameRuntime {
     const s = String(value || '');
     if (s.startsWith('img:')) {
       const a = (this.project.assets || []).find(x => x.id === s.slice(4));
-      if (a) return { color: '#000', image: 'url(' + a.url + ') center / cover no-repeat' };
+      if (a) return { color: '#000', image: `url("${a.dataUrl}")`, size: 'cover', repeat: 'no-repeat', position: 'center' };
     }
-    return { color: s || '#12161f', image: 'none' };
+    return { color: s || '#12161f', image: 'none', size: '', repeat: '', position: '' };
   }
 
   dims() {
@@ -171,6 +175,9 @@ export class GameRuntime {
       const bg = this.bgFor(d.background);
       this.stage.style.backgroundColor = bg.color;
       this.stage.style.backgroundImage = bg.image;
+      this.stage.style.backgroundSize = bg.size;
+      this.stage.style.backgroundRepeat = bg.repeat;
+      this.stage.style.backgroundPosition = bg.position;
     }
     this.camera.x = 0; this.camera.y = 0; this.camera._target = null; this.camera.shake = 0;
     this._objMapStale = true;
@@ -432,13 +439,16 @@ export class GameRuntime {
       if (obj.mode === 'stopwatch') s += dt;
       else {
         s = Math.max(0, s - dt);
-        if (s === 0) { obj.running = false; this.fireEvents('timer', obj.id); }
       }
       obj.seconds = s;
+      if (obj.mode !== 'stopwatch' && s === 0) {
+        obj.running = false;
+        this.fireEvents('timer', obj.id);
+      }
       // Update display text in place (cheap, no rebuild, no transition loss).
       const node = this.stage.querySelector(`[data-object-id="${obj.id}"] .timer-text`);
       if (node) {
-        const t = Math.max(0, Math.ceil(s));
+        const t = Math.max(0, Math.ceil(toNumber(obj.seconds, 0)));
         node.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
       }
     }
@@ -966,7 +976,7 @@ export class GameRuntime {
       }
       case 'code': {
         this.runScript(action.code || '', this.scriptApi(this.gameSelf, { dt: 0, time: this.time }), 'action',
-          err => { throw err; });
+          err => this.onError(`Event code action: ${err.message || err}`));
         break;
       }
       default:

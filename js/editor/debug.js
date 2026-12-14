@@ -47,18 +47,26 @@ export class DebugPanel {
       },
     });
     if (!this.entries.length) {
-      wrap.appendChild(el('div', { class: 'faint', text: 'Editor output will appear here.' }));
+      wrap.appendChild(el('div', { class: 'debug-empty' }, [
+        el('strong', { text: 'Console is ready' }),
+        el('span', { text: 'Press Play to see game messages, warnings, and errors here.' }),
+        el('span', { text: 'Right-click to clear the log or copy it.' }),
+      ]));
     }
     for (const entry of this.entries) {
+      const isError = entry.type === 'error' || entry.type === 'err';
       wrap.appendChild(el('div', { class: 'debug-line ' + (entry.type === 'info' ? '' : entry.type) }, [
+        isError ? el('span', { class: 'debug-kind', text: 'ERROR' }) : null,
         el('span', { class: 't', text: entry.time.toLocaleTimeString() }),
         el('span', { text: entry.message }),
         entry.count > 1 ? el('span', { class: 'debug-x', text: `×${entry.count}` }) : null,
       ].filter(Boolean)));
       if (entry.hint) wrap.appendChild(el('div', { class: 'debug-line hint' }, [
+        isError ? el('span', { class: 'debug-kind debug-kind-spacer' }) : null,
         el('span', { class: 't', text: '' }),
-        el('span', { text: '→ ' + entry.hint }),
-      ]));
+        el('span', { class: 'debug-hint-label', text: 'Try this:' }),
+        el('span', { text: entry.hint }),
+      ].filter(Boolean)));
     }
     this.host.appendChild(wrap);
     this.host.scrollTop = this.host.scrollHeight;
@@ -68,15 +76,22 @@ export class DebugPanel {
 /** Turn the common runtime errors into a plain sentence about WHAT to fix. */
 function friendlyHint(msg) {
   let m;
-  if ((m = msg.match(/Unknown object "([^"]+)"/))) return `There is no object named "${m[1]}". Open the Explorer and use the object's EXACT name (capitalization counts), or the object may live in another scene.`;
+  if ((m = msg.match(/Unknown object(?::\s*|\s+["'])([^"'\n]+)["']?/i))) {
+    return `I couldn't find an object named "${m[1]}". Check its spelling in Explorer and make sure it is in the current scene.`;
+  }
+  if (/Unknown object for /i.test(msg)) return 'A block tried to change an object it could not find. Check the block dropdown and the object name in Explorer.';
+  if ((m = msg.match(/Unknown scene "([^"]+)"/i))) return `I couldn't find a scene named "${m[1]}". Check the scene tabs and use the exact scene name.`;
   if (/binds a missing variable/.test(msg)) return 'This widget points at a variable that was deleted. Select the widget in the Explorer and pick a fresh Variable in Properties.';
   if (/Unknown variable|no variable/i.test(msg)) return 'The script uses a variable name that does not exist. Check the Variables tab — names are case-sensitive.';
-  if (/is not defined/.test(msg)) return 'A name in the script does not exist: check spelling/case, or you used a function this engine does not have (see the Handbook → Scripting API).';
-  if (/Unexpected token|Unexpected end|SyntaxError/i.test(msg)) return 'Syntax error — count your brackets and quotes on that line.';
-  if (/attempt to index|attempt to call/.test(msg)) return 'Lua error: the value before the dot is nil — obj("Name") found nothing (wrong name?) or a variable was never set.';
+  if (/Cannot read properties of (?:undefined|null)|Cannot set properties of (?:undefined|null)/i.test(msg)) return 'The script tried to use something that is missing. Check the object name or make sure the variable has a value before using it.';
+  if (/is not a function/i.test(msg)) return 'This block or script called something that is not a function. Check the name and the Scripting API for supported commands.';
+  if (/is not defined/.test(msg)) return 'The script uses a name the engine does not know. Check its spelling and capitalization, or look up the command in the Scripting API.';
+  if (/Unexpected token|Unexpected end|SyntaxError/i.test(msg)) return 'The script could not be read. Check the line in the error for a missing quote, bracket, or parenthesis.';
+  if (/attempt to index|attempt to call/.test(msg)) return 'A Lua value is empty (nil), but the script tried to use it. Check the object name or set the variable before using it.';
   if (/NaN|Number expected/.test(msg)) return 'A text value landed where a number belongs. Check the variable type in the Variables tab.';
+  if (/Maximum call stack size exceeded/i.test(msg)) return 'The script called itself repeatedly until it ran out of room. Check for a loop or function that never stops.';
+  if (/disabled after (?:\d+ bad runs|error)/i.test(msg)) return 'This script was stopped after repeated errors. Fix the first error above, then press Reset or Play again.';
   if (/gotoScene/.test(msg) && /unknown|not found/i.test(msg)) return 'That scene name does not exist. The name in gotoScene("...") must match a scene tab exactly.';
   if (/blocked.*cross-origin|CSP|Content Security/i.test(msg)) return 'The browser blocked a resource (usually only on strict hosts like itch.io).';
-  if (/could not be parsed|broken/i.test(msg)) return 'This script was skipped after repeated errors. Fix the first error above, then press Reset to re-arm it.';
-  return null;
+  return 'Check the object, event, or script named in the message. Fix the first error, then press Play again; later errors may be side effects.';
 }

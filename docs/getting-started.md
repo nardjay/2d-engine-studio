@@ -32,6 +32,25 @@ In the Explorer, click **+** on an object → **Add Script**:
 
 The **Game** node has **On start** / **On update** for game-wide logic.
 
+### Use Scratch-style Blocks
+
+New or empty scripts open in **Blocks**. Pick a colored category, then click a
+block to add it. Drag blocks to reorder them or place them inside an open Control
+block such as **if** or **repeat**. Click the white fields to change values;
+the small arrow beside a value opens choices for variables and ready-made
+inputs. Press **Play** to try your script. The **Code** tab shows the JavaScript
+generated from your blocks.
+
+An empty **Every frame** script also offers a ready-made arrow-key example.
+Click **Add arrow-key example**, press **Play**, and hold **Right Arrow** to
+move the object.
+
+To try a complete Blocks mini-game, choose **Data → Import projects (.json)…**
+and select [`examples/catch-the-star.json`](../examples/catch-the-star.json).
+Open **Catch the Star**, press **Play**, then click the star before the timer
+runs out. Its scripts use Blocks for clicks, score, random movement, sound,
+the timer, and switching scenes.
+
 Example — a bouncing ball (shape called "Ball", hook *Every frame*):
 
 ```js
@@ -48,7 +67,9 @@ Show it anywhere: a text object with `Score: {{Score}}`, or a counter object.
 
 ## 5. Play, test, share
 - **▶** runs the game in the Game tab; **Console** shows `log()` and errors.
-- Errors in an *Every frame* script disable only that script, not your game.
+- Console errors include the technical details plus a plain-language **Try this**
+  suggestion. Fix the first error first; later ones may be side effects. Errors
+  in an *Every frame* script disable only that script, not your game.
 - The **upload** button in the top bar exports a **single standalone .html file**
   — send it to anyone, it runs in any browser with no server.
 
