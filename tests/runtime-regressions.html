@@ -14,6 +14,8 @@
 <body>
   <h1>Runtime regression tests</h1>
   <pre id="results" data-status="running">Running…</pre>
+  <div id="toast-root"></div>
+  <div id="modal-root"></div>
   <script type="module">
     import { createProject, normalizeProject } from '../js/model.js?test=runtime-regressions-v3';
     import { Workspace } from '../js/editor/workspace.js?test=runtime-regressions-v3';
@@ -218,6 +220,37 @@
         assert(runtime.stage.style.backgroundRepeat === 'no-repeat', 'runtime background repeats');
       } finally {
         runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('asset background action updates the active scene and workspace', () => {
+      const project = createProject('asset background regression');
+      project.assets = [{ id: 'bg-image', name: 'Background', kind: 'image', dataUrl: 'data:image/png;base64,AA==' }];
+      const el = host();
+      const panel = new AssetsPanel(el, {
+        project,
+        activeScene: () => project.scenes[0],
+        commitHistory() {},
+        refreshPanels() {},
+        scheduleAutosave() {},
+      });
+      try {
+        panel.setSceneBackground(project.assets[0]);
+        assert(project.scenes[0].background === 'img:bg-image', 'active scene did not receive the image background');
+        assert(project.settings.background === 'img:bg-image', 'main scene settings did not receive the image background');
+        const workspace = new Workspace(el, {
+          project,
+          selection: [],
+          activeScene: () => project.scenes[0],
+        });
+        try {
+          workspace.render();
+          assert(workspace.stage.style.backgroundImage.includes('data:image/png;base64,AA=='), 'workspace did not render the selected background');
+        } finally {
+          workspace.destroy();
+        }
+      } finally {
         el.remove();
       }
     });

@@ -211,9 +211,16 @@ export class Dashboard {
     const box = el('div', { class: 'pc-thumb' });
     const sc = (project.scenes || []).find(s => s.name === (project.settings.startScene || (project.scenes?.[0]?.name) || 'main')) || {};
     const bg = String(sc.background || project.settings.background || '#12161f');
-    box.style.background = bg.startsWith('img:')
-      ? 'linear-gradient(135deg,#1a2233,#12161f)'
-      : bg;
+    if (bg.startsWith('img:')) {
+      const asset = (project.assets || []).find(a => a.id === bg.slice(4));
+      box.style.backgroundColor = '#12161f';
+      box.style.backgroundImage = asset?.dataUrl ? `url("${asset.dataUrl}")` : 'none';
+      box.style.backgroundSize = 'cover';
+      box.style.backgroundPosition = 'center';
+      box.style.backgroundRepeat = 'no-repeat';
+    } else {
+      box.style.background = bg;
+    }
     const W = Math.max(1, project.settings.width), H = Math.max(1, project.settings.height);
     box.style.aspectRatio = `${W} / ${H}`;
     const sceneName = sc.name || project.settings.startScene || (project.scenes?.[0]?.name) || 'main';

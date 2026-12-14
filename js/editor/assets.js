@@ -55,6 +55,7 @@ export class AssetsPanel {
           e.preventDefault();
           contextMenu([
             { label: 'Place on canvas', onClick: () => this.editor.addObject(asset.kind === 'video' ? 'video' : 'image', null, asset.kind === 'video' ? { url: asset.name, w: 320, h: 180 } : { assetId: asset.id, w: 160, h: 160 }) },
+            ...(asset.kind === 'image' ? [{ label: 'Set as scene background', onClick: () => this.setSceneBackground(asset) }] : []),
             { label: 'Rename…', onClick: () => this.renameAsset(asset) },
             { label: 'Copy to clipboard', onClick: () => this.copyAsset(asset) },
             '-',
@@ -88,6 +89,11 @@ export class AssetsPanel {
       const name = el('div', { class: 'asset-name', text: asset.name, title: asset.name });
       name.insertAdjacentHTML('beforeend', ` <span class="faint" style="font-size:10px">~${kb} KB</span>`);
       const actions = el('div', { class: 'row', style: { gap: '4px' } }, [
+        ...(asset.kind === 'image' ? [el('button', {
+          class: 'btn', text: 'Background', style: { flex: '1', justifyContent: 'center', height: '24px' },
+          title: 'Use this image as the active scene background',
+          onclick: () => this.setSceneBackground(asset),
+        })] : []),
         el('button', {
           class: 'btn', text: 'Rename', style: { flex: '1', justifyContent: 'center', height: '24px' },
           onclick: () => this.renameAsset(asset),
@@ -102,6 +108,22 @@ export class AssetsPanel {
       grid.appendChild(card);
     }
     this.host.appendChild(grid);
+  }
+
+  setSceneBackground(asset) {
+    if (!asset || asset.kind !== 'image') { toast('Only images can be scene backgrounds', 'error'); return; }
+    const project = this.editor.project;
+    const scene = typeof this.editor.activeScene === 'function'
+      ? this.editor.activeScene()
+      : (project.scenes || [])[0];
+    if (!scene) { toast('Add a scene first', 'error'); return; }
+    const background = `img:${asset.id}`;
+    scene.background = background;
+    if (String(scene.name).toLowerCase() === 'main') project.settings.background = background;
+    this.editor.commitHistory?.('Set scene background');
+    this.editor.refreshPanels?.();
+    this.editor.scheduleAutosave?.();
+    toast(`"${asset.name}" set as the ${scene.name} scene background`, 'success');
   }
 
   importSound() {
