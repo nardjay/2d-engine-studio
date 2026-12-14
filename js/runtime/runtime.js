@@ -136,6 +136,14 @@ export class GameRuntime {
     return s ? s.name : '';
   }
 
+  goToRelativeScene(offset) {
+    const scenes = this.project.scenes || [];
+    if (!scenes.length) return;
+    const current = scenes.findIndex(scene => scene.name === this._scene);
+    const index = current < 0 ? 0 : current;
+    this.gotoScene(scenes[(index + offset + scenes.length) % scenes.length].name);
+  }
+
   /** Current view size = active scene size (falls back to project settings). */
   bgFor(value) {
     // "img:<assetId>" → tiled/cover image background from the project's assets
@@ -1052,18 +1060,34 @@ export class GameRuntime {
   }
 
   /** Persistent game storage (localStorage), namespaced per project + slot. */
+  saveDataKey(slot) {
+    return `2dengine-studio-save:${this.project.id}:${slot}`;
+  }
+
   saveData(slot, data) {
     try {
-      localStorage.setItem(`2dengine-studio-save:${this.project.id}:${slot}`, JSON.stringify(data ?? null));
+      localStorage.setItem(this.saveDataKey(slot), JSON.stringify(data ?? null));
       return true;
     } catch { return false; }
   }
 
   loadData(slot) {
     try {
-      const raw = localStorage.getItem(`2dengine-studio-save:${this.project.id}:${slot}`);
+      const raw = localStorage.getItem(this.saveDataKey(slot));
       return raw === null ? null : JSON.parse(raw);
     } catch { return null; }
+  }
+
+  hasData(slot) {
+    try { return localStorage.getItem(this.saveDataKey(slot)) !== null; }
+    catch { return false; }
+  }
+
+  clearData(slot) {
+    try {
+      localStorage.removeItem(this.saveDataKey(slot));
+      return true;
+    } catch { return false; }
   }
 
   /* ================= scripting ================= */
@@ -1084,7 +1108,7 @@ const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, t
   setColor, setTextColor, setOpacity, bring, spawn, destroy,
   timerStart, timerStop, timerSet, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching,
-  gotoScene, currentScene, restart, save, load, play, mouse, log, warn, error, pcall, len,
+  gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
   self, other, dt, time, cancel, cam, emit, view } = api;
 return (async () => {
 ${body}
@@ -1229,6 +1253,8 @@ ${body}
       },
       gotoScene: name => runtime.gotoScene(name),
       currentScene: () => runtime._scene,
+      nextScene: () => runtime.goToRelativeScene(1),
+      previousScene: () => runtime.goToRelativeScene(-1),
       restart: () => runtime.reset(), // replay from On start (generic, for game-over "press space")
       // --- camera & particles ---
       cam: {
@@ -1254,6 +1280,8 @@ ${body}
         worldHeight: runtime.worldDims().height }),
       save: (slot, data) => runtime.saveData(slot, data),
       load: slot => runtime.loadData(slot),
+      hasSave: slot => runtime.hasData(slot),
+      clearSave: slot => runtime.clearData(slot),
       play: (name, vol = 1) => runtime.playAsset(name, vol),
       log: (...args) => console.log('[game]', ...args),
       warn: (...args) => console.warn('[game]', ...args),

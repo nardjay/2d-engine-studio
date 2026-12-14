@@ -405,8 +405,23 @@ const DEFS = {
   scene_goto: { cat: 'scene', shape: 'stack', label: ['go to scene', { f: 'scene' }],
     fields: [F('scene', 'scene', '')],
     gen(b, d) { return [line(d, `gotoScene(${q((b.fields || {}).scene)});`)]; } },
+  scene_next: { cat: 'scene', shape: 'stack', label: ['go to next scene'], fields: [],
+    gen(b, d) { return [line(d, 'nextScene();')]; } },
+  scene_previous: { cat: 'scene', shape: 'stack', label: ['go to previous scene'], fields: [],
+    gen(b, d) { return [line(d, 'previousScene();')]; } },
   scene_restart: { cat: 'scene', shape: 'stack', label: ['restart game'], fields: [],
     gen(b, d) { return [line(d, 'restart();')]; } },
+  scene_current: { cat: 'scene', shape: 'reporter', reporter: true,
+    label: ['current scene'], fields: [], snippet: () => 'currentScene()' },
+  scene_is: { cat: 'scene', shape: 'reporter', reporter: true,
+    label: ['scene', { f: 'scene' }, 'is active?'], fields: [F('scene', 'scene', '')],
+    snippet: f => `String(currentScene()).toLowerCase() === ${q(f.scene || '')}.toLowerCase()` },
+  scene_width: { cat: 'scene', shape: 'reporter', reporter: true,
+    label: ['scene width'], fields: [], snippet: () => 'view().width' },
+  scene_height: { cat: 'scene', shape: 'reporter', reporter: true,
+    label: ['scene height'], fields: [], snippet: () => 'view().height' },
+  scene_count: { cat: 'scene', shape: 'reporter', reporter: true,
+    label: ['number of scenes'], fields: [], snippet: () => 'view().scenes.length' },
 
   /* ---- Data (localStorage save slots — pairs with the runtime save()/load() API) ---- */
   data_save: { cat: 'data', shape: 'stack', label: ['save all variables to slot', { f: 'slot' }],
@@ -416,8 +431,26 @@ const DEFS = {
     fields: [F('slot', 'text', 'save1')],
     gen(b, d) {
       const f = b.fields || {};
-      return [line(d, `for (const [k, v] of Object.entries(load(${q(f.slot)}) || {})) set(k, v);`)];
+      return [line(d, `Object.entries(load(${q(f.slot)}) || {}).forEach(([k, v]) => set(k, v));`)];
     } },
+  data_save_variable: { cat: 'data', shape: 'stack', label: ['save', { f: 'name' }, 'to slot', { f: 'slot' }],
+    fields: [F('name', 'var', ''), F('slot', 'text', 'save1')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `save(${q(f.slot)}, { [${q(f.name)}]: get(${q(f.name)}) });`)];
+    } },
+  data_load_variable: { cat: 'data', shape: 'stack', label: ['load', { f: 'name' }, 'from slot', { f: 'slot' }],
+    fields: [F('name', 'var', ''), F('slot', 'text', 'save1')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `(() => { const data = load(${q(f.slot)}); if (data && Object.prototype.hasOwnProperty.call(data, ${q(f.name)})) set(${q(f.name)}, data[${q(f.name)}]); })();`)];
+    } },
+  data_clear: { cat: 'data', shape: 'stack', label: ['delete save slot', { f: 'slot' }],
+    fields: [F('slot', 'text', 'save1')],
+    gen(b, d) { return [line(d, `clearSave(${q((b.fields || {}).slot)});`)]; } },
+  data_has: { cat: 'data', shape: 'reporter', reporter: true,
+    label: ['save slot', { f: 'slot' }, 'exists?'], fields: [F('slot', 'text', 'save1')],
+    snippet: f => `hasSave(${q(f.slot)})` },
 
   /* ---- Camera ---- */
   cam_follow: { cat: 'camera', shape: 'stack', label: ['camera follow', { f: 'obj' }], fields: [F('obj', 'obj', '')],
@@ -955,10 +988,11 @@ export class BlocksEditor {
     });
   }
 
-  snippetFor(type) {
+  snippetFor(type, fieldOverrides = null) {
     const def = DEFS[type];
     if (!def || !def.snippet) return '';
-    return def.snippet(makeBlock(type, this.editor.project).fields);
+    const fields = makeBlock(type, this.editor.project).fields;
+    return def.snippet(fieldOverrides ? { ...fields, ...fieldOverrides } : fields);
   }
 
   async copySnippet(type) {
