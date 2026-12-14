@@ -44,6 +44,10 @@ export class GameRuntime {
     this.nodes = new Map(); // objectId -> live DOM node (incremental refresh)
     this._objMapStale = true; // fresh clone → rebuild the name index on next obj() call
     this._prevValues = new Map(this.values);
+    this._hoverObjects = this.project.objects.filter(o =>
+      o.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim()));
+    this._renderContext = createRenderContext(this.project, { values: this.values });
+    this._renderOrderStale = true;
     this._scene = null;
     this._updateRunGeneration = (this._updateRunGeneration || 0) + 1;
     this._runningUpdateScripts = new WeakSet();
@@ -219,9 +223,8 @@ export class GameRuntime {
     const cam = this._camVisual || { x: 0, y: 0 };
     const x = this.mouse.x + cam.x, y = this.mouse.y + cam.y; // stage → world space
     let top = null;
-    for (const o of this.project.objects) {
+    for (const o of this._hoverObjects) {
       if (o.visible === false) continue;
-      if (!o.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim())) continue;
       if (x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h) {
         if (o.kind === 'ellipse') { // round shapes: hover only inside the circle
           const rx = o.w / 2, ry = o.h / 2, cx = o.x + rx, cy = o.y + ry;
@@ -234,7 +237,7 @@ export class GameRuntime {
     const id = top ? top.id : null;
     if (id === this._hoverId) return;
     if (this._hoverId) {
-      const old = this.project.objects.find(o => o.id === this._hoverId);
+      const old = this.nodes.get(this._hoverId)?._gameObject;
       if (old) this.runHookScripts(old, 'unhover');
     }
     this._hoverId = id;
@@ -300,12 +303,20 @@ export class GameRuntime {
   /* ================= rendering ================= */
 
   ctx() {
-    return createRenderContext(this.project, { values: this.values });
+    return this._renderContext;
+  }
+
+  orderedObjects() {
+    if (this._renderOrderStale) {
+      this._renderObjects = [...this.project.objects].sort((a, b) => (a.layer || 0) - (b.layer || 0));
+      this._renderIds = new Set(this._renderObjects.map(o => o.id));
+      this._renderOrderStale = false;
+    }
+    return this._renderObjects;
   }
 
   render() {
     if (!this.stage) return;
-    this._lastIds = this.project.objects.map(o => o.id).join('|');
     this.stage.innerHTML = '';
     this.world.innerHTML = '';
     this.world.appendChild(this.particleLayer);
@@ -313,8 +324,7 @@ export class GameRuntime {
     this._objMapStale = true;
     this.nodes = new Map();
     const ctx = this.ctx();
-    const sorted = [...this.project.objects].sort((a, b) => (a.layer || 0) - (b.layer || 0));
-    for (const obj of sorted) {
+    for (const obj of this.orderedObjects()) {
       const node = this.materialize(obj, ctx);
       this.nodes.set(obj.id, node);
       this.world.appendChild(node);
@@ -329,10 +339,10 @@ export class GameRuntime {
     const active = document.activeElement;
     const activeNode = active && active.closest ? active.closest('.ui-object') : null;
     const ctx = this.ctx();
-    const objs = [...this.project.objects].sort((a, b) => (a.layer || 0) - (b.layer || 0));
-    const ids = new Set(objs.map(o => o.id));
+    const objs = this.orderedObjects();
+    const ids = this._renderIds;
     // remove nodes whose objects are gone
-    for (const [id, node] of [...this.nodes]) if (!ids.has(id)) { node.remove(); this.nodes.delete(id); }
+    for (const [id, node] of this.nodes) if (!ids.has(id)) { node.remove(); this.nodes.delete(id); }
     let ref = this.world.lastElementChild || null;
     for (let i = objs.length - 1; i >= 0; i--) {
       const obj = objs[i];
@@ -392,6 +402,8 @@ export class GameRuntime {
     }
     if (source.type === 'trigger') source = Object.assign({}, source, { visible: false }); // zones are editor-only
     const node = buildObjectElement(source, ctx, { interactive: true });
+    node._gameObject = obj;
+    if (obj.type === 'timer') node._timerText = node.querySelector('.timer-text');
     const clickable = obj.type === 'button' || obj.type === 'upgrade' || WIDGET_TYPES.has(obj.type) ||
       (obj.codeScripts || []).some(s => s.hook === 'click' && s.code?.trim());
     if (clickable) node.classList.add('rt-clickable');
@@ -417,7 +429,8 @@ export class GameRuntime {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       this.time += dt;
-      this._prevValues = new Map(this.values); // changed() compares against start-of-frame
+      this._prevValues.clear();
+      for (const [id, value] of this.values) this._prevValues.set(id, value);
       this.tickTimers(dt);
       this.tickPhysics(dt);
       this.runUpdateScripts(dt);
@@ -443,10 +456,11 @@ export class GameRuntime {
       obj.seconds = s;
       if (obj.mode !== 'stopwatch' && s === 0) {
         obj.running = false;
+        this.runHookScripts(obj, 'timer');
         this.fireEvents('timer', obj.id);
       }
       // Update display text in place (cheap, no rebuild, no transition loss).
-      const node = this.stage.querySelector(`[data-object-id="${obj.id}"] .timer-text`);
+      const node = this.nodes.get(obj.id)?._timerText;
       if (node) {
         const t = Math.max(0, Math.ceil(toNumber(obj.seconds, 0)));
         node.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
@@ -661,6 +675,7 @@ export class GameRuntime {
         target[prop] = NUMBER_PROPS.has(prop) ? toNumber(value, target[prop]) : value;
         if (prop === 'text') runtime.textOverrides.set(target.id, value);
         if (prop === 'name') runtime._objMapStale = true;
+        if (prop === 'layer') runtime._renderOrderStale = true;
         runtime.dirty = true;
         return true;
       },
@@ -763,7 +778,13 @@ export class GameRuntime {
     // Purchase mode: cost-enabled buttons deduct automatically; a failed
     // purchase swallows the click (no click events run) but fires "can't afford".
     if (obj.costVariableId) {
-      if (!this.tryPurchase(obj)) { this.fireEvents('broke', obj.id); this.refreshDynamic(); return; }
+      if (!this.tryPurchase(obj)) {
+        this.runHookScripts(obj, 'broke');
+        this.fireEvents('broke', obj.id);
+        this.refreshDynamic();
+        return;
+      }
+      this.runHookScripts(obj, 'purchase');
       this.fireEvents('purchase', obj.id);
     }
 
@@ -1099,6 +1120,7 @@ ${body}
         target[prop] = NUMBER_PROPS.has(prop) ? toNumber(value, target[prop]) : value;
         if (prop === 'text') runtime.textOverrides.set(target.id, value);
         if (prop === 'name') runtime._objMapStale = true; // renames must re-index obj() lookups
+        if (prop === 'layer') runtime._renderOrderStale = true;
         markDirty();
         return true;
       },
@@ -1134,25 +1156,30 @@ ${body}
       show: sel => { api.obj(sel).visible = true; },
       toggleVisible: sel => { const o = api.obj(sel); o.visible = !(o.visible !== false); },
       setText: (sel, t) => { api.obj(sel).text = String(t); },
-      moveTo: (sel, x, y) => { const o = api.obj(sel); o.x = x; o.y = y; },
-      moveBy: (sel, dx, dy) => { const o = api.obj(sel); o.x = toNumber(o.x, 0) + dx; o.y = toNumber(o.y, 0) + dy; },
-      setSize: (sel, w, h) => { const o = api.obj(sel); o.w = w; o.h = h; },
+      moveTo: (sel, x, y) => { const o = api.obj(sel); o.x = x; o.y = y; markDirty(); },
+      moveBy: (sel, dx, dy) => { const o = api.obj(sel); o.x = toNumber(o.x, 0) + dx; o.y = toNumber(o.y, 0) + dy; markDirty(); },
+      setSize: (sel, w, h) => { const o = api.obj(sel); o.w = w; o.h = h; markDirty(); },
       setProperty: (sel, prop, value) => { api.obj(sel)[prop] = value; },
-      setColor: (sel, css) => { api.obj(sel).bg = css; },
-      setTextColor: (sel, css) => { api.obj(sel).color = css; },
-      setVideo: (sel, src) => { api.obj(sel).videoSrc = String(src ?? ''); },
-      setOpacity: (sel, v) => { api.obj(sel).opacity = Math.max(0, Math.min(1, v)); },
+      setColor: (sel, css) => { api.obj(sel).bg = css; markDirty(); },
+      setTextColor: (sel, css) => { api.obj(sel).color = css; markDirty(); },
+      setVideo: (sel, src) => { api.obj(sel).videoSrc = String(src ?? ''); markDirty(); },
+      setOpacity: (sel, v) => { api.obj(sel).opacity = Math.max(0, Math.min(1, v)); markDirty(); },
       bring: (sel, front = true) => {
         const o = api.obj(sel);
         const max = Math.max(...project.objects.map(x => x.layer || 0), 0);
         const min = Math.min(...project.objects.map(x => x.layer || 0), 0);
         o.layer = front ? max + 1 : min - 1;
+        runtime._renderOrderStale = true;
+        markDirty();
       },
       spawn: (type, opts = {}) => {
         const obj = createObject(type, project, opts);
         if (obj.scene === 'main' && !opts.scene && runtime._scene) obj.scene = runtime._scene;
         project.objects.push(obj);
         runtime._objMapStale = true;
+        runtime._renderOrderStale = true;
+        runtime._hoverObjects = project.objects.filter(o =>
+          o.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim()));
         markDirty();
         return live(obj);
       },
@@ -1161,12 +1188,15 @@ ${body}
         if (!o) return;
         project.objects = project.objects.filter(x => x.id !== o.id);
         runtime._objMapStale = true;
+        runtime._renderOrderStale = true;
+        runtime._hoverObjects = project.objects.filter(x =>
+          x.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim()));
         markDirty();
       },
       // --- timer control ---
-      timerStart: sel => { api.obj(sel).running = true; },
-      timerStop: sel => { api.obj(sel).running = false; },
-      timerSet: (sel, seconds) => { api.obj(sel).seconds = toNumber(seconds, 0); },
+      timerStart: sel => { api.obj(sel).running = true; markDirty(); },
+      timerStop: sel => { api.obj(sel).running = false; markDirty(); },
+      timerSet: (sel, seconds) => { api.obj(sel).seconds = toNumber(seconds, 0); markDirty(); },
       // --- audio & misc ---
       beep: (freq = 440, ms = 80) => runtime.beep(freq, ms),
       wait: sec => runtime.wait(sec),
@@ -1181,7 +1211,17 @@ ${body}
       mouse: runtime.mouse,
       // --- this round's upgrades ---
       changed: name => runtime.changed(name),
-      clone: sel => { const o = api.obj(sel); if (!o) return null; const copy = cloneObject(project.objects.find(x => x.id === o.id) || o, project); runtime._objMapStale = true; return live(copy); },
+      clone: sel => {
+        const o = api.obj(sel);
+        if (!o) return null;
+        const copy = cloneObject(project.objects.find(x => x.id === o.id) || o, project);
+        runtime._objMapStale = true;
+        runtime._renderOrderStale = true;
+        runtime._hoverObjects = project.objects.filter(x =>
+          x.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim()));
+        markDirty();
+        return live(copy);
+      },
       touching: (a, b) => {
         const oa = api.obj(a), ob = api.obj(b);
         if (!oa || !ob) return false;

@@ -670,6 +670,13 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   .blk-palette{width:210px}
   .blk-category-tab{padding:8px 5px;gap:5px}
 }
+@media (max-width:680px){
+  #editor>.topbar{height:auto;min-height:46px;max-height:none;flex-wrap:wrap;gap:4px;padding:4px 8px}
+  #editor>.topbar>.tb-sep,#editor>.topbar>.spacer,#editor>.topbar>.save-state{display:none}
+  #editor>.topbar>.proj-name{width:clamp(72px,27vw,120px);min-width:72px;flex:0 1 clamp(72px,27vw,120px)}
+  #editor>.topbar>.btn{width:30px;min-width:30px;height:30px;flex:0 0 30px;padding:6px}
+  #editor>.topbar>.play-group{flex:0 0 auto}
+}
 @media (max-width:520px){
   .blk-toolbar{flex-wrap:wrap}
   .blk-hint{display:none}

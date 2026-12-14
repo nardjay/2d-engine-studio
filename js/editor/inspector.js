@@ -557,7 +557,10 @@ export class Inspector {
     for (const sc of list) {
       const row = el('div', { class: 'insp-script-row' }, [
         el('span', { class: 'is-name', text: sc.name }),
-        el('span', { class: 'is-hook', text: { init: 'On create', update: 'Every frame', click: 'On click', hover: 'On hover', unhover: 'On unhover', enter: 'On enter', exit: 'On exit' }[sc.hook] || sc.hook }),
+        el('span', { class: 'is-hook', text: {
+          init: 'On create', update: 'Every frame', click: 'On click', hover: 'On hover', unhover: 'On unhover',
+          enter: 'On enter', exit: 'On exit', purchase: 'On purchase', broke: 'When unaffordable', timer: 'When timer ends',
+        }[sc.hook] || sc.hook }),
         el('button', { class: 'btn small', text: 'Edit', onclick: () => this.editor.openScript(obj, sc) }),
       ]);
       s.appendChild(row);

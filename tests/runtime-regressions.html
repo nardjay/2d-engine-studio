@@ -19,7 +19,7 @@
     import { Workspace } from '../js/editor/workspace.js?test=runtime-regressions-v3';
     import { GameRuntime } from '../js/runtime/runtime.js?test=runtime-regressions-v3';
     import { AssetsPanel } from '../js/editor/assets.js?test=runtime-regressions-v3';
-    import { generateBlocksCode } from '../js/editor/blocks.js?test=runtime-regressions-v3';
+    import { BlocksEditor, generateBlocksCode } from '../js/editor/blocks.js?test=runtime-regressions-v3';
 
     const results = [];
     const assert = (condition, message) => {
@@ -65,6 +65,95 @@
         assert(runtime.project.objects.find(object => object.name === 'Clock').seconds === 0, 'timer did not expire');
         assert(runtime.values.get('observed-id') === 0, 'timer event read the stale timer value');
         assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('event hats run purchase, broke, and timer hooks', async () => {
+      const project = createProject('event hat regression');
+      project.variables.push(
+        { id: 'coins-id', name: 'Coins', type: 'number', value: 3 },
+        { id: 'purchased-id', name: 'Purchased', type: 'number', value: 0 },
+        { id: 'broke-id', name: 'Broke', type: 'number', value: 0 },
+        { id: 'timer-ended-id', name: 'TimerEnded', type: 'number', value: 0 },
+      );
+      const script = (hook, hat, variable) => ({
+        id: `${hook}-script`,
+        name: hook,
+        hook,
+        code: generateBlocksCode([
+          { id: `${hook}-hat`, type: hat },
+          { id: `${hook}-set`, type: 'var_change', fields: { name: variable, value: '1' } },
+        ]),
+      });
+      project.objects.push(
+        {
+          id: 'shop-id', type: 'button', name: 'Shop', scene: 'main', x: 10, y: 10, w: 80, h: 40,
+          costVariableId: 'coins-id', costAmount: 5,
+          codeScripts: [script('purchase', 'event_purchase', 'Purchased'), script('broke', 'event_broke', 'Broke')],
+        },
+        {
+          id: 'clock-id', type: 'timer', name: 'Clock', scene: 'main', seconds: 0.04, mode: 'countdown', autoStart: true,
+          codeScripts: [script('timer', 'event_timer', 'TimerEnded')],
+        },
+      );
+      const errors = [];
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        runtime.nodes.get('shop-id').click();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert(runtime.values.get('broke-id') === 1, 'unaffordable purchase did not run its hat');
+        runtime.values.set('coins-id', 10);
+        runtime.nodes.get('shop-id').click();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        assert(runtime.values.get('purchased-id') === 1, 'successful purchase did not run its hat');
+        assert(runtime.values.get('coins-id') === 5, 'purchase hook ran without charging the cost');
+        assert(runtime.values.get('timer-ended-id') === 1, 'timer hat did not run when the countdown ended');
+        assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('operator reporters generate arithmetic, comparison, logic, and text values', async () => {
+      const project = createProject('operator block regression');
+      const cases = [
+        ['Sum', 'number', 'op_add', 3],
+        ['Difference', 'number', 'op_subtract', 2],
+        ['Product', 'number', 'op_multiply', 6],
+        ['Quotient', 'number', 'op_divide', 3],
+        ['Remainder', 'number', 'op_modulo', 1],
+        ['Greater', 'boolean', 'op_gt', true],
+        ['Less', 'boolean', 'op_lt', true],
+        ['Equal', 'boolean', 'op_equal', true],
+        ['And', 'boolean', 'op_and', true],
+        ['Or', 'boolean', 'op_or', true],
+        ['Not', 'boolean', 'op_not', false],
+        ['Joined', 'text', 'op_join', 'hello world'],
+      ];
+      project.variables = cases.map(([name, type, , value], index) => ({
+        id: `operator-${index}`, name, type, value: type === 'number' ? 0 : type === 'boolean' ? false : '',
+      }));
+      const blocks = new BlocksEditor({ project });
+      project.scripts.onStart = generateBlocksCode(cases.map(([name, , type]) => ({
+        id: `set-${name}`,
+        type: 'var_set',
+        fields: { name, value: blocks.snippetFor(type) },
+      })));
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 30));
+        for (const [name, , , expected] of cases) {
+          const variable = runtime.project.variables.find(item => item.name === name);
+          assert(runtime.values.get(variable.id) === expected, `${name} produced ${runtime.values.get(variable.id)} instead of ${expected}`);
+        }
       } finally {
         runtime.destroy();
         el.remove();
@@ -173,6 +262,66 @@
       assert(scripts.length === 5, `expected 5 Blocks scripts, found ${scripts.length}`);
       for (const [name, blocks, code] of scripts) {
         assert(generateBlocksCode(blocks) === code, `${name} no longer matches generated Blocks code`);
+      }
+    });
+
+    await test('game-level touching hat targets real objects', async () => {
+      const project = createProject('game touch block regression');
+      project.objects.push(
+        { id: 'player-id', type: 'panel', name: 'Player', scene: 'main', x: 10, y: 10, w: 40, h: 40 },
+        { id: 'target-id', type: 'panel', name: 'Target', scene: 'main', x: 20, y: 20, w: 40, h: 40 },
+      );
+      project.variables.push({ id: 'touched-id', name: 'Touched', type: 'number', value: 0 });
+      const tree = [
+        { id: 'touch-hat', type: 'event_touch', fields: { obj: 'Target' } },
+        { id: 'touch-set', type: 'var_set', fields: { name: 'Touched', value: '1' } },
+      ];
+      project.scripts.onUpdate = generateBlocksCode(tree, { isGame: true, gameObjectName: 'Player' });
+      assert(project.scripts.onUpdate.includes('touching(obj("Player"), obj("Target"))'), 'generated block did not resolve the game script subject');
+      const errors = [];
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        assert(runtime.values.get('touched-id') === 1, 'touching hat did not run its child block');
+        assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('runtime mutation APIs update state and cloned objects', async () => {
+      const project = createProject('mutation API regression');
+      project.objects.push({
+        id: 'source-id', type: 'panel', name: 'Source', scene: 'main',
+        x: 10, y: 20, w: 100, h: 80, bg: '#123456',
+      });
+      project.scripts.onStart = [
+        'const copy = clone("Source");',
+        'setSize(copy, 160, 90);',
+        'moveTo(copy, 75, 45);',
+        'setColor(copy, "#abcdef");',
+      ].join('\n');
+      const errors = [];
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        const copy = runtime.project.objects.find(object => object.id !== 'source-id');
+        assert(copy, 'clone() did not add a runtime object');
+        assert(copy.w === 160 && copy.h === 90, 'setSize() did not update the clone');
+        assert(copy.x === 75 && copy.y === 45, 'moveTo() did not update the clone');
+        assert(copy.bg === '#abcdef', 'setColor() did not update the clone');
+        const copyNode = runtime.nodes.get(copy.id);
+        assert(copyNode, 'cloned runtime object was not materialized');
+        assert(copyNode.style.width === '160px' && copyNode.style.left === '75px', 'cloned runtime DOM was stale');
+        assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
       }
     });
 

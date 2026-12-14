@@ -229,7 +229,10 @@ export class Editor {
 
   /* ================= script children ================= */
   addScript(obj, hook = 'update') {
-    const names = { update: 'Script', click: 'OnClick', init: 'OnStart', enter: 'OnEnter', exit: 'OnExit', hover: 'OnHover', unhover: 'OnUnhover' };
+    const names = {
+      update: 'Script', click: 'OnClick', init: 'OnStart', enter: 'OnEnter', exit: 'OnExit',
+      hover: 'OnHover', unhover: 'OnUnhover', purchase: 'OnPurchase', broke: 'OnUnaffordable', timer: 'OnTimerEnd',
+    };
     const script = { id: uid('scr'), name: names[hook] || 'Script', hook, code: '' };
     obj.codeScripts = obj.codeScripts || [];
     obj.codeScripts.push(script);

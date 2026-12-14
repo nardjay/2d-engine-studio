@@ -4,6 +4,8 @@ import { interpolate, formatNumber, toNumber } from './util.js';
 export function createRenderContext(project, { values = null } = {}) {
   const byId = new Map(project.variables.map(v => [v.id, v]));
   const byName = new Map(project.variables.map(v => [v.name, v]));
+  const assetsById = new Map((project.assets || []).map(asset => [asset.id, asset]));
+  const assetsByName = new Map((project.assets || []).map(asset => [asset.name, asset]));
 
   const getVarById = id => {
     if (values && values.has(id)) return values.get(id);
@@ -14,7 +16,9 @@ export function createRenderContext(project, { values = null } = {}) {
     const v = byName.get(name);
     return v ? getVarById(v.id) : undefined;
   };
-  return { project, getVarById, getVarByName };
+  const getAssetById = id => assetsById.get(id);
+  const getAssetByName = name => assetsByName.get(name);
+  return { project, getVarById, getVarByName, getAssetById, getAssetByName };
 }
 
 function applyBox(node, obj) {
@@ -81,7 +85,7 @@ function justifyFor(align) {
 /** Image assets can decorate buttons & shapes too ("image label"), behind the text. */
 function applyBgImage(node, obj, ctx) {
   if (!obj.assetId) return;
-  const asset = ctx.project.assets.find(a => a.id === obj.assetId);
+  const asset = ctx.getAssetById(obj.assetId);
   if (!asset || !asset.dataUrl) return;
   node.style.backgroundImage = `url("${asset.dataUrl}")`;
   node.style.backgroundSize = obj.fit || 'cover';
@@ -99,7 +103,7 @@ function applyBgImage(node, obj, ctx) {
 function resolveVideo(raw, ctx) {
   const s = String(raw || '').trim();
   if (!s) return null;
-  const asset = (ctx.project.assets || []).find(a => a.id === s || a.name === s);
+  const asset = ctx.getAssetById(s) || ctx.getAssetByName(s);
   if (asset && asset.kind === 'video') return { kind: 'file', src: asset.dataUrl };
   if (/^data:video\//i.test(s)) return { kind: 'file', src: s };
   let u;
@@ -156,7 +160,7 @@ function renderContent(node, obj, ctx, options = {}) {
       break;
     }
     case 'image': {
-      const asset = ctx.project.assets.find(a => a.id === obj.assetId);
+      const asset = ctx.getAssetById(obj.assetId);
       if (asset) {
         const img = document.createElement('img');
         img.src = asset.dataUrl;

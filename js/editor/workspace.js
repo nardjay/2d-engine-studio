@@ -17,6 +17,8 @@ export class Workspace {
     this.panY = 40;
     this.selection = new Set();
     this.nodes = new Map();
+    this.objectsById = new Map();
+    this.renderContext = null;
     this.drag = null;
     this.build();
     this.bindEvents();
@@ -66,7 +68,7 @@ export class Workspace {
       e.preventDefault();
       const objNode = e.target.closest('.ui-object');
       if (objNode) {
-        const obj = this.editor.project.objects.find(o => o.id === objNode.dataset.objectId);
+        const obj = this.objectsById.get(objNode.dataset.objectId);
         if (obj && !obj.locked) {
           if (!this.editor.selection.includes(obj.id)) this.editor.setSelection([obj.id]);
           this.editor.showObjectMenu(obj, e.clientX, e.clientY);
@@ -147,26 +149,29 @@ export class Workspace {
     this.applyGrid();
 
     this.nodes.clear();
+    this.objectsById = new Map(project.objects.map(obj => [obj.id, obj]));
+    this.renderContext = createRenderContext(project);
     while (this.stage.firstChild && this.stage.firstChild !== this.selectionLayer) {
       this.stage.removeChild(this.stage.firstChild);
     }
-    const ctx = createRenderContext(project);
     const sceneName = scene ? scene.name : null;
     const objects = [...project.objects]
       .filter(o => o.type !== 'folder') // folders live only in the Explorer
       .filter(o => !sceneName || (o.scene || 'main') === sceneName || o.persist === true) // editor shows one scene + persistent objects
       .sort((a, b) => (a.layer || 0) - (b.layer || 0));
+    const fragment = document.createDocumentFragment();
     for (const obj of objects) {
-      const node = buildObjectElement(obj, ctx);
+      const node = buildObjectElement(obj, this.renderContext);
       if (obj.type === 'button') node.style.cursor = 'pointer';
       this.nodes.set(obj.id, node);
-      this.stage.insertBefore(node, this.selectionLayer);
+      fragment.appendChild(node);
     }
+    this.stage.insertBefore(fragment, this.selectionLayer);
     this.renderSelection();
   }
 
   updateNode(objectId) {
-    const obj = this.editor.project.objects.find(o => o.id === objectId);
+    const obj = this.objectsById.get(objectId);
     const node = this.nodes.get(objectId);
     if (!obj || !node) { this.render(); return; }
     // FAST PATH: transform/visibility-only changes are plain style writes —
@@ -184,8 +189,7 @@ export class Workspace {
       if (this.selection.has(objectId)) this.renderSelection();
       return;
     }
-    const ctx = createRenderContext(this.editor.project);
-    const fresh = buildObjectElement(obj, ctx);
+    const fresh = buildObjectElement(obj, this.renderContext || createRenderContext(this.editor.project));
     fresh._sig = sig;
     node.replaceWith(fresh);
     this.nodes.set(objectId, fresh);
@@ -222,8 +226,7 @@ export class Workspace {
 
   renderSelection() {
     this.selectionLayer.innerHTML = '';
-    const project = this.editor.project;
-    const selected = project.objects.filter(o => this.selection.has(o.id));
+    const selected = [...this.selection].map(id => this.objectsById.get(id)).filter(Boolean);
     for (const obj of selected) {
       const box = el('div', { class: 'sel-box' + (selected.length > 1 ? ' multi' : '') });
       box.style.left = obj.x + 'px';
@@ -349,7 +352,7 @@ export class Workspace {
     const handle = e.target.closest('.sel-handle');
     if (handle && this.selection.size === 1) {
       const id = [...this.selection][0];
-      const obj = this.editor.project.objects.find(o => o.id === id);
+      const obj = this.objectsById.get(id);
       if (obj && !obj.locked) {
         this.drag = {
           mode: 'resize', handle: handle.dataset.h, id,
@@ -362,7 +365,7 @@ export class Workspace {
     }
 
     const objNode = e.target.closest('.ui-object');
-    if (objNode && !this.editor.project.objects.find(o => o.id === objNode.dataset.objectId)?.locked) {
+    if (objNode && !this.objectsById.get(objNode.dataset.objectId)?.locked) {
       const id = objNode.dataset.objectId;
       if (e.shiftKey) {
         if (this.selection.has(id)) this.selection.delete(id);
@@ -373,7 +376,7 @@ export class Workspace {
       // group cohesion: grabbing one member grabs the whole group
       const grabbed = new Set(this.selection);
       for (const sid of [...this.selection]) {
-        const og = this.editor.project.objects.find(x => x.id === sid);
+        const og = this.objectsById.get(sid);
         if (og && og.groupId) for (const mm of this.editor.project.objects) if (mm.groupId === og.groupId) grabbed.add(mm.id);
       }
       if (grabbed.size !== this.selection.length) this.selection = grabbed;
@@ -382,7 +385,7 @@ export class Workspace {
       const start = this.clientToStage(e.clientX, e.clientY);
       const origins = new Map();
       for (const sid of this.selection) {
-        const obj = this.editor.project.objects.find(o => o.id === sid);
+        const obj = this.objectsById.get(sid);
         if (obj) origins.set(sid, { x: obj.x, y: obj.y });
       }
       this.drag = { mode: 'move', start, origins, moved: false };
@@ -424,7 +427,7 @@ export class Workspace {
       const origin = drag.origins.get(primaryId);
       const snapOn = this.editor.project.settings.snap !== false;
       if (origin && snapOn && !e.altKey) {
-        const obj = this.editor.project.objects.find(o => o.id === primaryId);
+        const obj = this.objectsById.get(primaryId);
         const box = { x: origin.x + dx, y: origin.y + dy, w: obj.w, h: obj.h };
         const snap = this.computeSnap(box, new Set(drag.origins.keys()));
         dx += snap.dx;
@@ -433,7 +436,7 @@ export class Workspace {
       } else this.renderGuides([]);
 
       for (const [id, o] of drag.origins) {
-        const obj = this.editor.project.objects.find(x => x.id === id);
+        const obj = this.objectsById.get(id);
         if (!obj) continue;
         obj.x = Math.round(o.x + dx);
         obj.y = Math.round(o.y + dy);
@@ -446,7 +449,7 @@ export class Workspace {
     }
 
     if (drag.mode === 'resize') {
-      const obj = this.editor.project.objects.find(o => o.id === drag.id);
+      const obj = this.objectsById.get(drag.id);
       if (!obj) return;
       const dx = point.x - drag.start.x;
       const dy = point.y - drag.start.y;
@@ -465,7 +468,7 @@ export class Workspace {
         const nh = Math.max(8, o0.h + (drag.handle.includes('s') ? dy : 0) - (drag.handle.includes('n') ? dy : 0));
         const sx = nw / o0.w, sy = nh / o0.h;
         for (const s of drag.group.snap) {
-          const mo = this.editor.project.objects.find(x => x.id === s.id);
+          const mo = this.objectsById.get(s.id);
           if (!mo) continue;
           mo.x = Math.round(drag.group.ax + (s.x - drag.group.ax) * sx);
           mo.y = Math.round(drag.group.ay + (s.y - drag.group.ay) * sy);
@@ -582,11 +585,11 @@ export class Workspace {
     // group cohesion: nudged members drag their whole group
     const all = new Set(ids);
     for (const id of [...ids]) {
-      const o = this.editor.project.objects.find(x => x.id === id);
+      const o = this.objectsById.get(id);
       if (o && o.groupId) for (const m of this.editor.project.objects) if (m.groupId === o.groupId) all.add(m.id);
     }
     for (const id of all) {
-      const obj = this.editor.project.objects.find(o => o.id === id);
+      const obj = this.objectsById.get(id);
       if (!obj || obj.locked) continue; // locked objects never move
       obj.x += dx; obj.y += dy;
       this.updateNode(id);

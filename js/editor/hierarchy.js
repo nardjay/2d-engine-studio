@@ -345,7 +345,10 @@ export class Hierarchy {
   }
 
   buildScriptChild(obj, script) {
-    const hookLabel = { update: 'every frame', click: 'on click', init: 'on create', hover: 'on hover', unhover: 'on unhover', enter: 'on enter', exit: 'on exit' }[script.hook] || script.hook;
+    const hookLabel = {
+      update: 'every frame', click: 'on click', init: 'on create', hover: 'on hover', unhover: 'on unhover',
+      enter: 'on enter', exit: 'on exit', purchase: 'on purchase', broke: 'when unaffordable', timer: 'when timer ends',
+    }[script.hook] || script.hook;
     const active = this.editor.scriptEditor?.current?.scriptId === script.id;
     const row = el('div', {
       class: 'hier-child' + (active ? ' selected' : '') + (!script.code?.trim() ? ' empty' : ''),
