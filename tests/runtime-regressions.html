@@ -173,6 +173,94 @@
       }
     });
 
+    await test('data blocks save, restore, detect, and clear variable slots', async () => {
+      const project = createProject('data block regression');
+      project.variables = [
+        { id: 'score-id', name: 'Score', type: 'number', value: 0 },
+        { id: 'saved-id', name: 'WasSaved', type: 'boolean', value: false },
+        { id: 'cleared-id', name: 'AfterClear', type: 'boolean', value: true },
+      ];
+      const blocks = new BlocksEditor({ project });
+      let blockId = 0;
+      const block = (type, fields = {}) => ({ id: `${type}-${++blockId}`, type, fields });
+      const set = (name, value) => block('var_set', { name, value });
+      project.scripts.onStart = generateBlocksCode([
+        set('Score', '42'),
+        block('data_save_variable', { name: 'Score', slot: 'progress' }),
+        set('Score', '0'),
+        block('data_load_variable', { name: 'Score', slot: 'progress' }),
+        set('WasSaved', blocks.snippetFor('data_has', { slot: 'progress' })),
+        block('data_clear', { slot: 'progress' }),
+        set('AfterClear', blocks.snippetFor('data_has', { slot: 'progress' })),
+        block('data_save', { slot: 'all-vars' }),
+        set('Score', '99'),
+        block('data_load', { slot: 'all-vars' }),
+        block('data_load', { slot: 'all-vars' }),
+      ]);
+      const errors = [];
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 40));
+        assert(runtime.values.get('score-id') === 42, 'variable save/load or repeated all-variable load failed');
+        assert(runtime.values.get('saved-id') === true, 'save-exists reporter returned false for a saved slot');
+        assert(runtime.values.get('cleared-id') === false, 'save-exists reporter returned true after clearing a slot');
+        assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('scene blocks navigate in order and report active scene dimensions', async () => {
+      const project = createProject('scene block regression');
+      project.scenes = [
+        { id: 'scene-main', name: 'main', width: 960, height: 600, background: '#12161f' },
+        { id: 'scene-forest', name: 'Forest', width: 640, height: 480, background: '#203040' },
+        { id: 'scene-cave', name: 'Cave', width: 320, height: 240, background: '#101010' },
+      ];
+      project.settings.startScene = 'main';
+      project.variables = [
+        { id: 'current-scene-id', name: 'CurrentScene', type: 'text', value: '' },
+        { id: 'is-forest-id', name: 'IsForest', type: 'boolean', value: false },
+        { id: 'scene-width-id', name: 'SceneWidth', type: 'number', value: 0 },
+        { id: 'scene-height-id', name: 'SceneHeight', type: 'number', value: 0 },
+        { id: 'scene-count-id', name: 'SceneCount', type: 'number', value: 0 },
+      ];
+      const blocks = new BlocksEditor({ project });
+      let blockId = 0;
+      const block = (type, fields = {}) => ({ id: `${type}-${++blockId}`, type, fields });
+      const set = (name, value) => block('var_set', { name, value });
+      project.scripts.onStart = generateBlocksCode([
+        block('scene_next'),
+        set('CurrentScene', blocks.snippetFor('scene_current')),
+        set('IsForest', blocks.snippetFor('scene_is', { scene: 'Forest' })),
+        set('SceneWidth', blocks.snippetFor('scene_width')),
+        set('SceneHeight', blocks.snippetFor('scene_height')),
+        set('SceneCount', blocks.snippetFor('scene_count')),
+        block('scene_next'),
+        block('scene_previous'),
+      ]);
+      const errors = [];
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 40));
+        assert(runtime.values.get('current-scene-id') === 'Forest', 'next-scene block skipped the first scene');
+        assert(runtime.values.get('is-forest-id') === true, 'active-scene reporter returned false');
+        assert(runtime.values.get('scene-width-id') === 640, 'scene width reporter used the wrong scene');
+        assert(runtime.values.get('scene-height-id') === 480, 'scene height reporter used the wrong scene');
+        assert(runtime.values.get('scene-count-id') === 3, 'scene count reporter returned the wrong number');
+        assert(runtime._scene === 'Forest', 'previous-scene block did not return to Forest');
+        assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
     await test('event code failures report without unhandled rejections', async () => {
       const errors = [];
       const unhandled = [];

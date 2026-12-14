@@ -113,8 +113,10 @@ for (const o of objects()) {
 | `touching("A", "B")` | box collision between two objects |
 | `clone("Star")` | deep copy incl. scripts; returns live handle (auto-named Star2, offset +24px) |
 | `save(slot, data)` / `load(slot)` | JSON data persisted per project — high scores survive closing the tab |
+| `hasSave(slot)` / `clearSave(slot)` | test for or delete a saved slot |
 | `restart()` | replay the game from On start (use on game-over: `if (pressed("space")) restart();`) |
 | `gotoScene("menu")` / `currentScene()` | every object has a **Scene** field; gotoScene shows that scene's objects, hides the rest |
+| `nextScene()` / `previousScene()` | move through the project's scenes in order, wrapping at either end |
 | `play("jump", 0.8)` | play an uploaded sound asset (Assets → + Import Sound, mp3/wav) |
 | `mouse.x` `mouse.y` `mouse.down` | pointer position in stage coords during Play |
 
