@@ -27,7 +27,8 @@ class App {
 
   async start() {
     // Session restore: if the user refreshes inside the editor, reopen that project
-    const lastId = localStorage.getItem('2dengine-studio:lastProject');
+    let lastId = null;
+    try { lastId = localStorage.getItem('2dengine-studio:lastProject'); } catch { /* storage is optional */ }
     if (lastId) {
       try {
         const record = await getProject(lastId);
@@ -37,7 +38,7 @@ class App {
           return;
         }
       } catch { /* fall through to dashboard */ }
-      localStorage.removeItem('2dengine-studio:lastProject');
+      try { localStorage.removeItem('2dengine-studio:lastProject'); } catch { /* storage is optional */ }
     }
     await this.dashboard.show();
   }

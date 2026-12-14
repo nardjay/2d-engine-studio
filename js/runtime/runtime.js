@@ -45,6 +45,9 @@ export class GameRuntime {
     this._objMapStale = true; // fresh clone → rebuild the name index on next obj() call
     this._prevValues = new Map(this.values);
     this._scene = null;
+    this._updateRunGeneration = (this._updateRunGeneration || 0) + 1;
+    this._runningUpdateScripts = new WeakSet();
+    this._gameUpdatePending = false;
     this._gameUpdateBroken = false; this._gameUpdateErrors = 0;
     // "brain" object for game-wide scripts: self._x in On start/On update persists across frames
     this.gameSelf = { name: 'Game' };
@@ -335,9 +338,27 @@ export class GameRuntime {
       const extraVal = obj.type === 'progressbar'
         ? [this.values.get(obj.valueVarId), this.values.get(obj.maxVarId)]
         : (obj.costVariableId ? [this.values.get(obj.costVariableId)] : []);
-      const sig = JSON.stringify([obj.type, obj.text, obj.bg, obj.color, obj.fontSize, obj.bold, obj.italic, obj.kind, obj.visible, obj.opacity, obj.rotation, obj.running, obj.seconds, obj.value, obj.assetId, obj.fillColor, obj.maxValue, obj.on, obj.url, obj.videoSrc, obj.loop, obj.autoplay, obj.muted, this.textOverrides.get(obj.id) || '', varVal, obj.variableId, ...extraVal]);
+      const resolvedText = interpolate(obj.text || '', ctx.getVarByName);
+      const sig = JSON.stringify([
+        obj.type, obj.text, resolvedText, obj.bg, obj.borderColor, obj.borderWidth, obj.radius,
+        obj.color, obj.fontSize, obj.bold, obj.italic, obj.underline, obj.strike,
+        obj.fontFamily, obj.letterSpacing, obj.lineSpacing, obj.strokeWidth, obj.strokeColor,
+        obj.align, obj.kind, obj.visible, obj.opacity, obj.rotation, obj.layer, obj.z, obj.rotX, obj.rotY,
+        obj.running, obj.seconds, obj.value, obj.assetId, obj.fit, obj.fillColor, obj.maxValue,
+        obj.min, obj.max, obj.step, obj.placeholder, obj.on, obj.url, obj.videoSrc,
+        obj.loop, obj.autoplay, obj.muted, obj.blend, obj.shadow, obj.cursor,
+        this.textOverrides.get(obj.id) || '', varVal, obj.variableId, ...extraVal,
+      ]);
       if (!node || node._dsig !== sig) {
-        if (node === activeNode) { node.style.left = obj.x + 'px'; node.style.top = obj.y + 'px'; ref = node; continue; }
+        if (node === activeNode) {
+          node.style.left = obj.x + 'px';
+          node.style.top = obj.y + 'px';
+          node.style.width = obj.w + 'px';
+          node.style.height = obj.h + 'px';
+          node.style.zIndex = String(1 + (obj.layer || 0));
+          ref = node;
+          continue;
+        }
         const fresh = this.materialize(obj, ctx);
         fresh._dsig = sig;
         if (node) node.replaceWith(fresh);            // in-place: keeps DOM order, no ref issues
@@ -349,6 +370,7 @@ export class GameRuntime {
         node.style.top = obj.y + 'px';
         node.style.width = obj.w + 'px';
         node.style.height = obj.h + 'px';
+        node.style.zIndex = String(1 + (obj.layer || 0));
         node.style.transform = objTransform(obj);
         node._cv = undefined; // let the camera culler re-decide visibility
       }
@@ -655,24 +677,34 @@ export class GameRuntime {
   }
 
   runUpdateScripts(dt) {
-    if (this.project.scripts?.onUpdate) {
-      if (this._gameUpdateBroken) return; // disabled after repeated errors (cleared by reset)
-      this._frameErr = false;
-      this.runScript(this.project.scripts.onUpdate, this.scriptApi(this.gameSelf, { dt, time: this.time }), 'game',
+    if (this.project.scripts?.onUpdate && !this._gameUpdateBroken && !this._gameUpdatePending) {
+      this._gameUpdatePending = true;
+      const generation = this._updateRunGeneration;
+      let failed = false;
+      const task = this.runScript(this.project.scripts.onUpdate, this.scriptApi(this.gameSelf, { dt, time: this.time }), 'game',
         err => {
-          this._frameErr = true;
+          failed = true;
           this.onError(`Game script "On update" error: ${err.message || err}`);
         }, this.project.scripts.lang || 'js');
-      this._gameUpdateErrors = this._frameErr ? (this._gameUpdateErrors || 0) + 1 : 0;
-      if (this._gameUpdateErrors >= 5 && !this._gameUpdateBroken) { this._gameUpdateBroken = true; this.onError('Game script "On update" disabled after 5 bad frames — press Reset or fix the code'); }
+      Promise.resolve(task).then(() => {
+        if (generation !== this._updateRunGeneration) return;
+        this._gameUpdatePending = false;
+        this._gameUpdateErrors = failed ? this._gameUpdateErrors + 1 : 0;
+        if (this._gameUpdateErrors >= 5 && !this._gameUpdateBroken) {
+          this._gameUpdateBroken = true;
+          this.onError('Game script "On update" disabled after 5 bad runs — press Reset or fix the code');
+        }
+      });
     }
     for (const obj of this.project.objects) {
       for (const s of obj.codeScripts || []) {
-        if (s.hook !== 'update' || !s.code?.trim() || s._broken) continue;
-        this.runScript(s.code, this.scriptApi(obj, { dt, time: this.time }), s.name, err => {
+        if (s.hook !== 'update' || !s.code?.trim() || s._broken || this._runningUpdateScripts.has(s)) continue;
+        this._runningUpdateScripts.add(s);
+        const task = this.runScript(s.code, this.scriptApi(obj, { dt, time: this.time }), s.name, err => {
           s._broken = true; // report once, not every frame
           this.onError(`"${obj.name}/${s.name}" update disabled after error: ${err.message || err}`);
         }, s.lang);
+        Promise.resolve(task).then(() => this._runningUpdateScripts.delete(s));
       }
     }
   }
@@ -1031,13 +1063,15 @@ ${body}
     return fn;
   }
 
-  /** Run a compiled script; sync errors throw, async rejections are reported. */
+  /** Run a compiled script; report synchronous errors and async rejections to onErr. */
   runScript(code, api, label, onErr, lang = 'js') {
     try {
       const r = this.compile(code, lang)(api);
-      if (r && typeof r.catch === 'function') r.catch(err => onErr(err));
+      if (r && typeof r.catch === 'function') return r.catch(err => onErr(err));
+      return r;
     } catch (err) {
       onErr(err);
+      return undefined;
     }
   }
 

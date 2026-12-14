@@ -7,13 +7,23 @@ import { formatDate, uid } from './util.js';
 const MAX_PROJECTS = 100; // hard cap so one browser profile never groans under a thousand projects
 const COLORS = ['#ff6b8a', '#ffd76e', '#7cf29b', '#6ecbff', '#c78bff', '#ff9e6b', '#e6ecf7'];
 
+function getPreference(key, fallback) {
+  try { return localStorage.getItem(key) || fallback; }
+  catch { return fallback; }
+}
+
+function setPreference(key, value) {
+  try { localStorage.setItem(key, value); }
+  catch { /* preferences are optional */ }
+}
+
 export class Dashboard {
   constructor(root, app) {
     this.root = root;
     this.app = app;
     this._q = '';
-    this._sort = localStorage.getItem('2dengine-studio:dashSort') || 'updated';
-    this._view = localStorage.getItem('2dengine-studio:dashView') || 'grid';
+    this._sort = getPreference('2dengine-studio:dashSort', 'updated');
+    this._view = getPreference('2dengine-studio:dashView', 'grid');
     this._folder = null; // null = All, '' = no folder, 'name' = that folder, '*' = favorites
   }
 
@@ -62,19 +72,19 @@ export class Dashboard {
     const body = el('div', { class: 'dash-body' });
     this.root.append(head, body);
 
+    let projects = [];
+    try {
+      projects = (await listProjects()).map(normalizeProject);
+    } catch (err) {
+      toast('Could not load projects: ' + err.message, 'error');
+    }
+
     if (!isPersistent()) {
       body.appendChild(el('div', {
         class: 'toast info',
         style: { position: 'static', margin: '12px 0', width: '100%', boxSizing: 'border-box' },
         text: 'Browser storage is unavailable. Projects will only last until this tab closes.',
       }));
-    }
-
-    let projects = [];
-    try {
-      projects = (await listProjects()).map(normalizeProject);
-    } catch (err) {
-      toast('Could not load projects: ' + err.message, 'error');
     }
 
     // ---- stats strip ----
@@ -95,10 +105,10 @@ export class Dashboard {
     for (const [val, label] of [['updated', 'Recently edited'], ['created', 'Newest first'], ['name', 'Name A→Z'], ['size', 'Biggest project']]) {
       sortSel.appendChild(el('option', { value: val, text: label, selected: this._sort === val }));
     }
-    sortSel.addEventListener('change', () => { this._sort = sortSel.value; localStorage.setItem('2dengine-studio:dashSort', this._sort); this.renderList(body); });
+    sortSel.addEventListener('change', () => { this._sort = sortSel.value; setPreference('2dengine-studio:dashSort', this._sort); this.renderList(body); });
     const viewBtn = el('button', { class: 'btn', title: 'Switch view', text: this._view === 'grid' ? '▦ Grid' : '☰ List', onclick: () => {
       this._view = this._view === 'grid' ? 'list' : 'grid';
-      localStorage.setItem('2dengine-studio:dashView', this._view);
+      setPreference('2dengine-studio:dashView', this._view);
       viewBtn.textContent = this._view === 'grid' ? '▦ Grid' : '☰ List';
       this.renderList(body);
     } });

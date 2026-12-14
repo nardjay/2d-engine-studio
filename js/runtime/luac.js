@@ -29,15 +29,17 @@
 export function luaToJs(src) {
   // ---- protect string literals so we never rewrite inside them ----
   const strings = [];
+  const comments = [];
   let code = String(src).replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, m => {
     strings.push(m);
     return `\u0001${strings.length - 1}\u0001`;
   });
 
   // ---- comments ----
-  code = code.replace(/\u0001\d+\u0001/g, m => m) // no-op, keep placeholders
-    .replace(/--\[\[[\s\S]*?\]\]/g, '/* */')
-    .replace(/--[^\n]*/g, m => '//' + m.slice(2));
+  code = code.replace(/--\[\[[\s\S]*?\]\]|--[^\n]*/g, m => {
+    comments.push(m.startsWith('--[[') ? '/* */' : '//' + m.slice(2));
+    return `\u0003${comments.length - 1}\u0003`;
+  });
 
   // ---- table constructors: list tables → arrays; hash tables → JS objects ----
   code = convertTables(code);
@@ -111,6 +113,7 @@ export function luaToJs(src) {
 
   // ---- restore strings; Lua string escapes are close enough to JS ----
   code = code.replace(/\u0001(\d+)\u0001/g, (_, i) => strings[Number(i)]);
+  code = code.replace(/\u0003(\d+)\u0003/g, (_, i) => comments[Number(i)]);
 
   return code;
 }

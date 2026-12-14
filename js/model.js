@@ -1,6 +1,7 @@
 import { uid, deepClone, toNumber } from './util.js';
 
 export const VARIABLE_TYPES = ['number', 'text', 'boolean'];
+const EVENT_TRIGGERS = ['click', 'purchase', 'broke', 'start', 'key', 'scene', 'enter', 'exit', 'timer'];
 
 export const TYPE_DEFS = {
   button: {
@@ -385,8 +386,9 @@ export function normalizeProject(raw) {
     ? project.events.filter(e => e && typeof e === 'object').map(e => ({
         id: e.id || uid('evt'),
         name: typeof e.name === 'string' && e.name ? e.name : 'Event',
-        trigger: e.trigger === 'start' ? 'start' : 'click',
+        trigger: EVENT_TRIGGERS.includes(e.trigger) ? e.trigger : 'click',
         targetId: e.targetId ?? null,
+        keyName: typeof e.keyName === 'string' ? e.keyName.trim().toLowerCase() : '',
         conditions: Array.isArray(e.conditions) ? e.conditions.map(c => ({
           id: c.id || uid('cond'),
           variableId: c.variableId ?? null,

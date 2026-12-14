@@ -172,3 +172,43 @@ issues the earlier fixtures missed.
 
 - [x] S3 mitigation only: visibilitychange+beforeunload both flush, but a
   truly instant close can still lose the last sub-second edit (no sync IDB). on `main` @ `85b0002` (fresh clone state, clean tree).
+
+## V3 — Deep regression pass
+
+- [x] **B9. Saved event triggers were normalized to click**: only `start` was
+  preserved; purchase, broke, key, scene, enter, exit, and timer events all
+  changed behavior after opening/importing a project. Normalize all supported
+  runtime triggers and retain the normalized key filter.
+- [x] **B10. Variable interpolation stayed stale during Play**: changing a
+  variable updated counters/widgets but not button, text, or toggle labels
+  using `{{Variable}}`. Include resolved text in the incremental-render
+  signature.
+- [x] **B11. Runtime layer changes did not repaint**: `bring()` and scripts
+  changing `layer` left the old CSS stacking order because the layer was
+  missing from the refresh signature. Include it and update `z-index`.
+- [x] **S9. Storage-restricted browsers could fail at startup**: dashboard
+  preferences and session restore accessed `localStorage` outside guards.
+  Treat those preferences as optional, and show the in-memory warning only
+  after IndexedDB has actually failed.
+- [x] V3 verification: browser round-trip preserves all 9 event triggers and
+  lowercases key filters; blocked `localStorage` no longer prevents startup;
+  forced IndexedDB failure displays the in-memory warning. Runtime repros
+  confirmed stale interpolation and layer order before the fixes and updated
+  values/order afterward.
+
+## V4 — Script-mode audit
+
+- [x] **B12. Async `On update` scripts multiplied every frame**: JS, Lua
+  `wait()`, and Blocks `forever`/wait blocks could start another copy while
+  the prior run was still awaiting. Update hooks now run single-flight; object
+  hooks also release their in-flight guard after completion or error.
+- [x] **B13. Lua table conversion rewrote braces in comments**: a comment such
+  as `-- example { ...` could be parsed as a table and corrupt following Lua
+  code. Protect comments through transpilation, then restore them.
+- [x] Corrected the Lua `pcall` guide example: multi-return assignment is not
+  supported, so the example now reads the returned array using documented
+  JS-compatible indices.
+- [x] V4 verification: game-level JS and Lua update hooks held at one active
+  run during waits; Blocks `forever` loops ran without multiplying; 61 block
+  generators compiled; Lua comment/table/function/loop/pcall samples compiled
+  successfully.

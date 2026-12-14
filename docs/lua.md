@@ -57,8 +57,8 @@ local c = math.ceil(coins * 1.5)
 table.insert(names, "d")
 
 -- error handling
-local ok, err = pcall(function() error("boom") end)
-if not ok then warn("caught: " .. err) end
+local result = pcall(function() error("boom") end)
+if not result[0] then warn("caught: " .. result[1]) end
 ```
 
 ## The engine API works identically in Lua
@@ -152,6 +152,6 @@ loop keeps running at 60fps. Other objects, physics, and other scripts are unaff
 ## pcall debugging example
 
 ```lua
-local ok, err = pcall(function() set("Coins", "invalid") end)
-if not ok then log("Script Error: " .. err) end
+local result = pcall(function() error("boom") end)
+if not result[0] then log("Script Error: " .. result[1]) end
 ```
