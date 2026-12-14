@@ -105,8 +105,8 @@ const PAGES = [
     <h3>The three pillars</h3>
     <table>
       <tr><th>Pillar</th><th>What it is</th><th>Chapter</th></tr>
-      <tr><td><b>Objects</b></td><td>Everything visible or hittable — 13 types, all scriptable, all physical</td><td>3</td></tr>
-      <tr><td><b>Variables</b></td><td>The game's memory: number &amp; boolean, bound to displays</td><td>4</td></tr>
+      <tr><td><b>Objects</b></td><td>Everything visible or hittable — 14 visible types, plus the editor-only Folder organizer</td><td>3</td></tr>
+      <tr><td><b>Variables</b></td><td>The game's memory: number, text, &amp; boolean, bound to displays</td><td>4</td></tr>
       <tr><td><b>Scripts &amp; Events</b></td><td>Code on hooks (JS/Lua) or no-code event blocks</td><td>5</td></tr>
     </table>
     <h3>What can you build?</h3>
@@ -151,7 +151,7 @@ const PAGES = [
     <ul>
       <li><b>Top bar</b> — project name · save/undo/redo · <b>▶ Play</b> · restart · <b>■ Stop</b> ·
           play-in-window · <b>&lt;/&gt; Scripts</b> · <b>⤒ Export</b> · ⚙ settings.</li>
-      <li><b>Left palette</b> — the 13 object types; drag onto the canvas or right-click the canvas.</li>
+      <li><b>Left palette</b> — the 14 visible object types; drag onto the canvas or right-click the canvas.</li>
       <li><b>Scene / Game tabs</b> — Scene is the workshop (grid, selection, zoom);
           Game is the live running game inline.</li>
       <li><b>Scene pills</b> — <code>main +</code>: multiple scenes/levels, each with its own
@@ -202,7 +202,7 @@ const PAGES = [
     <p>border color+width, corner radius, shadow, background color (any CSS), text color,
     font size, bold/italic, alignment — all in the Inspector, all live.</p>` },
 
-  { group: 'Part 3 · Objects', num: '5', id: 'types', title: 'The 13 object types', html: `
+  { group: 'Part 3 · Objects', num: '5', id: 'types', title: 'The 14 object types', html: `
     <table>
       <tr><th>Type</th><th>Purpose</th><th>Own fields</th></tr>
       <tr><td><b>button</b></td><td>Clickable action; can carry a cost and buy</td><td>text, cost, costVarId — click only fires when affordable, and it spends the variable</td></tr>
@@ -212,6 +212,7 @@ const PAGES = [
       <tr><td><b>progressbar</b></td><td>Fills variable ÷ max</td><td>valueVarId, maxValue, fillColor</td></tr>
       <tr><td><b>counter</b></td><td>Live number display</td><td>variableId, prefix</td></tr>
       <tr><td><b>shape</b></td><td>The workhorse sprite</td><td>kind: rect / ellipse / triangle / line</td></tr>
+      <tr><td><b>video</b></td><td>YouTube, Vimeo, imported, or direct HTTPS video</td><td>URL/asset, loop, mute, autoplay</td></tr>
       <tr><td><b>input</b></td><td>Player text entry</td><td>placeholder; read with <code>obj("Name").value</code></td></tr>
       <tr><td><b>slider</b></td><td>Drag-value</td><td>min, max, variableId — writes into the variable</td></tr>
       <tr><td><b>toggle</b></td><td>On/off switch bound to a variable</td><td>boolean flips true/false; <b>number flips 0↔1</b> (text-bound = refused with a console note)</td></tr>
@@ -224,8 +225,8 @@ const PAGES = [
 
   // ════════════ PART 4 — VARIABLES ════════════
   { group: 'Part 4 · Variables', num: '6', id: 'variables', title: 'Variables', html: `
-    <p>Bottom dock → <b>Variables</b> → <i>+ Add Variable</i>. Types: <b>number</b> and
-    <b>boolean</b> (values are coerced to the declared type automatically). The “Used in”
+    <p>Bottom dock → <b>Variables</b> → <i>+ Add Variable</i>. Types: <b>number</b>,
+    <b>text</b>, and <b>boolean</b> (values are coerced to the declared type automatically). The “Used in”
     column counts the scripts that reference each variable.</p>
     <h3>Script API</h3>
     <pre>set("Score", 0)        get("Score")           add("Score", 10)
@@ -319,6 +320,11 @@ play(assetName, vol=1)         // uploaded mp3/wav</pre>
     <h3>Random &amp; math helpers</h3>
     <pre>rand(min, max)  randInt(min, max)  chance(p)  pick(array)
 clamp(v, min, max)  len(x)  pcall(fn) → [ok, result|error]</pre>
+    <h3>Visual Blocks Operators</h3>
+    <p>The Operators category includes add, subtract, multiply, divide, modulo,
+    comparisons, equal/not equal, and/not/not, join, contains, length, uppercase,
+    lowercase, round, absolute, floor, and ceiling. Operators are reporters:
+    drag them into value fields, condition fields, or variable setter blocks.</p>
     <h3>Console &amp; flow</h3>
     <pre>log(...)  warn(...)  error(msg)        // → Console tab (log is print in Lua)
 wait(seconds)   // async: await wait(1) inside a script
@@ -456,6 +462,9 @@ view().worldWidth             // read the bounds</pre>
       <li><b>Assets tab</b> — drag-drop PNG/JPG/SVG/GIF and mp3/wav; right-click tiles for
           rename/delete. Images used by objects or backgrounds are <b>embedded in exports</b>
           as data URLs — the .html stays self-contained and offline forever.</li>
+      <li><b>Scene backgrounds</b> — choose an imported image tile and click
+          <b>Background</b>, or right-click it and choose <b>Set as scene background</b>.
+          The active scene receives the image; <code>main</code> also updates the project fallback.</li>
       <li><b>Canvas background</b> — Settings: solid color, CSS gradient, or <b>an uploaded
           image</b> (editable: cover/contain/tile). Per-scene backgrounds override the project one.</li>
       <li><b>Style</b> — borders, radius, shadows, opacity on everything; shapes include

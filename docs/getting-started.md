@@ -41,6 +41,12 @@ the small arrow beside a value opens choices for variables and ready-made
 inputs. Press **Play** to try your script. The **Code** tab shows the JavaScript
 generated from your blocks.
 
+The **Operators** category contains arithmetic, comparisons, logical
+operators, text operations, and math helpers such as round, absolute, floor,
+and ceiling. Drag reporter blocks into value fields to use their calculated
+results. In narrow editor panes, category tabs and the palette remain accessible
+and the Blocks canvas scrolls independently.
+
 An empty **Every frame** script also offers a ready-made arrow-key example.
 Click **Add arrow-key example**, press **Play**, and hold **Right Arrow** to
 move the object.
@@ -72,5 +78,13 @@ Show it anywhere: a text object with `Score: {{Score}}`, or a counter object.
   in an *Every frame* script disable only that script, not your game.
 - The **upload** button in the top bar exports a **single standalone .html file**
   — send it to anyone, it runs in any browser with no server.
+
+## Manage assets and scene backgrounds
+
+- Import images and videos from **Assets**.
+- Right-click an image and choose **Set as scene background**, or use the
+  **Background** button on its asset tile.
+- The image is applied to the active scene. The **main** scene also updates the
+  project-wide fallback background.
 
 Next: read [scripting-api.md](scripting-api.md) — every command in one page.

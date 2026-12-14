@@ -16,8 +16,9 @@ other engines make it easy?* Here is the honest answer.
 | No sprite sheets / animation | character games look static | swap `image` objects with timers |
 | No multi-player, no leaderboards | social games impossible | export is single-player only |
 | No drag API (touch works as one pointer, `mouse.x/y/down`) | multitouch gestures | button/widget widgets cover taps |
-| Undo history is capped (60 snapshots) | deep undo lost | save often (Ctrl+S) |
+| Undo history is capped (50 snapshots) | deep undo lost | save often (Ctrl+S) |
 | No debugger/breakpoints | bigger scripts get hard to trace | Console + auto-disable + error lines |
+| No custom event bus | named script broadcasts require polling or shared state | variables, `changed()`, and update hooks |
 
 ## Why features take longer here than in Godot/Unity
 
@@ -28,26 +29,31 @@ other engines make it easy?* Here is the honest answer.
   runtime → render → export → docs).
 - **Everything must survive three paths**: editor canvas, live Play, and the
   standalone export. A property added only to the inspector is a bug factory.
-- **No package manager, no TypeScript, no tests** — correctness comes from
-  live play-testing each change in the browser (which is what I do every round).
+- Browser regression fixtures are in `tests/runtime-regressions.html`; they cover
+  runtime, assets, Blocks, events, and editor behavior. They complement live
+  testing rather than replacing it.
 
 That's the cost. The benefit: you can open any file and change *any* part of
 the engine itself — impossible in closed engines.
 
+## Already shipped
+
+- Gravity, velocity, and bounce fields
+- Touch/pointer coordinates and box collision
+- Trigger zones, emitters, particle bursts, camera, and world sizes
+- Uploaded sound/video/image assets
+- Save/load API and persistent browser storage
+- Real scenes, scene backgrounds, and persistent objects
+- Groups, folders, layers, and multi-object editing
+- JavaScript, Lua, visual Blocks, Events, and standalone HTML export
+- A responsive Blocks workspace and complete Operators block category
+
 ## Roadmap (next → later)
 
-1. **Collision events** — `onTouch("A", "B")` / `touching("A","B")` helper
-2. **Gravity + velocity fields** on objects (`vx`, `vy`, `gravity`, auto-integrated)
-3. **Touch/drag API** — `dragging("Ball")`, pointer position
-4. **Sprite animation** — flipbook asset + `animate("walk", 0.1)`
-5. **Sound assets** — upload mp3/wav, `play("jump")`
-6. ~~**Camera**~~ ✅ v1.7 — `cam.follow/shake/x/y`, world > canvas, auto culling
-   ~~**Trigger zones**~~ ✅ v1.7 — On enter/On exit + `other`
-   ~~**Emitter/particles**~~ ✅ v1.7 — Emitter object + `emit()` bursts
-7. **Groups/folders** in Explorer + multi-select align
-8. **Save/load API in games** — `save("slot1", vars())`, `load("slot1")`
-9. ~~Templates~~ — **removed 2026-11-24**: the editor is the product; games are what users make
-10. **Tile map** painter for platformers
-
-If you vote with your playtime, tell me which two you want first — the engine
-is yours to steer.
+1. **Sprite animation** — flipbook assets and a timed animation API
+2. **Drag/multitouch gestures** — explicit dragging and pointer-capture helpers
+3. **Tile-map painter** — platformer grids and collision layers
+4. **Debugger** — breakpoints, pause, and watched variables
+5. **Custom event bus** — named broadcasts and listeners
+6. **Rigid-body features** — friction, rotation inertia, joints, and constraints
+7. **More Lua coverage** — multi-return values, modules, and additional libraries

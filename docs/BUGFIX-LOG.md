@@ -212,3 +212,17 @@ issues the earlier fixtures missed.
   run during waits; Blocks `forever` loops ran without multiplying; 61 block
   generators compiled; Lua comment/table/function/loop/pcall samples compiled
   successfully.
+
+## V5 — Operators, scene backgrounds, and narrow panes
+
+- [x] **Operators category expanded**: added `>=`, `<=`, `!=`, contains,
+  string length/case conversion, round, absolute, floor, and ceiling reporters.
+  Division safely returns `0` for a zero divisor, and text comparisons remain
+  string-based where numeric conversion is not valid.
+- [x] **Scene background placement**: image asset tiles and context menus expose
+  **Set as scene background** / **Background** for the active scene. Setting the
+  `main` scene image also updates the project fallback background.
+- [x] **Operators styling**: Operators blocks use a distinct green category color.
+- [x] **Narrow editor panes**: the Blocks layout switches to category tabs,
+  palette, and canvas based on the script-editor container width. The canvas
+  scrolls independently and short stacks keep the full drop area.

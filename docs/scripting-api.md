@@ -3,6 +3,12 @@
 All names below are available inside every script — no imports. Scripts are
 **async**: `await wait(2)` works and the game keeps running while you wait.
 
+## Variable types
+
+Variables can be **number**, **text**, or **boolean**. The editor coerces values
+to the selected type. Text variables can be displayed, joined, compared, and
+bound to supported objects just like numeric and boolean variables.
+
 ## Variables
 
 | Command | Example | Notes |

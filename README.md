@@ -71,3 +71,16 @@ games are standalone HTML files. Project scripts run in your browser when you
 play them, so only import projects from sources you trust.
 
 2D Engine Studio is MIT licensed. Games you create are yours.
+
+## Recent updates
+
+- The Blocks workspace now adapts to narrow editor panes, with horizontal
+  category scrolling, a compact block palette, and an independently scrollable
+  canvas.
+- The Operators category includes arithmetic, comparisons, logical operators,
+  text operations, and math helpers such as round, absolute, floor, and ceiling.
+- Imported images can be assigned as the active scene background directly from
+  the Assets panel or its context menu.
+- Block and event regressions are covered by `tests/runtime-regressions.html`,
+  including operators, timer/purchase/broken-purchase hats, backgrounds, and
+  runtime update behavior.
