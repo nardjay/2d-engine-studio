@@ -429,3 +429,34 @@ editor bug and one design trap.
   `Cannot read properties of undefined (reading 'clear')`, which took 27 of 36
   runtime tests down with it. Runtime state now lives on the object with guarded
   clears.
+
+## Found while shipping 3.6 (fixed before commit)
+
+- [x] **The collision solver pushed overlapping pairs *together*.** `pushPairApart`
+  rotated the separation vector the wrong way, so a player resting on a wall was
+  driven into it frame after frame instead of out. The new runtime test ("the
+  solver separates overlapping bodies") failed on the very first run with negative
+  separation, which is why it exists. Sign fixed and commented (`dir` points from b
+  to a).
+
+- [x] **A duplicate `deepClone` import made the editor un-importable.**
+  The prefab work added an import line that already existed at the top of
+  `js/editor/editor.js`; the module failed with `Identifier 'deepClone' has
+  already been declared`, which in the browser is a blank editor. `node --check`
+  on every touched file is now part of the routine.
+
+- [x] **A helper landed inside a class body.** `freshObjectName` was first written
+  between two methods, so `class Editor { … }` closed early and the module threw
+  `Unexpected identifier`. Moved to module scope, below the class.
+
+- [x] **Prefab UI was rendered in a method with no `project` in scope.**
+  The Prefab section was added to `renderScript(obj)`, which never receives the
+  project — selecting any object threw `project is not defined`. It now lives at the
+  end of `renderObject`, where `project` is a local.
+
+- [x] **The empty-cell tile reporter looked broken in the suite.**
+  "Every reporter returns a usable value" flagged `tile_at`, because an empty cell
+  honestly returns `''`. The fixture now paints a tile (`Map` at `0,0 = 3`) and the
+  block's object field prefers a tilemap, so the test proves a real read instead of
+  excusing an empty one. The same test's object count is derived from the fixture
+  rather than hard-coded, so adding a fixture object can't silently break it.
