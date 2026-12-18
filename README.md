@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.14" src="https://img.shields.io/badge/version-3.14-7ad0ff?style=flat-square">
+  <img alt="version 3.15" src="https://img.shields.io/badge/version-3.15-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
-  <img alt="137 regression tests" src="https://img.shields.io/badge/regression%20tests-137-ffd76e?style=flat-square">
+  <img alt="140 regression tests" src="https://img.shields.io/badge/regression%20tests-140-ffd76e?style=flat-square">
 </p>
 
 <h3 align="center">A game engine that is just a folder of JavaScript.</h3>
@@ -24,7 +24,19 @@
 </p>
 
 <p align="center">
-  <sub>The gallery runs the real runtime in an iframe — a live game, not a recording.
+  <img src="docs/demo.gif" alt="Sky Hop running: a hero hops across ledges and collects a star" width="720">
+</p>
+
+<p align="center">
+  <sub><b>Sky Hop</b>, played by the engine itself: every frame's motion comes from
+  <code>js/runtime/physics.js</code> and the real collision solver running on
+  <a href="examples/sky-hop.json"><code>examples/sky-hop.json</code></a>; the pixels are a flat
+  illustration of that run, not a screen capture (there is no headless browser in this repo's
+  dev setup). Regenerate with <code>node tools/make-demo-gif.mjs</code>.</sub>
+</p>
+
+<p align="center">
+  <sub>The gallery above runs the real runtime in an iframe — a live game, not a recording.
   Same page: <a href="#-showcase-games">showcase games</a> below.</sub>
 </p>
 
@@ -72,7 +84,7 @@ Lua compiler and the exporter. Open any file, read it, change the engine itself.
 | ⚡ **Three ways to script** — Blocks, JavaScript and Lua, swappable per script tab | 🎥 **Camera, worlds, particles** — follow-cam with shake, worlds up to 8192×8192, pooled particles, 3D perspective |
 | 💾 **Projects that survive refresh** — IndexedDB autosave, 100 projects, JSON backup import/export | 📦 **One-file export** — the project, runtime and assets inline into a single offline `.html` |
 | 🖱️ **Mouse and touch** — the same `mouse.x/y/down` API reads fingers and pointers | 🎯 **Shape-accurate collision** — ellipses collide as circles, stars as their outline; shrink, offset or rotate any hitbox, `F2` to see them |
-| 🛠️ **Honest engineering** — 137 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
+| 🛠️ **Honest engineering** — 140 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
 | 🔍 **Nothing hidden** — no `node_modules`, no build step; open `runtime.js` and change the engine | ⌨️ **Keyboard-first** — every command has a menu entry, and the everyday ones have shortcuts (`Space`, `F2`, `Ctrl+Z`, `Ctrl+G`) |
 
 ---
@@ -200,7 +212,7 @@ prove the docs quote the real number, so tests are never generated in a loop.
 
 Open them through the local server (`http://127.0.0.1:8000/tests/…`): two
 Catch-the-Star tests `fetch()` a fixture and cannot run from `file://`.
-Expected result: **137 passing**.
+Expected result: **140 passing**.
 
 From a terminal (dev-only, needs `npm install jsdom`):
 
@@ -212,6 +224,7 @@ node tools/boot-panel-check.mjs  # the crash panel: no markup execution, no left
 node tools/example-check.mjs     # ?example=… opens, plays and embeds the showcase games
 node tools/export-check.mjs      # builds a standalone export and boots it
 node tools/bench.mjs             # ms/frame for physics, the solver and particles
+node tools/make-demo-gif.mjs     # regenerate docs/demo.gif (needs ImageMagick, not a browser)
 node tools/page-check.mjs        # clicks through benchmark.html and fails if it goes blank
 node tools/smoke.mjs             # real Chromium: touch, tab switch, export, offline open (+ tools/record-demo.mjs)
 ```
@@ -262,6 +275,13 @@ boot reporter that waits for the dashboard and prints the failing URL plus a
 likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
+
+## 🆕 What's new in 3.15
+
+- **Turn the Play-mode helpers off.** Five new switches in **Settings → Editor → Preferences**, so nothing is permanently bolted onto Play any more: the **live HUD** (fps / objects / time), the **Debug panel** (breakpoints, watch, signals), **click & event logging** in the console, the **on-screen error bar** (errors still reach the console either way) and **hitboxes visible when Play starts**. Each one is read where it is used, they default to exactly the old behaviour, and they live in this browser — a preference can never change the game a player exports.
+- **A demo that is honest about what it is.** `docs/demo.gif` is generated by `tools/make-demo-gif.mjs`: it runs the engine's real `stepPhysics` + `solveCollisions` on `examples/sky-hop.json` and paints the result with ImageMagick. The caption burned into the GIF and the README both say "illustration, not a screen capture" — no headless browser was harmed, and none was available.
+- **`docs/CROSS-BROWSER.md` refreshed** for 3.14/3.15: the checklist now covers the 30 new object types, widget/zone behaviour, dial/joystick dragging and the new preferences. The results table still says "not run" — it is a checklist for real hardware, not a claim.
+- **140 regression tests** (up from 137): three editor tests prove each preference actually reaches Play (HUD/Debug on, off and alone; logging; error bar; hitbox start state).
 
 ## 🆕 What's new in 3.14
 

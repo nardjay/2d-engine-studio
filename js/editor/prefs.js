@@ -21,6 +21,14 @@ export const PREF_DEFS = {
   confirmDelete: { kind: 'bool', def: true, label: 'Ask before deleting objects' },
   hitboxesOnOpen: { kind: 'bool', def: false, label: 'Show hitboxes when a project opens' },
   wheelZoom: { kind: 'bool', def: true, label: 'Mouse wheel zooms the canvas' },
+  // v3.15: Play-mode helpers used to be on with no way to turn them off. They are
+  // preferences (not project settings) because they are about *editing*, and a
+  // preference must never change the game a player gets.
+  liveHud: { kind: 'bool', def: true, label: 'Play: show the live HUD (fps, objects, time)' },
+  debugPanel: { kind: 'bool', def: true, label: 'Play: show the Debug panel (breakpoints, watch, signals)' },
+  playFeedback: { kind: 'bool', def: true, label: 'Play: log clicks and fired events to the console' },
+  errorBar: { kind: 'bool', def: true, label: 'Play: show script errors in an on-screen bar' },
+  hitboxesInPlay: { kind: 'bool', def: false, label: 'Play: start with hitboxes visible' },
 };
 
 let cache = null;

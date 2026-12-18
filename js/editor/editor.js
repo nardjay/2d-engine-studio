@@ -1638,8 +1638,10 @@ export class Editor {
     if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur(); // Space must not re-click the Play button
     const runtime = new GameRuntime(this.project, {
       onError: message => {
+        // The console line is the record of what happened; the on-screen bar is a
+        // nudge and can be switched off in Settings → Editor.
         const bar = this._gameErrorBar;
-        if (bar) {
+        if (bar && getPref('errorBar') !== false) {
           bar.classList.remove('hidden');
           bar.appendChild(el('div', { text: '⚠ ' + message }));
         }
@@ -1647,19 +1649,22 @@ export class Editor {
       },
       onScene: () => { if (this._fitGame) this._fitGame(); },
       onEventFired: (event, trigger) => {
-        this.log(`Event "${event.name}" fired (${trigger})`, 'ok');
+        if (getPref('playFeedback') !== false) this.log(`Event "${event.name}" fired (${trigger})`, 'ok');
         this.events?.pushFeed?.(event, trigger);
       },
       onInteract: (obj) => {
-        // Console receipt only. The old green outline flashed literally ANY
-        // object (panels, backdrops…) which made Play mode feel like edit
-        // mode — scripts can still log() what they want.
+        // Console receipt only, and skippable: Settings → Editor → Play feedback.
+        // The old green outline flashed literally ANY object (panels, backdrops…)
+        // which made Play mode feel like edit mode — scripts can still log().
+        if (getPref('playFeedback') === false) return;
         const label = TYPE_DEFS[obj.type]?.label || obj.type;
         this.log(`Playing: clicked ${label} "${obj.name}"`, 'ok');
       },
     });
     this.runtime = runtime;
-    runtime.setHitboxDebug(this.showHitboxes);
+    // Either the toolbar toggle (F2) or the preference starts hitboxes visible;
+    // the toolbar toggle still wins for this session.
+    runtime.setHitboxDebug(this.showHitboxes || getPref('hitboxesInPlay') === true);
 
     if (windowed) {
       // Floating preview window (old behavior)
@@ -1754,42 +1759,49 @@ export class Editor {
   startHud(container) {
     this.stopHud();
     if (!container) return;
-    this._hud = el('div', { class: 'rt-hud' });
-    container.appendChild(this._hud);
+    const wantHud = getPref('liveHud') !== false;
+    const wantDebug = getPref('debugPanel') !== false;
+    if (!wantHud && !wantDebug) return; // both off: Play is just the game
+    if (wantHud) {
+      this._hud = el('div', { class: 'rt-hud' });
+      container.appendChild(this._hud);
+    }
     // Debug panel: conditional breakpoints + a live watch list. It sits next to
     // the HUD and only shows real state — no invented "line" breakpoints, since
     // scripts are compiled functions.
-    this._debugPanel = el('div', { class: 'rt-debug' });
-    const input = el('input', {
-      class: 'rt-debug-input', type: 'text', placeholder: 'break when…  e.g. Score > 10',
-      'aria-label': 'Breakpoint expression',
-      onkeydown: e => {
-        if (e.key !== 'Enter') return;
-        e.preventDefault();
-        e.stopPropagation();
-        this.addBreakpoint(input.value);
-        input.value = '';
-      },
-    });
-    input.addEventListener('keyup', e => e.stopPropagation());
-    this._debugInput = input;
-    this._debugPanel.append(
-      el('div', { class: 'rt-debug-head' }, [
-        el('span', { text: 'Debug' }),
-        el('button', { class: 'rt-debug-close', type: 'button', title: 'Hide the debug panel', text: '▾',
-          onclick: () => this._debugPanel.classList.toggle('collapsed') }),
-      ]),
-      input,
-      el('button', { class: 'btn rt-debug-set', type: 'button', text: 'Set breakpoint',
-        onclick: () => { this.addBreakpoint(input.value); input.value = ''; } }),
-      this._debugList = el('div', { class: 'rt-debug-list' }),
-      el('div', { class: 'rt-debug-sub', text: 'Watch' }),
-      this._debugWatch = el('div', { class: 'rt-debug-watch' }),
-      el('div', { class: 'rt-debug-sub', text: 'Signals' }),
-      this._signalList = el('div', { class: 'rt-signal-list' }),
-      this._signalFire = el('div', { class: 'rt-signal-fire' }),
-    );
-    container.appendChild(this._debugPanel);
+    if (wantDebug) this._debugPanel = el('div', { class: 'rt-debug' });
+    if (wantDebug) {
+      const input = el('input', {
+        class: 'rt-debug-input', type: 'text', placeholder: 'break when…  e.g. Score > 10',
+        'aria-label': 'Breakpoint expression',
+        onkeydown: e => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.addBreakpoint(input.value);
+          input.value = '';
+        },
+      });
+      input.addEventListener('keyup', e => e.stopPropagation());
+      this._debugInput = input;
+      this._debugPanel.append(
+        el('div', { class: 'rt-debug-head' }, [
+          el('span', { text: 'Debug' }),
+          el('button', { class: 'rt-debug-close', type: 'button', title: 'Hide the debug panel', text: '▾',
+            onclick: () => this._debugPanel.classList.toggle('collapsed') }),
+        ]),
+        input,
+        el('button', { class: 'btn rt-debug-set', type: 'button', text: 'Set breakpoint',
+          onclick: () => { this.addBreakpoint(input.value); input.value = ''; } }),
+        this._debugList = el('div', { class: 'rt-debug-list' }),
+        el('div', { class: 'rt-debug-sub', text: 'Watch' }),
+        this._debugWatch = el('div', { class: 'rt-debug-watch' }),
+        el('div', { class: 'rt-debug-sub', text: 'Signals' }),
+        this._signalList = el('div', { class: 'rt-signal-list' }),
+        this._signalFire = el('div', { class: 'rt-signal-fire' }),
+      );
+      container.appendChild(this._debugPanel);
+    }
     this.updateHud();
     // 4 Hz is enough to read, cheap enough not to matter
     this._hudTimer = setInterval(() => this.updateHud(), 250);
@@ -1804,7 +1816,7 @@ export class Editor {
   }
 
   renderDebugPanel(stats) {
-    if (!this._debugList) return;
+    if (!this._debugList || !this._debugWatch) return;
     clear(this._debugList);
     const active = this.runtime ? this.runtime._breakpoints : [];
     if (stats && stats.lastBreak) {
@@ -1949,18 +1961,21 @@ export class Editor {
   }
 
   updateHud() {
-    if (!this._hud) return;
-    if (!this.runtime) { this._hud.textContent = ''; return; }
+    // Either half can be switched off in Settings → Editor, so neither is assumed.
+    if (!this._hud && !this._debugPanel) return;
+    if (!this.runtime) { if (this._hud) this._hud.textContent = ''; return; }
     const s = this.runtime.stats();
-    this._hud.innerHTML = '';
-    this._hud.append(
-      el('span', { class: s.paused ? 'hud-pill hud-paused' : 'hud-pill', text: s.paused ? 'paused' : s.fps + ' fps' }),
-      el('span', { class: 'hud-item', text: s.objects + ' objects' }),
-      el('span', { class: 'hud-item', text: s.scripts + ' scripts' }),
-      el('span', { class: 'hud-item', text: s.values + ' vars' }),
-      el('span', { class: 'hud-item', text: 't ' + s.time + 's' }),
-      s.breakpoints ? el('span', { class: 'hud-item hud-bp', text: s.breakpoints + ' bp' }) : null,
-    );
+    if (this._hud) {
+      this._hud.innerHTML = '';
+      this._hud.append(
+        el('span', { class: s.paused ? 'hud-pill hud-paused' : 'hud-pill', text: s.paused ? 'paused' : s.fps + ' fps' }),
+        el('span', { class: 'hud-item', text: s.objects + ' objects' }),
+        el('span', { class: 'hud-item', text: s.scripts + ' scripts' }),
+        el('span', { class: 'hud-item', text: s.values + ' vars' }),
+        el('span', { class: 'hud-item', text: 't ' + s.time + 's' }),
+        s.breakpoints ? el('span', { class: 'hud-item hud-bp', text: s.breakpoints + ' bp' }) : null,
+      );
+    }
     this.renderDebugPanel(s);
   }
 

@@ -22,6 +22,10 @@
   <div id="toast-root"></div>
   <script type="module">
     import { createProject, normalizeProject, createObject } from '../js/model.js?test=editor-regressions-v1';
+    // No cache-buster here on purpose: the Editor imports './prefs.js', so a
+    // ?test= URL would give the test a *second* module instance with its own cache
+    // and setPref() would never reach the editor that is running.
+    import { setPref, getPref } from '../js/editor/prefs.js';
     import { Editor } from '../js/editor/editor.js?test=editor-regressions-v1';
     import { Workspace } from '../js/editor/workspace.js?test=editor-regressions-v1';
     import { EventsPanel } from '../js/editor/events.js?test=editor-regressions-v1';
@@ -799,6 +803,99 @@
         assert(hits.length === 1 && hits[0].textContent.includes('Joystick'), `search returned ${hits.length} rows`);
         [...modal.querySelectorAll('.modal-foot .btn')].forEach(b => b.click());
       } finally { cleanup(editor); }
+    });
+
+    /* --------------------------------- v3.15: Play helpers can be switched off */
+
+    await test('turning the HUD and Debug panel off leaves them out of Play', async () => {
+      const editor = openEditor();
+      try {
+        setPref('liveHud', false);
+        setPref('debugPanel', false);
+        editor.play();
+        const overlay = document.getElementById('runtime-overlay');
+        assert(editor.runtime, 'Play did not start');
+        assert(!overlay.querySelector('.rt-hud'), 'the live HUD rendered with its preference off');
+        assert(!overlay.querySelector('.rt-debug'), 'the Debug panel rendered with its preference off');
+        assert(!editor._hud && !editor._debugPanel,
+          `a hidden helper still holds a DOM node (hud=${editor._hud}, debug=${editor._debugPanel})`);
+        // the panel is back on the next Play once the preference is restored
+        setPref('liveHud', true);
+        setPref('debugPanel', true);
+        editor.stopRuntime();
+        editor.play();
+        // Play in the Game view appends the helpers to the game host, so assert on
+        // the live elements rather than on one container.
+        assert(editor._hud && editor._hud.isConnected, 'the HUD did not come back');
+        assert(editor._debugPanel && editor._debugPanel.isConnected, 'the Debug panel did not come back');
+        // and each one can be enabled on its own
+        setPref('liveHud', false);
+        editor.stopRuntime();
+        editor.play();
+        assert(!editor._hud && editor._debugPanel && editor._debugPanel.isConnected, 'debug-only Play is wrong');
+      } finally {
+        setPref('liveHud', true); setPref('debugPanel', true); setPref('playFeedback', true);
+        setPref('errorBar', true); setPref('hitboxesInPlay', false);
+        cleanup(editor);
+      }
+    });
+
+    await test('play feedback and the error bar follow their preferences', async () => {
+      const editor = openEditor(project => {
+        project.objects.push(createObject('button', project, { name: 'Boom', x: 20, y: 20, w: 80, h: 30, text: 'Boom' }));
+      });
+      try {
+        const lines = [];
+        const log = editor.log.bind(editor);
+        editor.log = (text, kind) => { lines.push(String(text)); log(text, kind); };
+        editor.play();
+        await new Promise(resolve => setTimeout(resolve, 80)); // mount happens on the next frame
+        const boom = editor.runtime.project.objects.find(o => o.name === 'Boom');
+        assert(editor.runtime.nodes.get(boom.id), 'the runtime mounted no node for the button');
+        // Drive the same callback the click pipeline calls, so this test is about
+        // the preference and not about hit-testing (the runtime suite owns that).
+        editor.runtime.opts.onInteract(boom);
+        assert(lines.some(line => line.includes('clicked')), `a click should be logged with feedback on (${lines.join(' | ')})`);
+
+        setPref('playFeedback', false);
+        lines.length = 0;
+        editor.runtime.opts.onInteract(boom);
+        assert(!lines.some(line => line.includes('clicked')), 'feedback was logged with the preference off');
+
+        // an error still reaches the console, but the on-screen bar is optional
+        const bar = editor._gameErrorBar;
+        assert(bar, 'the runtime overlay has no error bar');
+        setPref('errorBar', false);
+        bar.classList.add('hidden');
+        bar.textContent = '';
+        editor.runtime.onError('script exploded');
+        assert(bar.classList.contains('hidden'), 'the error bar showed with its preference off');
+        assert(lines.some(line => line.includes('script exploded')), 'the console lost the error');
+        setPref('errorBar', true);
+        editor.runtime.onError('second failure');
+        assert(!bar.classList.contains('hidden') && /second failure/.test(bar.textContent), 'the error bar did not come back');
+      } finally {
+        setPref('playFeedback', true); setPref('errorBar', true);
+        cleanup(editor);
+      }
+    });
+
+    await test('hitboxes can start visible from the preference', async () => {
+      const editor = openEditor();
+      try {
+        setPref('hitboxesInPlay', true);
+        editor.play();
+        await new Promise(resolve => setTimeout(resolve, 40));
+        assert(editor.runtime._hitboxDebug === true,
+          `Play ignored “start with hitboxes visible” (pref=${getPref('hitboxesInPlay')}, dbg=${editor.runtime._hitboxDebug})`);
+        setPref('hitboxesInPlay', false);
+        editor.stopRuntime();
+        editor.play();
+        assert(editor.runtime._hitboxDebug === false, 'hitboxes should be off by default in Play');
+      } finally {
+        setPref('hitboxesInPlay', false);
+        cleanup(editor);
+      }
     });
 
     const failed = results.some(result => result.startsWith('FAIL'));
