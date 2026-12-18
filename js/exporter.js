@@ -36,6 +36,7 @@ async function fetchEngineSources() {
     particles: 'js/runtime/particles.js',
     debugger: 'js/runtime/debugger.js',
     api: 'js/runtime/api.js',
+    signals: 'js/runtime/signals.js',
     luac: 'js/runtime/luac.js',
     runtime: 'js/runtime/runtime.js',
   };
@@ -117,6 +118,7 @@ ${sources.timers}
 ${sources.animation}
 ${sources.particles}
 ${sources.debugger}
+${sources.signals}
 ${sources.api}
 
 ${sources.luac}

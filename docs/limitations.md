@@ -1,6 +1,6 @@
 # Limitations, guarantees & lessons
 
-*Applies to v3.12 (December 2026).* This page is the honest boundary of the
+*Applies to v3.13 (December 2026).* This page is the honest boundary of the
 engine: hard numbers, what it deliberately cannot do, the scripting checklist
 that drove development, and the mistakes that shaped the codebase.
 
@@ -34,6 +34,8 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 | Largest time step | **0.004 s – 0.5 s** (default 0.1 s) | `js/model.js` (`maxDt`) |
 | Frame cap | **0 (uncapped) – 240 fps** | `js/runtime/runtime.js` (`startLoop`) |
 | Ready-made objects / snippets | **43** presets in 6 categories, **134** snippets in 14 | `js/editor/presets.js`, `js/editor/snippets.js` |
+| Custom modules | **40** per project, **synchronous** (no top-level `await`) | `js/model.js`, `js/runtime/runtime.js` (`requireModule`) |
+| Breakpoints / watches | `once` by default, hit history keeps **5**; up to **8** watch expressions, persisted per project | `js/runtime/debugger.js`, `js/editor/editor.js` |
 
 ## Measured performance (not claimed)
 
@@ -149,7 +151,7 @@ The list that drove the scripting system, with today's honest status.
 | 25 | Game update events | ✅ | Game → On update (`dt`, `time`) |
 | 26 | Value changed events | ✅ | `changed("Var")` edge check |
 | 27 | Custom events | ✅ | `on("name", fn)` / `fire("name", value)`; listeners drop on Reset |
-| 28 | Signals | ❌ | Same gap as 27; on the roadmap |
+| 28 | Signals | ✅ | `SignalBus` (`js/runtime/signals.js`): priority order, `once`, listener counts, a fire history; the play Debug panel lists every signal and can fire one with a payload |
 | 29 | Timers | ✅ | Timer objects, `timerStart/Stop/Set/Reset/Change`, `seconds` |
 | 30 | Delays | ✅ | `wait(1.5)` / `await wait(1.5)` — pauses only that script |
 | 31 | Random numbers | ✅ | `rand`, `randInt`, `chance`, `pick` |
@@ -170,12 +172,12 @@ The list that drove the scripting system, with today's honest status.
 | 46 | Debug printing | ✅ | `log()` → Console (Lua `print` maps to it) |
 | 47 | Warnings | ✅ | `warn()` → Console (orange) |
 | 48 | Error handling | ✅ | `try/catch`, Lua `pcall`/`error`; failing update scripts auto-disable |
-| 49 | Custom modules | ❌ | No `require()` — share code through the Game brain object |
-| 50 | Autocomplete | ✅ | `Ctrl+Space`: API, keywords, your variables and object names |
+| 49 | Custom modules | ✅ | `require("name")` over `project.modules` (Modules tab): cached per run, modules can require each other, circular and missing requires report a readable error. Synchronous — no top-level `await` in a module |
+| 50 | Autocomplete | ✅ | Opens itself after two letters (or `Ctrl+Space`): API signatures, your variables, objects, modules and snippets, each with its kind and a one-line signature; accepting `setText` leaves the caret inside the parentheses |
 | 51 | Syntax highlighting | ✅ | Real tokenizer, JS **and** Lua |
-| 52 | Code suggestions | ❌ | Snippet chips exist for JS; full suggestions not built |
-| 53 | Script debugger | ❌ | Console + auto-disable + error lines is today's tool |
-| 54 | Breakpoints | ❌ | Planned: pause loop, step frame, watch variables |
+| 52 | Code suggestions | ✅ | The same suggestion list inserts real code (`get("Score")`, `require("util")`, whole snippets), plus 134 snippets in a searchable panel |
+| 53 | Script debugger | ✅ | Pause/step, live HUD (fps, objects, scripts), console, a watch-expression editor (up to 8, persisted per project) evaluated against the breakpoint scope. Still **not** line-level stepping: scripts compile to functions |
+| 54 | Breakpoints | ✅ | Conditional breakpoints with enable/disable, hit counts, hit history and an opt-out of the fire-once default; hits pause the loop and report where |
 | 55 | Documentation | ✅ | `docs.html` + this folder, verified against source |
 
 ## Design guarantees

@@ -18,6 +18,7 @@ export class BottomPanel {
       ['variables', 'Variables', 'variable', 'Game variables — numbers/text/booleans your scripts read and write'],
       ['events', 'Events', 'layers', 'No-code event blocks (click → action). Prefer code? Use script children in the Explorer'],
       ['assets', 'Assets', 'folder', 'Imported images & sounds — drop files here'],
+      ['modules', 'Modules', 'code', 'Reusable code — require("name") from any script'],
       ['debug', 'Console', 'terminal', 'Runtime logs, warnings and errors'],
     ];
 

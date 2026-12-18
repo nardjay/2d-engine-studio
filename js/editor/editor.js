@@ -3,6 +3,7 @@ import { icon } from '../icons.js';
 import { normalizeProject, createProject, createObject, TYPE_DEFS, getObjectById, cloneObject } from '../model.js';
 import { PRESETS, PRESET_CATEGORIES, createFromPreset, searchPresets } from './presets.js';
 import { PREF_DEFS, allPrefs, setPref, resetPrefs, getPref } from './prefs.js';
+import { ModulesPanel } from './modules.js';
 import { History } from '../history.js';
 import { sliceRects, sliceImageToFrames, loadImage } from '../sheet.js';
 import { putProject } from '../storage.js';
@@ -199,6 +200,7 @@ export class Editor {
     this.assets = new AssetsPanel(el('div'), this);
     this.events = new EventsPanel(el('div'), this);
     this.variables = new VariablesPanel(el('div'), this);
+    this.modules = new ModulesPanel(el('div'), this);
     this.debug = new DebugPanel(el('div'), this);
     this.scriptEditor = new ScriptEditor(this.scriptHost, this);
     this.blocksEditor = new BlocksEditor(this);
@@ -206,6 +208,7 @@ export class Editor {
 
     this.bottom = new BottomPanel(this.bottomHost, this, {
       variables: this.variables,
+      modules: this.modules,
       events: this.events,
       assets: this.assets,
       debug: this.debug,
@@ -1744,7 +1747,11 @@ export class Editor {
       el('button', { class: 'btn rt-debug-set', type: 'button', text: 'Set breakpoint',
         onclick: () => { this.addBreakpoint(input.value); input.value = ''; } }),
       this._debugList = el('div', { class: 'rt-debug-list' }),
+      el('div', { class: 'rt-debug-sub', text: 'Watch' }),
       this._debugWatch = el('div', { class: 'rt-debug-watch' }),
+      el('div', { class: 'rt-debug-sub', text: 'Signals' }),
+      this._signalList = el('div', { class: 'rt-signal-list' }),
+      this._signalFire = el('div', { class: 'rt-signal-fire' }),
     );
     container.appendChild(this._debugPanel);
     this.updateHud();
@@ -1769,24 +1776,140 @@ export class Editor {
         text: `paused at "${stats.lastBreak.label}" (t ${stats.lastBreak.time}s)` }));
     }
     for (const bp of active) {
-      this._debugList.appendChild(el('div', { class: 'rt-debug-bp' }, [
-        el('span', { text: bp.expr }),
+      const enabled = el('input', { type: 'checkbox', title: 'Enable or disable this breakpoint' });
+      enabled.checked = bp.enabled !== false;
+      enabled.addEventListener('change', () => {
+        if (this.runtime) this.runtime.breakpoints.setEnabled(bp.id, enabled.checked);
+        this.updateHud();
+      });
+      this._debugList.appendChild(el('div', { class: 'rt-debug-bp' + (bp.enabled === false ? ' off' : '') }, [
+        enabled,
+        el('span', { class: 'rt-debug-expr', text: bp.expr, title: bp.once === false ? 'Repeating breakpoint' : 'Fires once, then removes itself' }),
+        bp.hits ? el('span', { class: 'rt-debug-hits', text: `×${bp.hits}` }) : null,
         el('button', { class: 'rt-debug-x', type: 'button', title: 'Remove', text: '×',
           onclick: () => { if (this.runtime) this.runtime.removeBreakpoint(bp.id); this.updateHud(); } }),
-      ]));
+      ].filter(Boolean)));
     }
+    if (!active.length) this._debugList.appendChild(el('div', { class: 'rt-debug-hint', text: 'No breakpoints. Type an expression above — e.g. Score > 10.' }));
     clear(this._debugWatch);
     if (!this.runtime) return;
-    const names = this.runtime.project.variables.slice(0, 8);
-    if (!names.length) return;
-    for (const v of names) {
-      const value = this.runtime.values.get(v.id);
-      const shown = typeof value === 'string' && value.length > 14 ? value.slice(0, 13) + '…' : String(value);
-      this._debugWatch.appendChild(el('div', { class: 'rt-debug-var' }, [
-        el('span', { class: 'rt-debug-name', text: v.name }),
-        el('span', { class: 'rt-debug-value', text: shown }),
-      ]));
+    for (const expression of this.watchExpressions()) {
+      const result = this.runtime.evaluate(expression);
+      const shown = result.ok
+        ? (typeof result.value === 'string' ? result.value : JSON.stringify(result.value))
+        : '⚠ ' + result.error;
+      const row = el('div', { class: 'rt-debug-var' }, [
+        el('span', { class: 'rt-debug-name', text: expression, title: 'Click to remove' }),
+        el('span', { class: result.ok ? 'rt-debug-value' : 'rt-debug-value bad', text: String(shown).slice(0, 24) }),
+      ]);
+      row.style.cursor = 'pointer';
+      row.title = 'Click to remove this watch';
+      row.addEventListener('click', () => this.removeWatch(expression));
+      this._debugWatch.appendChild(row);
     }
+    const watchInput = el('input', {
+      class: 'rt-debug-input', type: 'text', placeholder: 'watch…  e.g. Score * 2',
+      onkeydown: e => {
+        e.stopPropagation();
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        this.addWatch(watchInput.value);
+        watchInput.value = '';
+      },
+    });
+    watchInput.addEventListener('keyup', e => e.stopPropagation());
+    this._debugWatch.appendChild(watchInput);
+    // the first variables are still one click away when the list is empty
+    if (!this.watchExpressions().length) {
+      for (const v of this.runtime.project.variables.slice(0, 4)) {
+        const value = this.runtime.values.get(v.id);
+        this._debugWatch.appendChild(el('div', { class: 'rt-debug-var' }, [
+          el('span', { class: 'rt-debug-name', text: v.name }),
+          el('span', { class: 'rt-debug-value', text: String(value).slice(0, 24) }),
+        ]));
+      }
+    }
+    this.renderSignals();
+  }
+
+  /** Watch expressions, stored per project so they survive a reload. */
+  watchKey() {
+    return `2dengine-studio:watch:${this.project?.id || this.project?.name || 'project'}`;
+  }
+
+  watchExpressions() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(this.watchKey()) || '[]');
+      return Array.isArray(raw) ? raw.filter(x => typeof x === 'string').slice(0, 8) : [];
+    } catch { return []; }
+  }
+
+  addWatch(expression) {
+    const expr = String(expression || '').trim();
+    if (!expr) return;
+    const list = this.watchExpressions();
+    if (list.includes(expr)) return;
+    if (list.length >= 8) { toast('Eight watches is the limit — remove one first', 'warn'); return; }
+    const check = this.runtime ? this.runtime.evaluate(expr) : { ok: true };
+    if (!check.ok) { toast(`Watch rejected: ${check.error}`, 'error'); return; }
+    try { localStorage.setItem(this.watchKey(), JSON.stringify([...list, expr])); } catch { /* optional */ }
+    this.updateHud();
+    this.log(`Watching ${expr}`);
+  }
+
+  removeWatch(expression) {
+    try {
+      localStorage.setItem(this.watchKey(), JSON.stringify(this.watchExpressions().filter(x => x !== expression)));
+    } catch { /* optional */ }
+    this.updateHud();
+  }
+
+  /** Signals currently listened for, with counts, and a box that fires one. */
+  renderSignals() {
+    if (!this._signalList || !this.runtime) return;
+    clear(this._signalList);
+    clear(this._signalFire);
+    const signals = this.runtime.signalList();
+    if (!signals.length) {
+      this._signalList.appendChild(el('div', { class: 'rt-debug-hint', text: 'No listeners yet — on("name", fn) in a script registers one.' }));
+    } else {
+      for (const sig of signals) {
+        this._signalList.appendChild(el('div', { class: 'rt-debug-var' }, [
+          el('span', { class: 'rt-debug-name', text: sig.name }),
+          el('span', { class: 'rt-debug-value', text: `${sig.count} listener${sig.count === 1 ? '' : 's'}` }),
+        ]));
+      }
+    }
+    const recent = this.runtime.signals.recentNames(6);
+    const valueInput = el('input', {
+      class: 'rt-debug-input rt-signal-value', type: 'text',
+      placeholder: 'value (optional)', title: 'Optional payload: numbers and true/false are typed, anything else is a string',
+    });
+    valueInput.addEventListener('keyup', e => e.stopPropagation());
+    const input = el('input', {
+      class: 'rt-debug-input', type: 'text', list: 'rt-signal-names',
+      placeholder: recent.length ? `fire…  e.g. ${recent[0]}` : 'fire a signal…',
+      onkeydown: e => {
+        e.stopPropagation();
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const name = input.value.trim();
+        if (!name) return;
+        const raw = valueInput.value.trim();
+        const payload = raw === ''
+          ? undefined
+          : (/^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : (raw === 'true' ? true : (raw === 'false' ? false : raw)));
+        const delivered = raw === '' ? this.runtime.signals.fire(name) : this.runtime.fireSignal(name, payload);
+        this.log(`Fired “${name}” → ${delivered} listener(s)`, delivered ? 'info' : 'warn');
+        this.updateHud();
+      },
+    });
+    input.addEventListener('keyup', e => e.stopPropagation());
+    const names = el('datalist', { id: 'rt-signal-names' });
+    for (const name of [...new Set([...recent, ...signals.map(sig => sig.name)])]) {
+      names.appendChild(el('option', { value: name }));
+    }
+    this._signalFire.append(input, valueInput, names);
   }
 
   updateHud() {

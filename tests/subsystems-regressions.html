@@ -285,6 +285,40 @@
       assert(apart === false, 'a gap of 1px must not report touching');
     });
 
+    await test('signals deliver in priority order, once only, and isolate a throwing listener', async () => {
+      const { SignalBus } = await import('../js/runtime/signals.js');
+      const errors = [];
+      const bus = new SignalBus({ onError: m => errors.push(m) });
+      const order = [];
+      bus.on('hit', () => order.push('low'), { priority: 0 });
+      bus.on('hit', () => order.push('high'), { priority: 10 });
+      bus.on('hit', () => order.push('mid'), { priority: 5 });
+      assert(bus.fire('hit', 1) === 3, 'all three listeners should run');
+      assert(order.join(',') === 'high,mid,low', `wrong order: ${order.join(',')}`);
+      let calls = 0;
+      bus.once('boot', () => { calls++; });
+      bus.fire('boot');
+      bus.fire('boot');
+      assert(calls === 1, `once listener ran ${calls} times`);
+      bus.on('boom', () => { throw new Error('listener blew up'); });
+      let after = 0;
+      bus.on('boom', () => { after++; }, { priority: -1 });
+      const delivered = bus.fire('boom');
+      assert(delivered === 2 && after === 1, 'a throwing listener stopped the ones after it');
+      assert(errors.length === 1 && /listener blew up/.test(errors[0]), `error not reported: ${errors}`);
+      assert(bus.listenerCount('hit') === 3, `listenerCount ${bus.listenerCount('hit')}`);
+      assert(bus.names().some(n => n.name === 'hit' && n.count === 3), 'names() does not describe the bus');
+      const off = bus.on('temp', () => {});
+      off(); off(); // idempotent
+      assert(bus.listenerCount('temp') === 0, 'unsubscribe left a listener behind');
+      const seen = [];
+      const killA = bus.on('sweep', () => { seen.push('a'); killA(); });
+      bus.on('sweep', () => seen.push('b'));
+      bus.fire('sweep');
+      assert(seen.join(',') === 'a,b', `delivery snapshot broken: ${seen.join(',')}`);
+      assert(bus.recentNames(3).includes('sweep'), 'recentNames() lost the fired signal');
+    });
+
     /* --------------------------------------------------------------- report */
 
     const failed = results.filter(r => r.startsWith('FAIL'));

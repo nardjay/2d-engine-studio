@@ -1627,6 +1627,91 @@
         'old projects did not receive the new defaults');
     });
 
+    await test('a listener registered in onStart drives another object, and the editor can fire signals', async () => {
+      const project = createProject('signal runtime');
+      project.variables.push({ id: 'hp-id', name: 'HP', type: 'number', value: 10 });
+      project.objects.push({ id: 'hud-id', type: 'text', name: 'HUD', scene: 'main', x: 0, y: 0, w: 100, h: 20, text: 'HP' });
+      project.scripts.onStart = 'on("damage", amount => set("HP", get("HP") - amount), { priority: 5 });';
+      project.objects[0].codeScripts = [{ id: 's1', name: 'Hit', hook: 'update', code: 'if (time > 0.05 && !self._fired) { self._fired = true; fire("damage", 4); }' }];
+      const runtime = new GameRuntime(normalizeProject(project));
+      const el = host();
+      try {
+        runtime.mount(el);
+        await new Promise(r => setTimeout(r, 160));
+        assert(runtime.values.get('hp-id') === 6, `HP is ${runtime.values.get('hp-id')} instead of 6`);
+        assert(runtime.signalList().some(s => s.name === 'damage' && s.count === 1), 'signalList() misses the listener');
+        assert(runtime.fireSignal('damage', 1) === 1, 'fireSignal from the editor delivered nothing');
+        assert(runtime.values.get('hp-id') === 5, 'the editor-triggered signal did not reach the listener');
+        assert(runtime.signals.recentNames(4).includes('damage'), 'recentNames() lost the fired signal');
+      } finally { runtime.destroy(); el.remove(); }
+    });
+
+    await test('custom modules run once, share exports, and report missing/circular requires', async () => {
+      const project = createProject('module regression');
+      project.variables.push({ id: 'out-id', name: 'Out', type: 'number', value: 0 });
+      project.modules.push(
+        { id: 'm-util', name: 'util', code: 'exports.twice = n => n * 2;\nexports.label = "util";' },
+        { id: 'm-nested', name: 'nested', code: 'module.exports = require("util").twice(10);' },
+        { id: 'm-loop-a', name: 'loopA', code: 'module.exports = require("loopB");' },
+        { id: 'm-loop-b', name: 'loopB', code: 'module.exports = require("loopA");' },
+        { id: 'm-broken', name: 'broken', code: 'throw new Error("module blew up");' },
+      );
+      project.scripts.onStart = [
+        'set("Out", require("util").twice(21));',
+        'log(require("nested"));',
+      ].join('\n');
+      const errors = [];
+      const runtime = new GameRuntime(normalizeProject(project), { onError: e => errors.push(String(e.message || e)) });
+      const el = host();
+      try {
+        runtime.mount(el);
+        await new Promise(r => setTimeout(r, 120));
+        assert(runtime.values.get('out-id') === 42, `require() returned the wrong module: Out = ${runtime.values.get('out-id')}`);
+        assert(!errors.length, `module run reported: ${errors[0]}`);
+        assert(runtime.requireModule('nested') === 20, 'a module cannot require another module');
+        assert(runtime.requireModule('util') === runtime.requireModule('util'), 'modules are re-executed instead of cached');
+        const missing = (() => { try { runtime.requireModule('nope'); return null; } catch (e) { return e.message; } })();
+        assert(missing && /no module with that name/.test(missing) && /util/.test(missing),
+          `missing module message is unhelpful: ${missing}`);
+        const circular = (() => { try { runtime.requireModule('loopA'); return null; } catch (e) { return e.message; } })();
+        assert(circular && /circular/.test(circular), `circular require not reported: ${circular}`);
+        const broken = (() => { try { runtime.requireModule('broken'); return null; } catch (e) { return e.message; } })();
+        assert(broken && /module "broken": module blew up/.test(broken), `module error not wrapped: ${broken}`);
+        const before = runtime.requireModule('util');
+        runtime.reset();
+        // a new run re-executes the module: the exports object is a new one
+        assert(runtime.requireModule('util') !== before, 'Reset reused the compiled module from the previous run');
+      } finally { runtime.destroy(); el.remove(); }
+    });
+
+    await test('the debugger watches expressions and repeating breakpoints keep firing', async () => {
+      const project = createProject('debugger upgrade');
+      project.variables.push({ id: 'score-id', name: 'Score', type: 'number', value: 0 });
+      const runtime = new GameRuntime(normalizeProject(project));
+      const el = host();
+      try {
+        runtime.mount(el);
+        runtime.values.set('score-id', 7);
+        const doubled = runtime.evaluate('Score * 2');
+        assert(doubled.ok && doubled.value === 14, `evaluate gave ${JSON.stringify(doubled)}`);
+        const typo = runtime.evaluate('Score *');
+        assert(!typo.ok && typo.error, 'a broken watch expression must report, not throw');
+        const repeat = runtime.addBreakpoint('Score > 5', 'high score', { once: false });
+        const once = runtime.addBreakpoint('Score > 100', 'never', { once: true });
+        assert(repeat && once, 'breakpoints were not registered');
+        const first = runtime.checkBreakpoints();
+        assert(first && first.label === 'high score' && runtime.paused === true, 'the repeating breakpoint did not pause the run');
+        assert(runtime.breakpoints.items.some(bp => bp.id === repeat.id), 'a repeating breakpoint removed itself');
+        runtime.breakpoints.setEnabled(repeat.id, false);
+        runtime.resume();
+        assert(runtime.checkBreakpoints() === null, 'a disabled breakpoint still fired');
+        runtime.breakpoints.setEnabled(repeat.id, true);
+        const second = runtime.checkBreakpoints();
+        assert(second && second.hits === 2, `hit count is ${second && second.hits}`);
+        assert(runtime.breakpoints.hits.length >= 2, 'the hit history is not recorded');
+      } finally { runtime.destroy(); el.remove(); }
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';

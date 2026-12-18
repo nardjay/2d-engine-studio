@@ -1,6 +1,50 @@
 import { el, clear, contextMenu, toast, confirmDialog } from '../ui.js';
 import { BLOCKS_HEADER } from './blocks.js';
-import { SNIPPET_CATEGORIES, searchSnippets } from './snippets.js';
+import { SNIPPET_CATEGORIES, SNIPPETS, searchSnippets } from './snippets.js';
+
+/**
+ * One-line signatures for the scripting API — the source of the autocomplete
+ * "detail" column. Kept next to the editor rather than imported from the runtime
+ * so it can describe intent ("pauses the game") and not just arity.
+ */
+const API_SIGNATURES = {
+  get: 'get("Name") → value', set: 'set("Name", value)', add: 'add("Name", n)',
+  subtract: 'subtract("Name", n)', multiply: 'multiply("Name", n)', increase: 'increase("Name")',
+  decrease: 'decrease("Name")', toggleVar: 'toggleVar("Name")',
+  obj: 'obj("Name") → object', objects: 'objects() → all', tagged: 'tagged("tag")',
+  hide: 'hide("Name")', show: 'show("Name")', toggleVisible: 'toggleVisible("Name")',
+  setText: 'setText(sel, "text")', moveTo: 'moveTo(sel, x, y)', moveBy: 'moveBy(sel, dx, dy)',
+  setSize: 'setSize(sel, w, h)', setProperty: 'setProperty(sel, key, value)',
+  setColor: 'setColor(sel, "#hex")', setTextColor: 'setTextColor(sel, "#hex")',
+  setOpacity: 'setOpacity(sel, 0…1)', setVideo: 'setVideo(sel, src)',
+  bring: 'bring(sel, "front")', spawn: 'spawn("type", {x, y})', spawnPrefab: 'spawnPrefab("Name", x, y)',
+  destroy: 'destroy(sel)', setTile: 'setTile(map, col, row, id)', tileAt: 'tileAt(map, col, row)',
+  timerStart: 'timerStart("Clock")', timerStop: 'timerStop("Clock")', timerSet: 'timerSet("Clock", s)',
+  timerReset: 'timerReset("Clock")', timerChange: 'timerChange("Clock", delta)',
+  beep: 'beep(freq, ms)', wait: 'await wait(seconds)', play: 'play("Sound")',
+  vars: 'vars() → { name: value }', changed: 'changed("Name")',
+  rand: 'rand(min, max)', randInt: 'randInt(min, max)', chance: 'chance(0…1)', pick: 'pick([…])',
+  clamp: 'clamp(v, min, max)', key: 'key("ArrowLeft")', pressed: 'pressed("space")',
+  touching: 'touching("Name")', hitbox: 'hitbox("Name")', pointIn: 'pointIn("Name", x, y)',
+  setHitbox: 'setHitbox("Name", "rect")', clone: 'clone("Name")',
+  gotoScene: 'gotoScene("Level 2")', currentScene: 'currentScene()', nextScene: 'nextScene()',
+  previousScene: 'previousScene()', restart: 'restart()',
+  save: 'save(slot, data)', load: 'load(slot)', hasSave: 'hasSave(slot)', clearSave: 'clearSave(slot)',
+  on: 'on("name", fn, {priority})', once: 'once("name", fn)', off: 'off("name", fn)',
+  fire: 'fire("name", value)', signalCount: 'signalCount("name")', signals: 'signals() → list',
+  recentSignals: 'recentSignals(limit)', require: 'require("module")',
+  log: 'log(…)', warn: 'warn(…)', error: 'error("msg")', pcall: 'pcall(fn)',
+  cam: 'cam.follow(sel)', emit: 'emit("name", n)', view: 'view() → {width, height}',
+  pushApart: 'pushApart(a, b)', resolveCollisions: 'resolveCollisions()',
+  setSolid: 'setSolid(sel, true)', pauseGame: 'pauseGame()', resumeGame: 'resumeGame()',
+  isPaused: 'isPaused()', dragging: 'dragging("Name")', pointerCount: 'pointerCount()',
+  pointer: 'pointer(i)', objectAt: 'objectAt(x, y)', setFrame: 'setFrame("Name", i)',
+  nextFrame: 'nextFrame("Name")', prevFrame: 'prevFrame("Name")', playAnim: 'playAnim("Name")',
+  stopAnim: 'stopAnim("Name")', frameOf: 'frameOf("Name")', frameCount: 'frameCount("Name")',
+  len: 'len(list)', cancel: 'cancel()', mouse: 'mouse.x / mouse.y / mouse.down',
+  self: 'self — this object', other: 'other — the trigger partner', dt: 'dt — seconds this frame',
+  time: 'time — seconds since start',
+};
 
 const HOOKS = [
   ['update', 'Every frame'],
@@ -328,20 +372,39 @@ export class ScriptEditor {
     // autocomplete popup over the textarea
     const ac = {
       isOpen: false, items: [], idx: 0, popup: null,
-      words() {
-        const api = ['get', 'set', 'add', 'subtract', 'multiply', 'increase', 'decrease', 'toggleVar',
-          'obj', 'objects', 'hide', 'show', 'toggleVisible', 'setText', 'moveTo', 'moveBy', 'setSize',
-          'setProperty', 'setColor', 'setTextColor', 'setOpacity', 'setVideo', 'bring', 'spawn', 'destroy', 'clone',
-          'timerStart', 'timerStop', 'timerSet', 'beep', 'wait', 'play', 'save', 'load', 'changed',
-          'touching', 'hitbox', 'pointIn', 'setHitbox', 'gotoScene', 'currentScene', 'nextScene', 'previousScene', 'key', 'pressed', 'rand', 'randInt', 'chance', 'pick',
-          'hasSave', 'clearSave',
-          'clamp', 'vars', 'log', 'warn', 'error', 'pcall', 'cancel', 'self', 'dt', 'time'];
+      /**
+       * Suggestions, not a word list. Each entry knows its kind and the text it
+       * inserts, so picking `setText` leaves you inside the parentheses, picking a
+       * variable inserts get("Score"), and picking a module inserts require("util").
+       */
+      entries() {
+        const out = [];
+        const seen = new Set();
+        const push = (label, kind, detail, insert) => {
+          if (seen.has(label)) return;
+          seen.add(label);
+          out.push({ label, kind, detail: detail || '', insert: insert ?? label });
+        };
+        // 1. what is local to this project
+        for (const v of project.variables) push(v.name, 'var', 'get("' + v.name + '")', `get("${v.name}")`);
+        for (const o of project.objects) {
+          if (o.id === obj.id) continue;
+          push(o.name, 'object', 'obj("' + o.name + '")', `obj("${o.name}")`);
+        }
+        for (const m of project.modules || []) push(m.name, 'module', 'require("' + m.name + '")', `require("${m.name}")`);
+        // 2. the script API, with a one-line signature each
+        for (const [name, sig] of Object.entries(API_SIGNATURES)) {
+          if (isLua() && name === 'require') continue;
+          push(name, 'api', sig, name + '()');
+        }
+        // 3. keywords
         const langs = isLua()
           ? ['if', 'then', 'elseif', 'else', 'end', 'for', 'while', 'repeat', 'until', 'do', 'local', 'function', 'return', 'and', 'or', 'not', 'nil', 'true', 'false', 'ipairs', 'pairs', 'print']
           : ['if', 'else', 'for', 'while', 'function', 'return', 'const', 'let', 'await'];
-        const vars = project.variables.map(v => v.name);
-        const objs = project.objects.map(o => o.name);
-        return [...new Set([...api, ...langs, ...vars, ...objs])];
+        for (const k of langs) push(k, 'keyword', '', k);
+        // 4. snippets by name — picking one inserts the whole snippet
+        for (const snip of SNIPPETS) push(snip.name, 'snippet', snip.cat, snip.code);
+        return out;
       },
       prefix() {
         const upto = area.value.slice(0, area.selectionStart);
@@ -350,7 +413,9 @@ export class ScriptEditor {
       },
       open() {
         const pfx = this.prefix().toLowerCase();
-        this.items = this.words().filter(w => w.toLowerCase().startsWith(pfx) && w !== this.prefix());
+        this.items = this.entries()
+          .filter(entry => entry.label.toLowerCase().startsWith(pfx) && entry.label !== this.prefix())
+          .slice(0, 40);
         if (!this.items.length) return;
         this.idx = 0;
         this.popup = el('div', { class: 'ac-popup' });
@@ -368,11 +433,15 @@ export class ScriptEditor {
       },
       render() {
         this.popup.innerHTML = '';
-        this.items.slice(0, 8).forEach((w, i) => {
+        this.items.slice(0, 8).forEach((entry, i) => {
           this.popup.appendChild(el('div', {
-            class: 'ac-item' + (i === this.idx ? ' sel' : ''), text: w,
+            class: 'ac-item ac-' + entry.kind + (i === this.idx ? ' sel' : ''),
             onmousedown: ev => { ev.preventDefault(); this.idx = i; this.accept(); },
-          }));
+          }, [
+            el('span', { class: 'ac-label', text: entry.label }),
+            el('span', { class: 'ac-detail', text: entry.detail }),
+            el('span', { class: 'ac-kind', text: entry.kind }),
+          ]));
         });
       },
       close() {
@@ -381,15 +450,19 @@ export class ScriptEditor {
         this.popup = null;
       },
       accept() {
-        const word = this.items[this.idx];
-        if (!word) { this.close(); return; }
+        const entry = this.items[this.idx];
+        if (!entry) { this.close(); return; }
         const pfx = this.prefix();
         const s = area.selectionStart;
-        area.value = area.value.slice(0, s - pfx.length) + word + area.value.slice(s);
-        area.selectionStart = area.selectionEnd = s - pfx.length + word.length;
+        const text = entry.insert;
+        // put the caret inside the parentheses when the insert ends in "()"
+        const inside = text.endsWith('()') ? text.length - 1 : text.length;
+        area.value = area.value.slice(0, s - pfx.length) + text + area.value.slice(s);
+        area.selectionStart = area.selectionEnd = s - pfx.length + inside;
         this.close();
         area.focus();
         syncHl();
+        script.code = area.value;
       },
       handleKey(k) {
         const n = Math.min(8, this.items.length);
@@ -399,12 +472,18 @@ export class ScriptEditor {
         this.render();
       },
     };
+    this._ac = ac; // exposed for tests and for future "insert suggestion" UI
     area.addEventListener('blur', () => ac.close());
     let typing = false;
     area.addEventListener('input', () => {
       if (typing) return;
       typing = true;
       requestAnimationFrame(() => { typing = false; script.code = area.value; });
+      // suggestions open themselves once two letters are typed; Esc closes, and
+      // typing again re-opens — Ctrl+Space still works with an empty prefix
+      if (ac.isOpen) return;
+      const pfx = ac.prefix();
+      if (pfx.length >= 2) ac.open();
     });
     this.area = area;
     wrap.appendChild(seWrap);

@@ -19,6 +19,11 @@ export function createScriptApi(runtime, selfObj, extra = {}) {
     return v;
   };
   const markDirty = () => { runtime.dirty = true; };
+  // `extra` is how a module gets its own `module`/`exports`; scripts get neither
+  const moduleScope = {
+    require: name => runtime.requireModule(name),
+    ...(extra.module ? { module: extra.module, exports: extra.exports } : {}),
+  };
   const live = o => new Proxy(o, {
     set(target, prop, value) {
       target[prop] = NUMBER_PROPS.has(prop) ? toNumber(value, target[prop]) : value;
@@ -340,34 +345,23 @@ export function createScriptApi(runtime, selfObj, extra = {}) {
       markDirty();
       return o.solid;
     },
-    /* --- event bus (v3.5) --- */
-    /** Listen for fire(name, value): returns an unsubscribe function. */
-    on: (name, fn) => {
-      const key = String(name ?? '');
-      if (typeof fn !== 'function') return () => {};
-      if (!runtime._listeners.has(key)) runtime._listeners.set(key, new Set());
-      runtime._listeners.get(key).add(fn);
-      return () => { const set = runtime._listeners.get(key); if (set) set.delete(fn); };
-    },
-    off: (name, fn) => {
-      const set = runtime._listeners.get(String(name ?? ''));
-      if (set) set.delete(fn);
-    },
+    /* --- signals (v3.13: priority, once, introspection — see runtime/signals.js) --- */
+    /**
+     * Listen for fire(name, value). Returns an unsubscribe function.
+     * `on(name, fn, { priority: 10 })` runs earlier than lower priorities;
+     * `on(name, fn, { once: true })` (or `once(name, fn)`) runs a single time.
+     */
+    on: (name, fn, options) => runtime.signals.on(name, fn, options || {}),
+    once: (name, fn, options) => runtime.signals.once(name, fn, options || {}),
+    off: (name, fn) => runtime.signals.off(name, fn),
     /** Broadcast to every listener; a throwing listener is reported, not fatal. */
-    fire: (name, ...args) => {
-      const set = runtime._listeners.get(String(name ?? ''));
-      if (!set || !set.size) return 0;
-      let called = 0;
-      const report = err => runtime.onError(`event "${name}": ${err && err.message ? err.message : err}`);
-      for (const fn of [...set]) {
-        called++;
-        try {
-          const result = fn(...args);
-          if (result && typeof result.then === 'function') result.catch(report);
-        } catch (err) { report(err); }
-      }
-      return called;
-    },
+    fire: (name, ...args) => runtime.signals.fire(name, ...args),
+    /** How many handlers listen for a signal. */
+    signalCount: name => runtime.signals.listenerCount(name),
+    /** Every signal with listeners: [{ name, count }]. */
+    signals: () => runtime.signals.names(),
+    /** Names that fired most recently, newest first. */
+    recentSignals: limit => runtime.signals.recentNames(limit),
     /* --- drag & multitouch (v3.5) --- */
     /** True while a finger/mouse holds this object (the press must start on its hitbox). */
     dragging: sel => runtime.isDragging(api.obj(sel)),
@@ -432,6 +426,7 @@ export function createScriptApi(runtime, selfObj, extra = {}) {
     cancel: extra.cancel || (() => {}),
     dt: extra.dt ?? 0,
     time: extra.time ?? runtime.time,
+    ...moduleScope,
   };
   return api;
 }

@@ -4,6 +4,56 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.13] — 2026-12-18
+
+Part 2 of 2: the four scripting rows that were still ❌ in the audit — signals,
+custom modules, code suggestions and the debugger — now have working
+implementations behind them, each covered by tests that run in this repository.
+
+### Added
+
+- **`js/runtime/signals.js` — a signal bus with rules.** `on(name, fn, { priority })`
+  delivers in priority order (insertion order breaks ties), `once(name, fn)` runs
+  exactly one time even under re-entrant fires, `off`/`unsubscribe` is idempotent,
+  and a throwing listener is reported and skipped instead of silencing the ones
+  after it. `listenerCount()`, `names()` and a fire history make the bus
+  inspectable; the play **Debug** panel lists every live signal and fires one with
+  an optional typed payload.
+- **Custom modules** — `project.modules` plus a **Modules** tab in the bottom dock.
+  Any script calls `const util = require("util")`; the module body runs once per
+  Play in the same sandbox as a script and returns `module.exports`. Modules can
+  require modules (cached, so one exports object per run), a missing name lists
+  what *is* available, a circular chain names the loop, and a throwing module is
+  wrapped with its own name. Renaming a module rewrites every `require()` call it
+  had. Synchronous by design — no top-level `await` inside a module.
+- **Real code suggestions** in the script editor: API entries carry a one-line
+  signature, project variables insert `get("Score")`, objects insert `obj("Name")`,
+  modules insert `require("util")`, and snippet names insert the whole snippet.
+  Suggestions open after two letters (or `Ctrl+Space`) and accepting a call puts
+  the caret inside the parentheses.
+- **Debugger upgrades** — breakpoints can be disabled without deleting, count their
+  hits and keep the last five in a history, and `addBreakpoint(expr, label, { once:
+  false })` keeps a breakpoint armed instead of consuming it. A watch-expression
+  editor (up to eight per project, persisted in localStorage) evaluates anything —
+  `HP * 2`, `objects`, `time` — against the breakpoint scope and shows errors
+  inline.
+
+### Changed
+
+- The runtime's old `_listeners` Map is now a read-only view over the signal bus,
+  so older call sites and tests still count listeners correctly.
+- `sig`/signature list, module cache and watch list are all reset with the run:
+  a Reset never carries listeners or compiled modules from the dead session.
+
+### Honest limits
+
+- Script debugging is still **conditional, not line-level**: scripts compile to
+  functions, so a breakpoint stops the loop on the frame a condition becomes true;
+  there is no per-line stepping and no call stack. The row in
+  [limitations.md](docs/limitations.md) says so.
+- Module bodies are synchronous; `require()` returns a value, so a module cannot
+  `await` at the top level.
+
 ## [3.12] — 2026-12-18
 
 The "fewer blank pages" release: a ready-made object library, 134 code snippets,

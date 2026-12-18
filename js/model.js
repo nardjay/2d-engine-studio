@@ -232,6 +232,7 @@ export function createProject(name = 'Untitled Game') {
     updatedAt: now,
     settings: { width: 960, height: 600, background: '#12161f', showGrid: true, gridSize: 10, snap: true, volume: 1, gravityScale: 1, startScene: '', worldWidth: 0, worldHeight: 0, showFps: false, frameCap: 0, timeScale: 1, maxDt: 0.1, physicsEnabled: true, autoPauseOnBlur: true },
     scripts: { onStart: '', onUpdate: '', onClick: '', onKey: '', onScene: '' },
+    modules: [],
     scenes: [{ id: 'main', name: 'main', width: 960, height: 600, background: '#12161f' }],
     groups: [],
     variables: [],
@@ -388,6 +389,20 @@ export function normalizeProject(raw) {
   project.favorite = project.favorite === true;
   project.folder = typeof project.folder === 'string' ? project.folder.slice(0, 40) : '';
   project.color = /^#[0-9a-f]{6}$/i.test(project.color || '') ? project.color : '';
+
+  // custom modules (v3.13): named pieces of code that scripts pull in with
+  // require("name"). Synchronous on purpose — require() returns a value.
+  project.modules = Array.isArray(project.modules)
+    ? project.modules
+        .filter(m => m && typeof m === 'object')
+        .slice(0, 40)
+        .map(m => ({
+          id: m.id || uid('mod'),
+          name: String(m.name || 'module').slice(0, 40),
+          code: String(m.code ?? '').slice(0, 200000),
+          lang: m.lang === 'lua' ? 'lua' : 'js',
+        }))
+    : [];
 
   // prefabs (v3.6): named object templates that instances can be re-synced from
   project.prefabs = Array.isArray(project.prefabs)
