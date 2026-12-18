@@ -229,6 +229,35 @@
       }
     });
 
+
+    await test('hitbox overlay and inspector stay in sync with the object', async () => {
+      const editor = openEditor(project => {
+        project.objects[0].kind = 'star';
+        project.objects[0].w = 100;
+        project.objects[0].h = 100;
+      });
+      try {
+        editor.setSelection(['a-id']);
+        editor.toggleHitboxes(true);
+        const svg = editor.workspace.hitboxLayer.querySelector('svg');
+        assert(svg, 'F2 did not build the hitbox overlay');
+        assert(svg.querySelectorAll('polygon').length >= 1, 'no polygon outline for the star');
+        assert(editor.workspace.hitboxLayer.style.display !== 'none', 'overlay stayed hidden while enabled');
+        editor.toggleHitboxes(false);
+        assert(!editor.workspace.hitboxLayer.querySelector('svg'), 'overlay survived being switched off');
+
+        const obj = editor.project.objects.find(o => o.id === 'a-id');
+        editor.updateObject(obj.id, { hitShape: 'circle', hitW: 20, hitH: 20, hitOffsetX: 5, hitboxRotate: true });
+        assert(obj.hitShape === 'circle' && obj.hitW === 20 && obj.hitOffsetX === 5 && obj.hitboxRotate === true,
+          'hitbox fields did not reach the object');
+        editor.inspector.render();
+        assert(editor.inspector.host.textContent.includes('Hitbox'), 'inspector is missing the Hitbox section');
+        assert(editor.inspector.host.textContent.includes('circle'), 'inspector does not summarise the resolved shape');
+      } finally {
+        cleanup(editor);
+      }
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';

@@ -2,6 +2,7 @@ import { el, iconBtn } from '../ui.js';
 import { buildObjectElement, createRenderContext, objTransform } from '../render.js';
 import { clamp, toNumber } from '../util.js';
 import { icon } from '../icons.js';
+import { hitboxOf, hitboxElement, hitboxColor, createHitboxSvg } from '../hitbox.js';
 
 const SNAP_THRESHOLD = 6; // in stage px
 
@@ -34,6 +35,7 @@ export class Workspace {
     this.panX = 60;
     this.panY = 40;
     this.selection = new Set();
+    this.showHitboxes = false;
     this.nodes = new Map();
     this.objectsById = new Map();
     this.renderContext = null;
@@ -70,10 +72,14 @@ export class Workspace {
     this.wrap = el('div', { class: 'ws-wrap' });
     this.stage = el('div', { class: 'ws-stage' });
     this.selectionLayer = el('div', { class: 'ws-selection' });
+    this.hitboxLayer = el('div', {
+      class: 'ws-hitboxes',
+      style: { position: 'absolute', left: '0', top: '0', pointerEvents: 'none', zIndex: '10002', display: 'none' },
+    });
     this.guideLayer = el('div', { style: { position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '10001' } });
     this.marqueeNode = null;
 
-    this.stage.appendChild(this.selectionLayer);
+    this.stage.append(this.selectionLayer, this.hitboxLayer);
     this.wrap.append(this.stage, this.guideLayer);
     this.viewport.appendChild(this.wrap);
     this.host.append(this.toolbar, this.viewport);
@@ -186,6 +192,7 @@ export class Workspace {
     }
     this.stage.insertBefore(fragment, this.selectionLayer);
     this.renderSelection();
+    this.renderHitboxOverlay();
   }
 
   updateNode(objectId) {
@@ -208,6 +215,7 @@ export class Workspace {
       node.style.opacity = obj.opacity ?? 1;
       node.style.visibility = obj.visible === false ? 'hidden' : '';
       if (this.selection.has(objectId)) this.renderSelection();
+      if (this.showHitboxes) this.renderHitboxOverlay();
       return;
     }
     const fresh = buildObjectElement(obj, this.renderContext || createRenderContext(this.editor.project));
@@ -215,6 +223,7 @@ export class Workspace {
     node.replaceWith(fresh);
     this.nodes.set(objectId, fresh);
     if (this.selection.has(objectId)) this.renderSelection();
+    if (this.showHitboxes) this.renderHitboxOverlay();
   }
 
   applyGrid() {
@@ -270,7 +279,47 @@ export class Workspace {
         this.selectionLayer.appendChild(node);
       }
     }
+    // Selected objects always show their hitbox, so shrinking/offsetting it is
+    // visible while you edit instead of only at runtime.
+    if (selected.length && !this.showHitboxes) {
+      const w = this.viewW || this.stage.clientWidth || 1;
+      const h = this.viewH || this.stage.clientHeight || 1;
+      const svg = createHitboxSvg(w, h, { className: 'ws-sel-hitbox' });
+      for (const obj of selected) {
+        svg.appendChild(hitboxElement(hitboxOf(obj), { color: '#ffd76e', width: 1, dash: '5 4' }));
+      }
+      this.selectionLayer.appendChild(svg);
+    }
     this.selectionLayer.style.display = selected.length ? '' : 'none';
+  }
+
+  /* ---------------- hitbox overlay ---------------- */
+
+  /** F2: outline every object's resolved hitbox on the canvas. */
+  setHitboxes(on) {
+    this.showHitboxes = !!on;
+    if (!this.showHitboxes) this.hitboxLayer.style.display = 'none';
+    this.renderHitboxOverlay();
+    this.renderSelection();
+  }
+
+  renderHitboxOverlay() {
+    if (!this.hitboxLayer) return;
+    this.hitboxLayer.innerHTML = '';
+    if (!this.showHitboxes) { this.hitboxLayer.style.display = 'none'; return; }
+    this.hitboxLayer.style.display = '';
+    const w = this.viewW || this.stage.clientWidth || 1;
+    const h = this.viewH || this.stage.clientHeight || 1;
+    const svg = createHitboxSvg(w, h, { className: 'ws-hitbox-svg' });
+    const scene = this.editor.activeScene ? this.editor.activeScene() : null;
+    const sceneName = scene ? scene.name : null;
+    for (const obj of this.editor.project.objects) {
+      if (obj.type === 'folder' || obj.visible === false) continue;
+      if (sceneName && (obj.scene || 'main') !== sceneName && obj.persist !== true) continue;
+      const hb = hitboxOf(obj);
+      svg.appendChild(hitboxElement(hb, { color: hitboxColor(obj, hb), width: 1 }));
+    }
+    this.hitboxLayer.appendChild(svg);
   }
 
   /* ---------------- view transform ---------------- */

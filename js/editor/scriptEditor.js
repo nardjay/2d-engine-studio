@@ -199,7 +199,7 @@ export class ScriptEditor {
     seWrap.append(hl, area);
     const KW = new Set(['const', 'let', 'var', 'if', 'else', 'return', 'function', 'for', 'while', 'do', 'of', 'in', 'new', 'await', 'async', 'break', 'continue', 'true', 'false', 'null', 'undefined', 'typeof', 'try', 'catch', 'switch', 'case']);
     const LUA_KW = new Set(['if', 'then', 'else', 'elseif', 'end', 'for', 'while', 'do', 'repeat', 'until', 'in', 'local', 'function', 'return', 'and', 'or', 'not', 'nil', 'true', 'false', 'break']);
-    const APIFNS = new Set(['get', 'set', 'add', 'subtract', 'multiply', 'increase', 'decrease', 'toggleVar', 'obj', 'objects', 'hide', 'show', 'toggleVisible', 'setText', 'moveTo', 'moveBy', 'setSize', 'setProperty', 'setColor', 'setTextColor', 'setOpacity', 'setVideo', 'bring', 'spawn', 'destroy', 'timerStart', 'timerStop', 'timerSet', 'timerReset', 'timerChange', 'beep', 'wait', 'vars', 'rand', 'randInt', 'chance', 'pick', 'clamp', 'log', 'cancel', 'key', 'pressed', 'print', 'pcall', 'error', 'warn', 'len', 'changed', 'clone', 'touching', 'gotoScene', 'currentScene', 'nextScene', 'previousScene', 'cam', 'emit', 'view', 'restart', 'cam', 'emit', 'view', 'other', 'save', 'load', 'hasSave', 'clearSave', 'play', 'mouse']);
+    const APIFNS = new Set(['get', 'set', 'add', 'subtract', 'multiply', 'increase', 'decrease', 'toggleVar', 'obj', 'objects', 'hide', 'show', 'toggleVisible', 'setText', 'moveTo', 'moveBy', 'setSize', 'setProperty', 'setColor', 'setTextColor', 'setOpacity', 'setVideo', 'bring', 'spawn', 'destroy', 'timerStart', 'timerStop', 'timerSet', 'timerReset', 'timerChange', 'beep', 'wait', 'vars', 'rand', 'randInt', 'chance', 'pick', 'clamp', 'log', 'cancel', 'key', 'pressed', 'print', 'pcall', 'error', 'warn', 'len', 'changed', 'clone', 'touching', 'hitbox', 'pointIn', 'setHitbox', 'gotoScene', 'currentScene', 'nextScene', 'previousScene', 'cam', 'emit', 'view', 'restart', 'cam', 'emit', 'view', 'other', 'save', 'load', 'hasSave', 'clearSave', 'play', 'mouse']);
     const SPECIAL = new Set(['self', 'dt', 'time']);
     const isLua = () => (script.lang || 'js') === 'lua';
     const escH = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -301,7 +301,7 @@ export class ScriptEditor {
           'obj', 'objects', 'hide', 'show', 'toggleVisible', 'setText', 'moveTo', 'moveBy', 'setSize',
           'setProperty', 'setColor', 'setTextColor', 'setOpacity', 'setVideo', 'bring', 'spawn', 'destroy', 'clone',
           'timerStart', 'timerStop', 'timerSet', 'beep', 'wait', 'play', 'save', 'load', 'changed',
-          'touching', 'gotoScene', 'currentScene', 'nextScene', 'previousScene', 'key', 'pressed', 'rand', 'randInt', 'chance', 'pick',
+          'touching', 'hitbox', 'pointIn', 'setHitbox', 'gotoScene', 'currentScene', 'nextScene', 'previousScene', 'key', 'pressed', 'rand', 'randInt', 'chance', 'pick',
           'hasSave', 'clearSave',
           'clamp', 'vars', 'log', 'warn', 'error', 'pcall', 'cancel', 'self', 'dt', 'time'];
         const langs = isLua()

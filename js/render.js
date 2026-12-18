@@ -1,4 +1,5 @@
 import { interpolate, formatNumber, toNumber } from './util.js';
+import { shapeClipPath } from './hitbox.js';
 
 /** Builds the variable-resolution context shared by editor preview & runtime. */
 export function createRenderContext(project, { values = null } = {}) {
@@ -205,13 +206,11 @@ function renderContent(node, obj, ctx, options = {}) {
     }
     case 'shape': {
       applyBgImage(node, obj, ctx);
+      // The outline lives in hitbox.js so the painted shape and the collided
+      // shape are always the same geometry.
+      const clip = shapeClipPath(obj.kind);
+      if (clip) node.style.clipPath = clip;
       if (obj.kind === 'ellipse') node.style.borderRadius = '50%';
-      else if (obj.kind === 'triangle') node.style.clipPath = 'polygon(50% 0%, 100% 100%, 0% 100%)';
-      else if (obj.kind === 'diamond') node.style.clipPath = 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)';
-      else if (obj.kind === 'pentagon') node.style.clipPath = 'polygon(50% 0%, 100% 38%, 81% 100%, 19% 100%, 0% 38%)';
-      else if (obj.kind === 'hexagon') node.style.clipPath = 'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)';
-      else if (obj.kind === 'star') node.style.clipPath = 'polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)';
-      else if (obj.kind === 'arrow') node.style.clipPath = 'polygon(0% 35%, 60% 35%, 60% 0%, 100% 50%, 60% 100%, 60% 65%, 0% 65%)';
       break;
     }
     case 'video': {

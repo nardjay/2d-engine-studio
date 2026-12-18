@@ -22,6 +22,7 @@
     import { GameRuntime } from '../js/runtime/runtime.js?test=runtime-regressions-v3';
     import { AssetsPanel } from '../js/editor/assets.js?test=runtime-regressions-v3';
     import { BlocksEditor, generateBlocksCode } from '../js/editor/blocks.js?test=runtime-regressions-v3';
+    import { hitboxOf, hitboxesOverlap, pointInHitbox } from '../js/hitbox.js?test=runtime-regressions-v3';
 
     const results = [];
     const assert = (condition, message) => {
@@ -694,6 +695,132 @@
         runtime.stage.dispatchEvent(new window.MouseEvent('mouseleave'));
         await new Promise(resolve => setTimeout(resolve, 40));
         assert(runtime.values.get('unhovered-id') === 1, 'unhover hook did not fire when the pointer left the stage');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+
+    /* ---------------- hitboxes: shape-aware collision ---------------- */
+
+    await test('hitbox geometry follows the drawn shape', async () => {
+      const star = hitboxOf({ type: 'shape', kind: 'star', x: 100, y: 100, w: 100, h: 100 });
+      assert(star.shape === 'polygon', `star resolved to ${star.shape}`);
+      assert(star.points.length === 10, `star has ${star.points.length} outline points`);
+      assert(pointInHitbox(star, 150, 150), 'the star centre is not inside its hitbox');
+      assert(!pointInHitbox(star, 103, 103), 'the empty top-left corner of a star still collides');
+      assert(pointInHitbox(star, 150, 108), 'a star arm does not register inside the hitbox');
+
+      const circle = hitboxOf({ type: 'shape', kind: 'ellipse', x: 0, y: 0, w: 100, h: 100 });
+      assert(circle.shape === 'circle' && circle.r === 50, 'ellipse did not resolve to a circle');
+      assert(!pointInHitbox(circle, 90, 90), 'circle hitbox still includes the box corner');
+      assert(hitboxesOverlap(circle, hitboxOf({ type: 'shape', x: 40, y: 40, w: 20, h: 20 })), 'circle centre overlap broken');
+    });
+
+    await test('legacy objects migrate to full-size hitboxes', async () => {
+      const project = normalizeProject({
+        id: 'legacy-id', name: 'legacy', settings: { width: 960, height: 600 },
+        objects: [{ id: 'old-id', type: 'shape', name: 'Old', x: 0, y: 0, w: 40, h: 40, kind: 'star' }],
+      });
+      const obj = project.objects[0];
+      assert(obj.hitShape === 'auto', 'legacy object did not get hitShape');
+      assert(obj.hitW === 0 && obj.hitH === 0, 'legacy object did not get full-size hitbox numbers');
+      assert(obj.hitOffsetX === 0 && obj.hitOffsetY === 0, 'legacy object did not get hitbox offsets');
+      assert(obj.hitboxRotate === false, 'legacy object should not rotate its hitbox');
+      const hb = hitboxOf(obj);
+      assert(hb.shape === 'polygon', 'legacy star did not resolve to a polygon');
+      assert(pointInHitbox(hb, 20, 20), 'legacy star centre is not inside its hitbox');
+      assert(!pointInHitbox(hb, 2, 2), 'legacy star collides in its empty corner');
+      assert(hb.aabb.x1 >= 0 && hb.aabb.x2 <= 40 && hb.aabb.y1 >= 0 && hb.aabb.y2 <= 40, 'hitbox escapes the object box');
+    });
+
+    await test('rotated, resized and offset hitboxes are exact', async () => {
+      const square = { type: 'shape', kind: 'rect', x: 0, y: 0, w: 100, h: 100, rotation: 45 };
+      const corner = { type: 'shape', kind: 'rect', x: 95, y: 95, w: 20, h: 20 };
+      assert(hitboxesOverlap(hitboxOf(square), hitboxOf(corner)), 'unrotated box mode should overlap at the corner');
+      assert(!hitboxesOverlap(hitboxOf({ ...square, hitboxRotate: true }), hitboxOf(corner)), 'rotated hitbox still overlaps the empty corner');
+
+      const shrunk = hitboxOf({ type: 'shape', x: 0, y: 0, w: 100, h: 100, hitW: 20, hitH: 20 });
+      assert(!pointInHitbox(shrunk, 10, 10), 'shrunk hitbox still covers the object corner');
+      assert(pointInHitbox(shrunk, 50, 50), 'shrunk hitbox lost its centre');
+      const offset = hitboxOf({ type: 'shape', x: 0, y: 0, w: 100, h: 100, hitW: 20, hitH: 20, hitOffsetX: 60 });
+      assert(pointInHitbox(offset, 110, 50), 'hitbox offset did not move the box');
+      assert(!pointInHitbox(offset, 50, 50), 'hitbox offset left the old box behind');
+    });
+
+    await test('touching() uses shapes and still offers the legacy box mode', async () => {
+      const project = createProject('hitbox touching');
+      project.objects.push(
+        { id: 'star-id', type: 'shape', name: 'Star', scene: 'main', kind: 'star', x: 100, y: 100, w: 100, h: 100, layer: 1 },
+        { id: 'probe-id', type: 'shape', name: 'Probe', scene: 'main', kind: 'rect', x: 103, y: 103, w: 10, h: 10, layer: 2 },
+      );
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        const star = runtime.project.objects.find(o => o.name === 'Star');
+        const probe = runtime.project.objects.find(o => o.name === 'Probe');
+        assert(runtime.overlap(star, probe) === false, 'star collided in its empty corner');
+        assert(runtime.overlap(star, probe, 'boxes') === true, 'legacy box mode stopped working');
+        probe.x = 145; probe.y = 105;
+        assert(runtime.overlap(star, probe) === true, 'star did not collide on its arm');
+        runtime.runScript(
+          'setHitbox("Probe", { shape: "circle", w: 10, h: 10 }); set("Shape", hitbox("Probe").shape); set("In", pointIn("Probe", 150, 110) ? 1 : 0);',
+          runtime.scriptApi(runtime.gameSelf, { dt: 0, time: 0 }), 'hitbox api',
+          error => { throw error; },
+        );
+        assert(runtime.values.get(runtime.findVar('Shape').id) === 'circle', 'setHitbox() did not change the shape');
+        assert(runtime.values.get(runtime.findVar('In').id) === 1, 'pointIn() missed the object centre');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('hover follows the shape, not the bounding box', async () => {
+      const project = createProject('hitbox hover');
+      project.variables.push({ id: 'hovered-id', name: 'Hovered', type: 'number', value: 0 });
+      project.objects.push({
+        id: 'star-id', type: 'shape', name: 'Star', scene: 'main', kind: 'star', x: 100, y: 100, w: 100, h: 100, layer: 1,
+        codeScripts: [{ id: 'hover-script', name: 'Hover', hook: 'hover', code: 'set("Hovered", 1);' }],
+      });
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        const rect = runtime.stage.getBoundingClientRect();
+        const scale = rect.width / runtime.dims().width || 1;
+        const move = (sx, sy) => runtime.stage.dispatchEvent(new window.MouseEvent('mousemove', {
+          clientX: rect.left + sx * scale, clientY: rect.top + sy * scale, bubbles: true,
+        }));
+        move(105, 105); // inside the object box, outside the star
+        assert(runtime.values.get('hovered-id') === 0, 'hover fired inside the empty corner of a star');
+        move(150, 108); // inside the top arm
+        assert(runtime.values.get('hovered-id') === 1, 'hover did not fire on a star arm');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('hitbox debug overlay draws every hitbox and switches off cleanly', async () => {
+      const project = createProject('hitbox overlay');
+      project.objects.push(
+        { id: 'a-id', type: 'shape', name: 'A', scene: 'main', kind: 'star', x: 10, y: 10, w: 80, h: 80, layer: 1 },
+        { id: 'b-id', type: 'shape', name: 'B', scene: 'main', kind: 'ellipse', x: 120, y: 10, w: 80, h: 80, layer: 2 },
+      );
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        runtime.setHitboxDebug(true);
+        const svg = runtime.hitboxLayer.querySelector('svg');
+        assert(svg, 'overlay did not create an svg');
+        assert(svg.querySelectorAll('polygon').length >= 1, 'polygon hitbox missing from the overlay');
+        assert(svg.querySelectorAll('circle').length >= 1, 'circle hitbox missing from the overlay');
+        runtime.setHitboxDebug(false);
+        assert(!runtime.hitboxLayer.querySelector('svg'), 'overlay survived being switched off');
       } finally {
         runtime.destroy();
         el.remove();

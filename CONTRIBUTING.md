@@ -28,8 +28,8 @@ Open <http://127.0.0.1:8000>. Never test from `file://` — ES modules are block
 
 Open both suites through the local server and check that every test is green:
 
-- <http://127.0.0.1:8000/tests/runtime-regressions.html> — 23 tests
-- <http://127.0.0.1:8000/tests/editor-regressions.html> — 7 tests
+- <http://127.0.0.1:8000/tests/runtime-regressions.html> — 29 tests
+- <http://127.0.0.1:8000/tests/editor-regressions.html> — 8 tests
 
 Two Catch-the-Star runtime tests fetch `examples/catch-the-star.json` and only
 pass over HTTP.
@@ -71,6 +71,14 @@ Before opening a PR, also do this manual pass:
 `js/model.js` (`TYPE_DEFS`) → `js/editor/inspector.js` (section) →
 `js/render.js` (`buildObjectElement`) → `js/runtime/runtime.js` (click/hover/
 physics) → palette icon in `js/icons.js` → `docs/objects.md`.
+
+### Add or change a collision shape
+
+Collision lives in `js/hitbox.js`, not in the runtime. Add the outline to
+`SHAPE_POINTS` (normalized 0..1 of the object box) and to
+`resolveHitShape`/`shapeClipPath`; `render.js` paints it and `hitboxesOverlap`
+tests it with no further wiring. Add a regression test that checks a point
+inside the art and a point inside the bounding box but outside the art.
 
 ### Add a block
 

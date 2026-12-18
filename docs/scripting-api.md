@@ -122,8 +122,27 @@ anything custom.
 | Call | Notes |
 |---|---|
 | `moveTo(sel, x, y)` / `moveBy(sel, dx, dy)` | Instant, in scene pixels |
-| `touching(a, b)` | Box overlap. Ellipse-vs-ellipse uses circle math. |
+| `touching(a, b)` | **Shape-aware** overlap: circles for ellipses, exact outlines for clipped shapes, boxes for everything else |
+| `touching(a, b, "boxes")` | Force the legacy axis-aligned box test |
 | `self.x += 300 * dt` | The everyday case |
+
+Hitboxes are per object and can be overridden in **Inspector → Hitbox**, or from
+code:
+
+```js
+hitbox("Boss");                 // { shape, kind, width, height, x, y, points, … }
+pointIn("Boss", mouse.x, mouse.y);              // true / false
+setHitbox("Boss", { shape: "circle", w: 60, h: 60 });
+setHitbox("Car", { w: 80, h: 40, offsetY: 10, rotate: true });
+```
+
+| Call | Notes |
+|---|---|
+| `hitbox(sel)` | Resolved descriptor: shape, kind, size, radius, rotation, outline points |
+| `pointIn(sel, x, y)` | Point test against the hitbox (not the bounding box) |
+| `setHitbox(sel, { shape, w, h, offsetX, offsetY, rotate })` | Any subset; size `0` = full object |
+
+Press **F2** to draw every hitbox while the game runs.
 
 Built-in fields, integrated every frame **without any script**:
 
@@ -367,10 +386,10 @@ unaffordable*) if the player is short.
 
 `add` · `beep` · `bring` · `cam` · `cancel` · `chance` · `changed` · `clamp` ·
 `clearSave` · `clone` · `currentScene` · `decrease` · `destroy` · `dt` · `emit` ·
-`error` · `get` · `gotoScene` · `hasSave` · `hide` · `increase` · `key` · `len` ·
+`error` · `get` · `gotoScene` · `hasSave` · `hide` · `hitbox` · `increase` · `key` · `len` ·
 `load` · `log` · `mouse` · `moveBy` · `moveTo` · `multiply` · `nextScene` · `obj` ·
-`objects` · `other` · `pcall` · `pick` · `play` · `pressed` · `previousScene` ·
-`rand` · `randInt` · `restart` · `save` · `self` · `set` · `setColor` ·
+`objects` · `other` · `pcall` · `pick` · `play` · `pointIn` · `pressed` · `previousScene` ·
+`rand` · `randInt` · `restart` · `save` · `self` · `set` · `setColor` · `setHitbox` ·
 `setOpacity` · `setProperty` · `setSize` · `setText` · `setTextColor` ·
 `setVideo` · `show` · `spawn` · `subtract` · `tagged` · `time` · `timerChange` ·
 `timerReset` · `timerSet` · `timerStart` · `timerStop` · `toggleVar` ·

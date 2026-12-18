@@ -298,9 +298,14 @@ setOpacity(sel, 0..1)  setProperty(sel, prop, value)  bring(sel)
 destroy(sel)  spawn(type, {x, y, w, h, ...props})   → new object in current scene
 timerStart(sel) timerStop(sel) timerSet(sel, seconds)</pre>
     <h3>Motion &amp; collision</h3>
-    <pre>touching(a, b) → true while the two boxes overlap
+    <pre>touching(a, b)          → shape-aware overlap (circle / exact outline / box)
+touching(a, b, "boxes") → legacy axis-aligned box test
+hitbox(sel)             → { shape, kind, width, height, x, y, points… }
+pointIn(sel, x, y)      → point test against the hitbox
+setHitbox(sel, { shape, w, h, offsetX, offsetY, rotate })
 // velocity & gravity are plain fields: obj("P").vy = -520, .vx, .gravity, .bounce
-// bounce clamps at world edges and zeroes tiny bounces (rest threshold 25)</pre>
+// bounce clamps at world edges and zeroes tiny bounces (rest threshold 25)
+// F2 in the editor (or in Play) outlines every hitbox</pre>
     <h3>Camera &amp; view</h3>
     <pre>cam.follow(target, smooth=5)   cam.unfollow()   cam.moveTo(x, y)
 cam.shake(mag=8)               cam.persp(distance=800)
@@ -376,8 +381,11 @@ run code                         → a JS snippet (escape hatch)</pre></li>
           the stage if you set it): floor bounce keeps 62% energy, side walls 80%; bounces under
           25 px/s settle to rest (that's your “grounded” trick: <code>obj("P").vy == 0</code>
           while gravity is on and touching something below).</li>
-      <li><b>touching(a,b)</b> = box overlap, checked live. No per-pixel, no rotation-aware
-          boxes — honest rectangles.</li>
+      <li><b>Hitboxes follow the art</b>: ellipses collide as circles, the six clipped
+          shape kinds as their exact outline (the star's points included), everything else
+          as a box. <code>hitW/hitH</code>, offsets and <b>Rotate with object</b> are
+          per-object; <code>touching(a,b,"boxes")</code> keeps the old rectangle test.
+          Clicks already hit the painted shape — <b>F2</b> shows what collision thinks.</li>
       <li><b>Triggers</b> watch one named target crossing their box (enter/exit scripts,
           <code>other</code> = the crosser). This is the “level logic” tool.</li>
       <li>Depenetration: bodies spawned inside a floor are lifted out at scene entry, and
@@ -520,7 +528,7 @@ view().worldWidth             // read the bounds</pre>
       <tr><th>Not possible</th><th>Why / workaround</th></tr>
       <tr><td>Multiplayer</td><td>Deliberately local &amp; private — no backend, by design. Hot-seat instead.</td></tr>
       <tr><td>True 3D</td><td>rotX/rotY/z + cam.persp are CSS-3D on 2D quads: card flips, fake-3D racers, tilt — not Doom.</td></tr>
-      <tr><td>Per-pixel collision</td><td>Boxes only; shrink hitboxes to fake precision.</td></tr>
+      <tr><td>Per-pixel / mesh collision</td><td>Hitboxes are shapes: circles and exact outlines for the 8 shape kinds, boxes for everything else. Rotation is per-object (<code>hitboxRotate</code>). No per-pixel masks — shrink <code>hitW/hitH</code> instead. <b>F2</b> shows every hitbox.</td></tr>
       <tr><td>&gt;260 live particles</td><td>DOM pool ceiling; burst instead of stream.</td></tr>
       <tr><td>Ropes / joints / constraints</td><td>No constraint solver; script chains of objects if desperate.</td></tr>
       <tr><td>Audio mixing</td><td>One channel per sound; no effects bus.</td></tr>

@@ -47,6 +47,7 @@ index.html
 | File | Role |
 |---|---|
 | `js/model.js` | Schema, defaults (`TYPE_DEFS`), factories, `normalizeProject` migration |
+| `js/hitbox.js` | Shape outlines + hit testing: `SHAPE_POINTS`, `hitboxOf`, `pointInHitbox`, `hitboxesOverlap`, debug drawing |
 | `js/render.js` | `createRenderContext`, `buildObjectElement`, transforms — one renderer for editor, Play and export |
 | `js/runtime/runtime.js` | `GameRuntime`: mount, loop, physics, camera, triggers, particles, script API |
 | `js/runtime/luac.js` | Lua → JavaScript compiler (no VM) |
@@ -154,6 +155,15 @@ script.code ──(lang==='lua' ? luac.js ──► JS)──► new Function('a
   on any write.
 - `obj()` uses a name/id index rebuilt when objects spawn, die or rename.
 
+**Collision lives in `hitbox.js`, not in the runtime.** `hitboxOf(obj)` resolves
+an object to a world-space descriptor — `shape: 'circle' | 'box' | 'polygon'`,
+centre, half-size, rotation, outline points, AABB — and the runtime only asks
+`hitboxesOverlap(a, b)` / `pointInHitbox(hb, x, y)`. The renderer paints the same
+`SHAPE_POINTS` outlines via `shapeClipPath()`, so the shape you see and the shape
+that collides cannot drift apart. Broad phase is the AABB; narrow phase is exact
+circle math, then vertex/edge tests that also handle concave outlines (the star),
+which SAT cannot.
+
 ## Blocks and events
 
 Blocks are data (`tree`) and `generateBlocksCode(tree)` is the **only** generator,
@@ -198,6 +208,7 @@ the output uses `new Function` — a strict CSP needs `unsafe-eval`.
 | Feature kind | Files to touch |
 |---|---|
 | New object property | `model.js` (defaults) → `inspector.js` (field) → `render.js` (draw) → runtime `NUMBER_PROPS`/signature if numeric → `exporter` (nothing, it shares render) |
+| New collision shape | `hitbox.js` (`SHAPE_POINTS` + `resolveHitShape`) → `render.js` paints it automatically → `inspector.js` kind list → tests |
 | New object type | `model.js` `TYPE_DEFS` → `inspector.js` section → `render.js` builder → `runtime.js` interaction (click/hover/physics) → palette icon in `icons.js` → docs |
 | New API function | `runtime.js` `api` object **and** the destructuring list → autocomplete list in `scriptEditor.js` → `scripting-api.md` + `CHEATSHEET.md` → a regression test |
 | New block | `blocks.js` block definition + generator → category list → code editor chips |
@@ -212,8 +223,8 @@ render, runtime, exporter* is probably only half-wired.
 
 | Suite | Covers |
 |---|---|
-| `tests/runtime-regressions.html` | API surface, blocks, events, physics, camera, scenes, hover, timers (23 tests) |
-| `tests/editor-regressions.html` | Groups, scene rename/duplicate, canvas repaint, Play-mode shortcuts, Events → Script (7 tests) |
+| `tests/runtime-regressions.html` | API surface, blocks, events, physics, camera, scenes, hover, hitboxes, timers (29 tests) |
+| `tests/editor-regressions.html` | Groups, scene rename/duplicate, canvas repaint, Play-mode shortcuts, Events → Script, hitbox overlay (8 tests) |
 
 Suites are plain HTML files with no runner: they import the modules, mount the
 real runtime/editor into a container, and print pass/fail. Serve them over HTTP so

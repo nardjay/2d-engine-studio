@@ -80,7 +80,7 @@ name and arguments — `get set add subtract multiply increase decrease toggleVa
 obj tagged objects hide show toggleVisible setText moveTo moveBy setSize
 setProperty setColor setTextColor setOpacity setVideo bring spawn destroy clone
 timerStart timerStop timerSet timerReset timerChange beep play wait vars rand
-randInt chance pick clamp key pressed changed touching gotoScene currentScene
+randInt chance pick clamp key pressed changed touching hitbox pointIn setHitbox gotoScene currentScene
 nextScene previousScene restart save load hasSave clearSave emit view log warn
 error pcall len cancel` and the values `self other dt time mouse cam`.
 
