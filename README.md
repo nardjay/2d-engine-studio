@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.8" src="https://img.shields.io/badge/version-3.8-7ad0ff?style=flat-square">
+  <img alt="version 3.9" src="https://img.shields.io/badge/version-3.9-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
@@ -226,6 +226,10 @@ boot reporter that waits for the dashboard and prints the failing URL plus a
 likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
+
+## 🆕 What's new in 3.9
+
+- **The renderer ceiling, measured.** 2,000 moving sprites (2,003 DOM nodes) run at **37.1 fps** in a browser; the same 2,000 bodies cost 0.9 ms of *logic* per frame. That ratio — cheap simulation, expensive DOM — is now in `docs/limitations.md` with the arithmetic behind the ~1,200-node 60 fps estimate.
 
 ## 🆕 What's new in 3.8
 
