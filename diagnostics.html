@@ -59,24 +59,75 @@ even when none of them can run. No build step, no dependencies.</p>
     });
   }
 
+  // Importing js/main.js here would boot the whole app on this page and fail for
+  // lack of the shell, so the boot test loads the real page in a hidden frame
+  // instead: same files, same modules, same result the user would see.
+  function bootCheck() {
+    return new Promise(function (resolve) {
+      var frame = document.createElement('iframe');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.style.cssText = 'position:absolute;left:-9999px;top:0;width:1024px;height:768px;border:0;';
+      frame.src = 'index.html?diag=' + Date.now();
+      var started = Date.now();
+      var settled = false;
+      var timer = null;
+
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        if (timer) clearInterval(timer);
+        resolve(result);
+        if (frame.parentNode) frame.parentNode.removeChild(frame);
+      }
+
+      timer = setInterval(function () {
+        var doc = null;
+        try { doc = frame.contentDocument; } catch (error) { doc = null; }
+        if (doc && doc.readyState === 'complete') {
+          var box = doc.getElementById('boot-error');
+          if (box) {
+            var title = (box.querySelector('h2') || {}).textContent || 'boot error';
+            var detail = (box.querySelector('.boot-detail') || {}).textContent || '';
+            finish({ ok: false, detail: title + ' — ' + detail });
+            return;
+          }
+          var splash = doc.getElementById('boot-splash');
+          var dash = doc.getElementById('dashboard');
+          if (!splash && dash && dash.children.length) {
+            finish({ ok: true });
+            return;
+          }
+        }
+        if (Date.now() - started > 15000) {
+          finish({ ok: false, detail: 'still loading after 15s — the splash never cleared' });
+        }
+      }, 250);
+
+      document.body.appendChild(frame);
+    });
+  }
+
   (async function () {
     log('— file availability & MIME types —');
     for (var i = 0; i < files.length; i++) await probe(files[i]);
 
     log('');
-    log('— ES module graph —');
-    try {
-      await import('./js/main.js');
-      log('import("./js/main.js") ok — the studio boots from this origin', 'ok');
-    } catch (error) {
-      log('import("./js/main.js") FAILED: ' + esc((error && error.message) || error), 'bad');
-      log('  name: ' + esc((error && error.name) || '?'), 'bad');
+    log('— live boot (index.html loaded in a hidden frame) —');
+    var boot = await bootCheck();
+    if (boot.ok) {
+      log('index.html booted: splash cleared, dashboard rendered.', 'ok');
+    } else {
+      log('index.html did NOT boot: ' + esc(boot.detail), 'bad');
     }
 
     log('');
-    log(bad ? bad + ' file(s) failed — the entries marked red are the reason the app cannot start.'
-            : 'All files served correctly. If the studio is still blank, the failure is inside the app: check the browser console.',
-        bad ? 'bad' : 'ok');
+    var healthy = !bad && boot.ok;
+    log(healthy
+        ? 'Everything works from this origin — the deployment is fine.'
+        : 'Not healthy: ' + (bad ? bad + ' file(s) failed. ' : '') +
+          (boot.ok ? '' : 'The page did not boot. ') +
+          'The red lines above are the reason the app cannot start.',
+        healthy ? 'ok' : 'bad');
   })();
 })();
 </script>

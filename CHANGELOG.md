@@ -19,8 +19,9 @@ undeliverable and took the whole import graph down with it.
   code needed. All five importers, the exporter's file map, the test suite and
   the docs follow the rename.
 - **`diagnostics.html`** reports this class of failure directly: per-file HTTP
-  status and `Content-Type`, then the real `import()` error, using a classic
-  script so it works when none of the modules load.
+  status and `Content-Type` from a classic script (so it runs when no module
+  does), then loads `index.html` in a hidden frame and says whether the splash
+  cleared and the dashboard rendered — the verdict the user actually sees.
 
 ## [3.3] — 2026-12-18
 
