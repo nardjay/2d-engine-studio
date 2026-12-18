@@ -52,8 +52,13 @@ function openDB() {
     request.onerror = () => reject(request.error || new Error('IndexedDB open failed'));
     request.onblocked = () => reject(new Error('IndexedDB blocked by another tab'));
   }).catch(error => {
+    // useMemory() latches the WHOLE session into memory mode, so this reject is
+    // final for the tab: every later read and write goes to the same map, and
+    // clearing dbPromise cannot bring IndexedDB back for this session (openDB
+    // rejects immediately once memory is set). It is cleared only so a fresh
+    // page load starts with a clean attempt.
     useMemory(error && error.message);
-    dbPromise = null; // a later call may succeed (a tab closed, storage freed)
+    dbPromise = null;
     throw error;
   });
   return dbPromise;

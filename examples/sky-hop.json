@@ -1,0 +1,264 @@
+{
+ "id": "proj_example_sky_hop",
+ "name": "Sky Hop",
+ "schemaVersion": 1,
+ "settings": {
+  "width": 960,
+  "height": 600,
+  "background": "#0b1220",
+  "showGrid": false,
+  "gridSize": 10,
+  "snap": false,
+  "volume": 0.5,
+  "gravityScale": 1,
+  "startScene": "main",
+  "worldWidth": 960,
+  "worldHeight": 600
+ },
+ "scripts": {
+  "onStart": "set(\"Score\", 0); set(\"Won\", false);",
+  "onUpdate": "",
+  "onClick": "",
+  "onKey": "",
+  "onScene": ""
+ },
+ "scenes": [
+  {
+   "id": "main",
+   "name": "main",
+   "width": 960,
+   "height": 600,
+   "background": "#0b1220"
+  }
+ ],
+ "groups": [],
+ "variables": [
+  {
+   "id": "var_score",
+   "name": "Score",
+   "type": "number",
+   "value": 0
+  },
+  {
+   "id": "var_won",
+   "name": "Won",
+   "type": "boolean",
+   "value": false
+  }
+ ],
+ "objects": [
+  {
+   "id": "o_hud",
+   "type": "text",
+   "name": "Hud",
+   "x": 24,
+   "y": 20,
+   "w": 520,
+   "h": 30,
+   "scene": "main",
+   "layer": 9,
+   "text": "Collect 3 stars, then reach the flag",
+   "fontSize": 20,
+   "color": "#9fb3d1"
+  },
+  {
+   "id": "o_ground",
+   "type": "panel",
+   "name": "Ground",
+   "x": 0,
+   "y": 520,
+   "w": 960,
+   "h": 40,
+   "scene": "main",
+   "layer": 1,
+   "bg": "#25314a",
+   "borderColor": "#3a4b6d",
+   "borderWidth": 0,
+   "radius": 0,
+   "solid": true
+  },
+  {
+   "id": "o_ledge1",
+   "type": "panel",
+   "name": "Ledge 1",
+   "x": 260,
+   "y": 400,
+   "w": 220,
+   "h": 22,
+   "scene": "main",
+   "layer": 1,
+   "bg": "#2c3b58",
+   "borderWidth": 0,
+   "radius": 0,
+   "solid": true
+  },
+  {
+   "id": "o_ledge2",
+   "type": "panel",
+   "name": "Ledge 2",
+   "x": 560,
+   "y": 300,
+   "w": 200,
+   "h": 22,
+   "scene": "main",
+   "layer": 1,
+   "bg": "#2c3b58",
+   "borderWidth": 0,
+   "radius": 0,
+   "solid": true
+  },
+  {
+   "id": "o_goal",
+   "type": "shape",
+   "name": "Flag",
+   "x": 860,
+   "y": 430,
+   "w": 26,
+   "h": 90,
+   "scene": "main",
+   "layer": 1,
+   "kind": "rect",
+   "bg": "#ffd76e",
+   "borderWidth": 0,
+   "radius": 4,
+   "codeScripts": [
+    {
+     "id": "s_goal",
+     "name": "Reach the flag",
+     "hook": "update",
+     "lang": "js",
+     "code": "if (!get(\"Won\") && touching(self, \"Hero\")) {\n  set(\"Won\", true);\n  setText(\"Hud\", \"You made it! Score \" + get(\"Score\") + \" / 3 — click Play again.\");\n  beep(660, 140);\n}"
+    }
+   ]
+  },
+  {
+   "id": "o_hero",
+   "type": "shape",
+   "name": "Hero",
+   "x": 70,
+   "y": 440,
+   "w": 34,
+   "h": 44,
+   "scene": "main",
+   "layer": 4,
+   "kind": "rect",
+   "bg": "#7ad0ff",
+   "borderWidth": 0,
+   "radius": 8,
+   "gravity": 1500,
+   "collides": true,
+   "codeScripts": [
+    {
+     "id": "s_hero",
+     "name": "Run and jump",
+     "hook": "update",
+     "lang": "js",
+     "code": "const speed = 330;\nlet step = 0;\nif (key(\"arrowleft\") || key(\"a\")) step -= speed;\nif (key(\"arrowright\") || key(\"d\")) step += speed;\nif (step) moveBy(self, step * dt, 0);\nconst fx = self.x + self.w / 2;\nconst fy = self.y + self.h + 4;\nconst grounded = pointIn(\"Ground\", fx, fy) || pointIn(\"Ledge 1\", fx, fy) || pointIn(\"Ledge 2\", fx, fy);\nif (grounded && pressed(\"space\")) { self.vy = -640; beep(520, 60); }\nif (self.x < -40) moveTo(self, 940, self.y);\nif (self.x > 960) moveTo(self, -30, self.y);\n"
+    }
+   ]
+  },
+  {
+   "id": "o_star0",
+   "type": "shape",
+   "name": "Star 1",
+   "x": 200,
+   "y": 424,
+   "w": 26,
+   "h": 26,
+   "scene": "main",
+   "layer": 5,
+   "kind": "circle",
+   "bg": "#ffd76e",
+   "borderWidth": 0,
+   "radius": 13,
+   "codeScripts": [
+    {
+     "id": "s_star0",
+     "name": "Collect star 1",
+     "hook": "update",
+     "lang": "js",
+     "code": "if (!self.visible) return;\nif (touching(self, \"Hero\")) {\n  self.visible = false;\n  add(\"Score\", 1);\n  beep(880, 70);\n}"
+    }
+   ]
+  },
+  {
+   "id": "o_star1",
+   "type": "shape",
+   "name": "Star 2",
+   "x": 350,
+   "y": 304,
+   "w": 26,
+   "h": 26,
+   "scene": "main",
+   "layer": 5,
+   "kind": "circle",
+   "bg": "#ffd76e",
+   "borderWidth": 0,
+   "radius": 13,
+   "codeScripts": [
+    {
+     "id": "s_star1",
+     "name": "Collect star 2",
+     "hook": "update",
+     "lang": "js",
+     "code": "if (!self.visible) return;\nif (touching(self, \"Hero\")) {\n  self.visible = false;\n  add(\"Score\", 1);\n  beep(880, 70);\n}"
+    }
+   ]
+  },
+  {
+   "id": "o_star2",
+   "type": "shape",
+   "name": "Star 3",
+   "x": 640,
+   "y": 204,
+   "w": 26,
+   "h": 26,
+   "scene": "main",
+   "layer": 5,
+   "kind": "circle",
+   "bg": "#ffd76e",
+   "borderWidth": 0,
+   "radius": 13,
+   "codeScripts": [
+    {
+     "id": "s_star2",
+     "name": "Collect star 3",
+     "hook": "update",
+     "lang": "js",
+     "code": "if (!self.visible) return;\nif (touching(self, \"Hero\")) {\n  self.visible = false;\n  add(\"Score\", 1);\n  beep(880, 70);\n}"
+    }
+   ]
+  },
+  {
+   "id": "o_again",
+   "type": "button",
+   "name": "Play again",
+   "x": 760,
+   "y": 20,
+   "w": 170,
+   "h": 36,
+   "scene": "main",
+   "layer": 9,
+   "text": "Play again",
+   "fontSize": 15,
+   "color": "#e6ecf7",
+   "bg": "#1b2436",
+   "borderColor": "#33415c",
+   "borderWidth": 1,
+   "radius": 8,
+   "align": "center",
+   "codeScripts": [
+    {
+     "id": "s_again",
+     "name": "Reset the level",
+     "hook": "click",
+     "lang": "js",
+     "code": "set(\"Score\", 0);\nset(\"Won\", false);\nfor (const o of objects()) if (String(o.name).startsWith(\"Star\")) o.visible = true;\nmoveTo(\"Hero\", 70, 440);\nobj(\"Hero\").vx = 0; obj(\"Hero\").vy = 0;\nsetText(\"Hud\", \"Collect 3 stars, then reach the flag\");\nbeep(440, 60);"
+    }
+   ]
+  }
+ ],
+ "events": [],
+ "assets": [],
+ "prefabs": []
+}

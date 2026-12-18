@@ -2,6 +2,20 @@ import { Dashboard } from './dashboard.js';
 import { Editor } from './editor/editor.js';
 import { getProject } from './storage.js';
 import { normalizeProject } from './model.js';
+import { GameRuntime } from './runtime/runtime.js';
+import { toast } from './ui.js';
+
+/** Example names are file names: lowercase, digits and dashes only. */
+const EXAMPLE_SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
+
+/**
+ * fetch() that works the same in a browser, under a base URL (GitHub Pages
+ * subpaths) and in the jsdom check tools, where the global fetch has no base.
+ */
+function fetchText(url, options) {
+  const absolute = new URL(url, document.baseURI).href;
+  return (typeof window !== 'undefined' && window.fetch ? window.fetch : fetch)(absolute, options);
+}
 
 class App {
   constructor() {
@@ -25,7 +39,71 @@ class App {
     } catch { /* fine */ }
   }
 
+  /**
+   * `?example=sky-hop` opens a showcase game from `examples/` — the gallery's
+   * "one click" path. `&play=1` drops straight into Play, and `&embed=1` mounts
+   * only the runtime, which is what the gallery's live preview iframe uses.
+   */
+  async openExample(slug, params) {
+    if (!EXAMPLE_SLUG.test(String(slug || ''))) {
+      toast('That example name is not valid.', 'warn');
+      return false;
+    }
+    let raw;
+    try {
+      const response = await fetchText(`examples/${slug}.json`, { cache: 'no-cache' });
+      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+      raw = await response.json();
+    } catch (error) {
+      // github.io serves the repo root, so a missing file is almost always a typo
+      toast(`Could not load the "${slug}" example (${error && error.message ? error.message : error}).`, 'error', 5000);
+      console.warn('[2dengine-studio] example load failed:', error);
+      return false;
+    }
+    const project = normalizeProject(raw);
+    project.id = `proj_example_${slug}`; // stable id: re-opening refreshes the same copy
+    project.name = project.name || slug;
+    if (params.get('embed') === '1') {
+      this.embed(project);
+      return true;
+    }
+    this.openEditor(project);
+    if (params.get('play') === '1') this.editor.play(false);
+    return true;
+  }
+
+  /**
+   * Bare runtime, no editor chrome — what the gallery's preview iframe loads.
+   * The editor's Play button mounts this same class, so the preview is the real
+   * thing, not a video.
+   */
+  embed(project) {
+    document.body.classList.add('embed-mode');
+    this.dashboard.hide();
+    this.editor.close();
+    const host = document.getElementById('editor');
+    host.classList.remove('hidden');
+    host.textContent = '';
+    host.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0a0d14';
+    this.embedded = new GameRuntime(project);
+    this.embedded.mount(host);
+    // fit the stage to whatever box the iframe got; no scrolling, no clipping
+    this.fitEmbedded = () => {
+      if (!this.embedded || !this.embedded.stage) return;
+      const w = window.innerWidth || project.settings.width;
+      const h = window.innerHeight || project.settings.height;
+      const scale = Math.max(0.2, Math.min(w / project.settings.width, h / project.settings.height, 1));
+      this.embedded.stage.style.transformOrigin = 'center';
+      this.embedded.stage.style.transform = `scale(${scale})`;
+    };
+    window.addEventListener('resize', this.fitEmbedded);
+    this.fitEmbedded();
+  }
+
   async start() {
+    let params;
+    try { params = new URLSearchParams(window.location.search); } catch { params = new URLSearchParams(''); }
+    if (params.get('example') && await this.openExample(params.get('example'), params)) return;
     // Session restore: if the user refreshes inside the editor, reopen that project
     let lastId = null;
     try { lastId = localStorage.getItem('2dengine-studio:lastProject'); } catch { /* storage is optional */ }

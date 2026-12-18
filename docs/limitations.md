@@ -1,6 +1,6 @@
 # Limitations, guarantees & lessons
 
-*Applies to v3.0 (December 2026).* This page is the honest boundary of the
+*Applies to v3.11 (December 2026).* This page is the honest boundary of the
 engine: hard numbers, what it deliberately cannot do, the scripting checklist
 that drove development, and the mistakes that shaped the codebase.
 

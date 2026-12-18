@@ -1,0 +1,208 @@
+{
+ "id": "proj_example_cookie_forge",
+ "name": "Cookie Forge",
+ "schemaVersion": 1,
+ "settings": {
+  "width": 960,
+  "height": 600,
+  "background": "#1a1206",
+  "showGrid": false,
+  "gridSize": 10,
+  "snap": false,
+  "volume": 0.5,
+  "gravityScale": 1,
+  "startScene": "main",
+  "worldWidth": 960,
+  "worldHeight": 600
+ },
+ "scripts": {
+  "onStart": "set(\"Cookies\", 0); set(\"PerClick\", 1); set(\"Ovens\", 0); set(\"OvenCost\", 10);",
+  "onUpdate": "",
+  "onClick": "",
+  "onKey": "",
+  "onScene": ""
+ },
+ "scenes": [
+  {
+   "id": "main",
+   "name": "main",
+   "width": 960,
+   "height": 600,
+   "background": "#1a1206"
+  }
+ ],
+ "groups": [],
+ "variables": [
+  {
+   "id": "var_cookies",
+   "name": "Cookies",
+   "type": "number",
+   "value": 0
+  },
+  {
+   "id": "var_perclick",
+   "name": "PerClick",
+   "type": "number",
+   "value": 1
+  },
+  {
+   "id": "var_cost",
+   "name": "OvenCost",
+   "type": "number",
+   "value": 10
+  },
+  {
+   "id": "var_ovens",
+   "name": "Ovens",
+   "type": "number",
+   "value": 0
+  }
+ ],
+ "objects": [
+  {
+   "id": "c_title",
+   "type": "text",
+   "name": "Title",
+   "x": 40,
+   "y": 32,
+   "w": 500,
+   "h": 40,
+   "scene": "main",
+   "layer": 9,
+   "text": "Cookie Forge",
+   "fontSize": 32,
+   "color": "#ffd76e"
+  },
+  {
+   "id": "c_count",
+   "type": "text",
+   "name": "Count",
+   "x": 40,
+   "y": 96,
+   "w": 520,
+   "h": 44,
+   "scene": "main",
+   "layer": 9,
+   "text": "{{Cookies}} cookies",
+   "fontSize": 30,
+   "color": "#f6e3c0"
+  },
+  {
+   "id": "c_rate",
+   "type": "text",
+   "name": "Rate",
+   "x": 40,
+   "y": 148,
+   "w": 520,
+   "h": 28,
+   "scene": "main",
+   "layer": 9,
+   "text": "{{PerClick}} per click · {{Ovens}} ovens",
+   "fontSize": 17,
+   "color": "#b99a6b"
+  },
+  {
+   "id": "c_cookie",
+   "type": "button",
+   "name": "Cookie",
+   "x": 90,
+   "y": 260,
+   "w": 260,
+   "h": 260,
+   "scene": "main",
+   "layer": 3,
+   "text": "🍪",
+   "fontSize": 110,
+   "color": "#fff2cf",
+   "bg": "#b06a2c",
+   "borderColor": "#e0a35a",
+   "borderWidth": 6,
+   "radius": 130,
+   "align": "center",
+   "codeScripts": [
+    {
+     "id": "cs_click",
+     "name": "Bake one",
+     "hook": "click",
+     "lang": "js",
+     "code": "add(\"Cookies\", get(\"PerClick\"));\nbeep(520 + randInt(0, 3) * 60, 45);"
+    }
+   ]
+  },
+  {
+   "id": "c_oven",
+   "type": "button",
+   "name": "BuyOven",
+   "x": 470,
+   "y": 270,
+   "w": 300,
+   "h": 64,
+   "scene": "main",
+   "layer": 3,
+   "text": "Buy oven — {{OvenCost}} cookies",
+   "fontSize": 18,
+   "color": "#1a1206",
+   "bg": "#ffd76e",
+   "borderColor": "#fff2cf",
+   "borderWidth": 2,
+   "radius": 12,
+   "align": "center",
+   "costVariableId": "var_cost",
+   "costAmount": 0,
+   "codeScripts": [
+    {
+     "id": "cs_buy",
+     "name": "Buy an oven",
+     "hook": "click",
+     "lang": "js",
+     "code": "if (get(\"Cookies\") < get(\"OvenCost\")) { beep(180, 90); return; }\nsubtract(\"Cookies\", get(\"OvenCost\"));\nadd(\"Ovens\", 1);\nadd(\"PerClick\", 2);\nmultiply(\"OvenCost\", 1.7);\nset(\"OvenCost\", Math.ceil(get(\"OvenCost\")));\nbeep(720, 90);"
+    }
+   ]
+  },
+  {
+   "id": "c_reset",
+   "type": "button",
+   "name": "StartOver",
+   "x": 470,
+   "y": 360,
+   "w": 300,
+   "h": 44,
+   "scene": "main",
+   "layer": 3,
+   "text": "Start over",
+   "fontSize": 15,
+   "color": "#e6ecf7",
+   "bg": "#2a2114",
+   "borderColor": "#4a3a22",
+   "borderWidth": 1,
+   "radius": 10,
+   "align": "center",
+   "codeScripts": [
+    {
+     "id": "cs_reset",
+     "name": "Start over",
+     "hook": "click",
+     "lang": "js",
+     "code": "set(\"Cookies\", 0); set(\"PerClick\", 1); set(\"Ovens\", 0); set(\"OvenCost\", 10);"
+    }
+   ]
+  },
+  {
+   "id": "c_tip",
+   "type": "text",
+   "name": "Tip",
+   "x": 470,
+   "y": 460,
+   "w": 420,
+   "h": 90,
+   "scene": "main",
+   "layer": 9,
+   "fontSize": 15,
+   "color": "#a08a63",
+   "text": "Click the cookie to bake. Ovens make every click worth more, and they get pricey."
+  }
+ ],
+ "events": [],
+ "assets": [],
+ "prefabs": []
+}
