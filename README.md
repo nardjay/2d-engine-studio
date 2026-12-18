@@ -197,6 +197,24 @@ The long version — including the 55-point scripting checklist — is in
 
 ---
 
+### Hosting it on GitHub Pages
+
+The studio is plain static files, so `main` / *(root)* is all Pages needs — no
+build step. `.nojekyll` tells Pages to serve the tree verbatim instead of running
+it through Jekyll.
+
+If the page ever comes up empty, it is not silent any more: `index.html` ships a
+boot reporter that waits for the dashboard and prints the failing URL plus a
+likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
+Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
+each shell revision.
+
+## 🆕 What's new in 3.3
+
+- **No more blank pages** — a boot splash, a failure panel that names the file that failed, and a `file://` explanation, all in one inline script that runs even when the modules don't.
+- **`.nojekyll`** — GitHub Pages serves the app verbatim instead of filtering it through Jekyll.
+- **Startup errors are visible** — `js/main.js` renders an error card instead of only logging to the console.
+
 ## 🆕 What's new in 3.2
 
 - **Blocks grew from 103 to 135** — rotation, gravity, bounce, point-towards, spawning tagged shapes, delete-by-tag, hitbox control, "stop this script", console logging, and a generic property writer.
