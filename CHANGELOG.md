@@ -4,6 +4,24 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.4] — 2026-12-18
+
+The blank GitHub Pages deployment is fixed at the source: one module URL was
+undeliverable and took the whole import graph down with it.
+
+### Fixed
+
+- **`js/hitbox.js` → `js/hitboxes.js`.** Every other file served `200
+  application/javascript`, but that one URL failed at the network layer
+  ("Failed to fetch") from a clean browser, so the browser could not link the
+  module graph that `main.js` imports — and an ES module graph fails as a whole.
+  A renamed path sidesteps the poisoned CDN object and is the only change the
+  code needed. All five importers, the exporter's file map, the test suite and
+  the docs follow the rename.
+- **`diagnostics.html`** reports this class of failure directly: per-file HTTP
+  status and `Content-Type`, then the real `import()` error, using a classic
+  script so it works when none of the modules load.
+
 ## [3.3] — 2026-12-18
 
 A blank white page is now impossible: the app reports its own startup failures,

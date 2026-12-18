@@ -1,5 +1,5 @@
 /**
- * hitbox.js — shape geometry and hit testing.
+ * hitboxes.js — shape geometry and hit testing.
  *
  * One module owns three things so they can never drift apart:
  *   1. SHAPE_POINTS — the normalized outlines of the clip-path shapes.

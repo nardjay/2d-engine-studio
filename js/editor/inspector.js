@@ -2,7 +2,7 @@ import { el, clear, toast } from '../ui.js';
 import { TYPE_DEFS, getVariableById } from '../model.js';
 import { toNumber } from '../util.js';
 import { icon } from '../icons.js';
-import { hitboxOf, describeHitbox } from '../hitbox.js';
+import { hitboxOf, describeHitbox } from '../hitboxes.js';
 
 const ALIGN_OPTIONS = [['left', 'Left'], ['center', 'Center'], ['right', 'Right']];
 
@@ -311,7 +311,7 @@ export class Inspector {
       text: 'Gravity + velocity are integrated automatically every frame (px/s, px/s²). Bounce = walls & floor. Code can set obj.vx / obj.vy anytime.' }));
     wrap.appendChild(physics);
 
-    // Hitbox — shape-aware collision (js/hitbox.js)
+    // Hitbox — shape-aware collision (js/hitboxes.js)
     const hit = section('Hitbox');
     hit.appendChild(field('Shape', selectInput(
       [['auto', 'Auto (follow art)'], ['box', 'Box'], ['circle', 'Circle'], ['polygon', 'Polygon']],

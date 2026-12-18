@@ -3,7 +3,7 @@ import { buildObjectElement, createRenderContext, objTransform } from '../render
 import { deepClone, toNumber, interpolate, uid } from '../util.js';
 import { coerceVarValue, createObject, cloneObject } from '../model.js';
 import { luaToJs } from './luac.js';
-import { hitboxOf, hitboxesOverlap, pointInHitbox, hitboxElement, hitboxColor, createHitboxSvg, describeHitbox } from '../hitbox.js';
+import { hitboxOf, hitboxesOverlap, pointInHitbox, hitboxElement, hitboxColor, createHitboxSvg, describeHitbox } from '../hitboxes.js';
 
 const NUMBER_PROPS = new Set(['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'seconds', 'min', 'max', 'step', 'rotation', 'z', 'rotX', 'rotY']);
 const MAX_ACTIONS_PER_EVENT = 200; // guard against accidental cascades

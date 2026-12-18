@@ -47,7 +47,7 @@ index.html
 | File | Role |
 |---|---|
 | `js/model.js` | Schema, defaults (`TYPE_DEFS`), factories, `normalizeProject` migration |
-| `js/hitbox.js` | Shape outlines + hit testing: `SHAPE_POINTS`, `hitboxOf`, `pointInHitbox`, `hitboxesOverlap`, debug drawing |
+| `js/hitboxes.js` | Shape outlines + hit testing: `SHAPE_POINTS`, `hitboxOf`, `pointInHitbox`, `hitboxesOverlap`, debug drawing |
 | `js/render.js` | `createRenderContext`, `buildObjectElement`, transforms — one renderer for editor, Play and export |
 | `js/runtime/runtime.js` | `GameRuntime`: mount, loop, physics, camera, triggers, particles, script API |
 | `js/runtime/luac.js` | Lua → JavaScript compiler (no VM) |
@@ -155,7 +155,7 @@ script.code ──(lang==='lua' ? luac.js ──► JS)──► new Function('a
   on any write.
 - `obj()` uses a name/id index rebuilt when objects spawn, die or rename.
 
-**Collision lives in `hitbox.js`, not in the runtime.** `hitboxOf(obj)` resolves
+**Collision lives in `hitboxes.js`, not in the runtime.** `hitboxOf(obj)` resolves
 an object to a world-space descriptor — `shape: 'circle' | 'box' | 'polygon'`,
 centre, half-size, rotation, outline points, AABB — and the runtime only asks
 `hitboxesOverlap(a, b)` / `pointInHitbox(hb, x, y)`. The renderer paints the same
@@ -224,7 +224,7 @@ the output uses `new Function` — a strict CSP needs `unsafe-eval`.
 | Feature kind | Files to touch |
 |---|---|
 | New object property | `model.js` (defaults) → `inspector.js` (field) → `render.js` (draw) → runtime `NUMBER_PROPS`/signature if numeric → `exporter` (nothing, it shares render) |
-| New collision shape | `hitbox.js` (`SHAPE_POINTS` + `resolveHitShape`) → `render.js` paints it automatically → `inspector.js` kind list → tests |
+| New collision shape | `hitboxes.js` (`SHAPE_POINTS` + `resolveHitShape`) → `render.js` paints it automatically → `inspector.js` kind list → tests |
 | New object type | `model.js` `TYPE_DEFS` → `inspector.js` section → `render.js` builder → `runtime.js` interaction (click/hover/physics) → palette icon in `icons.js` → docs |
 | New API function | `runtime.js` `api` object **and** the destructuring list → autocomplete list in `scriptEditor.js` → `scripting-api.md` + `CHEATSHEET.md` → a regression test |
 | New block | `blocks.js` `DEFS` entry (label + fields + `gen`/`snippet`) → `CATEGORIES` if it needs a new one → a test in `tests/blocks-regressions.html` |
