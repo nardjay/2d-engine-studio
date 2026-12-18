@@ -59,7 +59,12 @@
       const player = createObject('shape', project, { name: 'Player', kind: 'rect', x: 100, y: 100, w: 40, h: 40, bg: '#ffd76e' });
       const rock = createObject('shape', project, { name: 'Rock', kind: 'star', x: 300, y: 100, w: 60, h: 60, bg: '#b197fc', tags: ['wall'] });
       const label = createObject('text', project, { name: 'Label', x: 40, y: 220, text: 'hello' });
-      project.objects.push(clock, player, rock, label);
+      // a painted tilemap so the tile reporters have a real cell to read
+      project.assets.push({ id: 'a_sheet', kind: 'image', name: 'sheet', dataUrl: 'data:image/png;base64,AA==' });
+      const map = createObject('tilemap', project, { name: 'Map', x: 0, y: 400, cols: 4, rows: 3, tilesetId: 'a_sheet' });
+      map.tiles[0] = '3';
+      map.tiles[5] = '7';
+      project.objects.push(clock, player, rock, label, map);
       project.assets.push({ id: 'a_tick', kind: 'sound', name: 'tick', dataUrl: 'data:audio/wav;base64,QUJD', width: 0, height: 0 });
       return project;
     };
@@ -410,7 +415,9 @@
         const rock = runtime.project.objects.find(o => o.name === 'Rock');
         const expected = Math.hypot((rock.x + rock.w / 2) - (player.x + player.w / 2), (rock.y + rock.h / 2) - (player.y + player.h / 2));
         assert(Math.abs(distance - expected) < 0.01, `distance read ${distance}, expected ${expected}`);
-        assert(valueOf(runtime, 'HowMany') === 4, `object count read ${valueOf(runtime, 'HowMany')}`);
+        // derived, so adding a fixture object cannot silently break this test
+        assert(valueOf(runtime, 'HowMany') === runtime.project.objects.length,
+          `object count read ${valueOf(runtime, 'HowMany')} of ${runtime.project.objects.length}`);
         assert(valueOf(runtime, 'Walls') === 1, `tag count read ${valueOf(runtime, 'Walls')}`);
         assert(valueOf(runtime, 'CameraX') === 0 && valueOf(runtime, 'CameraY') === 0, 'camera reporters are not reading the camera');
         assert(valueOf(runtime, 'OverPlayer') === false, 'mouse over reported true with the pointer at 0,0');

@@ -62,6 +62,30 @@
       editor.close();
     };
 
+    await test('sheet slicing maths covers grids, margins, spacing and over-long counts', async () => {
+      const { sliceRects, sliceImageToFrames } = await import('../js/sheet.js');
+      const strip = sliceRects(128, 32, { cols: 4, rows: 1 });
+      assert(strip.length === 4, `a 4-wide strip should yield 4 cells, got ${strip.length}`);
+      assert(strip[0].w === 32 && strip[0].h === 32, 'cell size is wrong');
+      assert(strip[3].x === 96, 'cells should march left to right');
+      const padded = sliceRects(100, 100, { cols: 2, rows: 2, margin: 2, spacing: 4 });
+      assert(padded.length === 4 && padded[0].x === 2 && padded[1].x === 52,
+        'margin and spacing are not honoured');
+      assert(sliceRects(10, 10, { cols: 20 }).length === 0, 'an impossible grid should return no cells');
+      assert(sliceRects(64, 64, { cols: 4, rows: 4, count: 3 }).length === 3, 'count should cap the frames');
+      // jsdom has no 2D canvas: the failure must be a readable error, not silence
+      let message = '';
+      try { sliceImageToFrames({}, [{ x: 0, y: 0, w: 4, h: 4 }]); }
+      catch (error) { message = error.message; }
+      let hasCanvas = false;
+      try { hasCanvas = !!document.createElement('canvas').getContext('2d'); } catch { hasCanvas = false; }
+      if (hasCanvas) {
+        assert(!message, 'slicing should work where canvas exists');
+      } else {
+        assert(/canvas/i.test(message), `expected a canvas explanation, got "${message}"`);
+      }
+    });
+
     await test('prefabs place instances, re-sync them and detach cleanly', () => {
       const editor = openEditor(project => {
         project.objects.push({ id: 'turret-id', type: 'panel', name: 'Turret', scene: 'main', x: 30, y: 30, w: 44, h: 44,

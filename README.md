@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.5" src="https://img.shields.io/badge/version-3.5-7ad0ff?style=flat-square">
+  <img alt="version 3.6" src="https://img.shields.io/badge/version-3.6-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
-  <img alt="61 regression tests" src="https://img.shields.io/badge/regression%20tests-61-ffd76e?style=flat-square">
+  <img alt="66 regression tests" src="https://img.shields.io/badge/regression%20tests-66-ffd76e?style=flat-square">
 </p>
 
 <h3 align="center">A game engine that is just a folder of JavaScript.</h3>
@@ -158,13 +158,21 @@ Three self-contained browser suites — no test runner, no install:
 
 | Suite | What it covers | Run it |
 |---|---|---|
-| Runtime | Game loop, API, blocks, events, physics, camera, scenes, hitboxes | open [`tests/runtime-regressions.html`](tests/runtime-regressions.html) |
-| Editor | Groups, scenes, canvas repaint, Play-mode shortcuts, Events → Script | open [`tests/editor-regressions.html`](tests/editor-regressions.html) |
-| Blocks | All 135 block definitions: valid code, run in the runtime, reporters return values, palette completeness | open [`tests/blocks-regressions.html`](tests/blocks-regressions.html) |
+| Runtime | Game loop, API, blocks, events, physics, camera, scenes, hitboxes, tilemaps, prefabs, solver, breakpoints | open [`tests/runtime-regressions.html`](tests/runtime-regressions.html) |
+| Editor | Groups, scenes, canvas repaint, Play-mode shortcuts, Events → Script, prefab round-trip, tile painting, sheet slicing | open [`tests/editor-regressions.html`](tests/editor-regressions.html) |
+| Blocks | All **153** block definitions: valid code, run in the runtime, reporters return values, palette completeness | open [`tests/blocks-regressions.html`](tests/blocks-regressions.html) |
 
 Open them through the local server (`http://127.0.0.1:8000/tests/…`): two
 Catch-the-Star tests `fetch()` a fixture and cannot run from `file://`.
-Expected result: **52 passing**.
+Expected result: **66 passing**.
+
+From a terminal (dev-only, needs `npm install jsdom`):
+
+```bash
+node tools/verify.mjs                  # static checks: imports, versions, docs numbers
+node tools/run-suites.mjs              # the three browser suites, one process per page
+node tools/boot-check.mjs              # boots index.html and proves the dashboard appears
+```
 
 ---
 
@@ -208,6 +216,15 @@ boot reporter that waits for the dashboard and prints the failing URL plus a
 likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
+
+## 🆕 What's new in 3.6
+
+- **Tilemap painter** — a Tilemap object with a tileset, tile size and grid; paint with an 8-wide tile palette on the canvas, Shift-click to erase, resize without scrambling the map. `setTile` / `tileAt` drive tiles from code.
+- **Sprite-sheet slicing** — Inspector → Animation → **Slice sheet…**: pick the image, columns, rows, margin and spacing, and the frames are cut and attached.
+- **Conditional breakpoints + watches** — type `HP <= 7` in the play view's Debug panel; the run freezes on that frame, once, and the panel shows live variables.
+- **Automatic collision resolution** — tick **Resolve collisions** on the bodies that should push, **Solid** on the ones that should not move.
+- **Prefabs** — save any object as a template, place copies, edit once and **Update all**; `spawnPrefab()` at runtime.
+- **`tools/run-suites.mjs`** — run the browser suites from a terminal (dev-only jsdom, one process per page).
 
 ## 🆕 What's new in 3.5
 

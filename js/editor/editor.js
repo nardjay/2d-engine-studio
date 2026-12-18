@@ -2,6 +2,7 @@ import { el, clear, toast, iconBtn, contextMenu, promptDialog, confirmDialog, op
 import { icon } from '../icons.js';
 import { normalizeProject, createProject, createObject, TYPE_DEFS, getObjectById, cloneObject } from '../model.js';
 import { History } from '../history.js';
+import { sliceRects, sliceImageToFrames, loadImage } from '../sheet.js';
 import { putProject } from '../storage.js';
 import { debounce, deepClone, uid, toNumber, clamp } from '../util.js';
 import { Workspace } from './workspace.js';
@@ -869,6 +870,39 @@ export class Editor {
     this.commitHistory(`Add ${TYPE_DEFS[type].label}`);
     this.setSelection([obj.id]);
     this.scheduleAutosave();
+  }
+
+  /* ================= sprite sheets (v3.6) ================= */
+
+  /**
+   * Cut an image asset into frames and hand them to an object's animation list.
+   * Returns the number of frames created. Throws a readable error when the browser
+   * cannot decode the image or has no canvas.
+   */
+  async sliceSheet(obj, assetId, opts = {}) {
+    const asset = (this.project.assets || []).find(a => a.id === assetId);
+    if (!asset) throw new Error('Pick an image asset to slice.');
+    if (!obj) throw new Error('Select the image object that should receive the frames.');
+    const img = await loadImage(asset.dataUrl);
+    const width = img.naturalWidth || opts.sheetWidth || 0;
+    const height = img.naturalHeight || opts.sheetHeight || 0;
+    if (!width || !height) throw new Error('The sheet has no pixel size yet — try again once it has loaded.');
+    const rects = sliceRects(width, height, opts);
+    if (!rects.length) throw new Error('Those columns and rows do not fit that image. Check the numbers and try again.');
+    const frames = sliceImageToFrames(img, rects);
+    const firstIndex = (this.project.assets || []).length;
+    const newAssets = frames.map((dataUrl, i) => ({
+      id: uid('asset'), name: `${asset.name} ${i + 1}`, kind: 'image', dataUrl,
+    }));
+    this.project.assets.push(...newAssets);
+    obj.frames = newAssets.map(a => a.id);
+    obj.frameIndex = 0;
+    if (!obj.assetId) obj.assetId = newAssets[0].id;
+    this.inspector.render();
+    this.workspace.render();
+    this.commitHistory(`Sliced ${frames.length} frames from ${asset.name}`);
+    this.scheduleAutosave();
+    return { count: frames.length, firstIndex };
   }
 
   /* ================= tilemap painting (v3.6) ================= */

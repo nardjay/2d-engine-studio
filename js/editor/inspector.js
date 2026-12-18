@@ -1,4 +1,4 @@
-import { el, clear, toast, promptDialog } from '../ui.js';
+import { el, clear, toast, promptDialog, openModal } from '../ui.js';
 import { TYPE_DEFS, getVariableById } from '../model.js';
 import { toNumber } from '../util.js';
 import { icon } from '../icons.js';
@@ -517,6 +517,12 @@ export class Inspector {
         anim.appendChild(field('FPS', numberInput(obj.frameFps || 8, v => update({ frameFps: Math.min(60, Math.max(1, v)) }), { min: 1, max: 60 })));
         anim.appendChild(field('Loop', checkboxInput(obj.frameLoop !== false, v => update({ frameLoop: v }))));
         anim.appendChild(field('Start frame', numberInput(obj.frameIndex || 0, v => update({ frameIndex: Math.max(0, Math.round(v)) }), { min: 0 })));
+        // Sheet slicing: turn one strip into frames without leaving the inspector.
+        anim.appendChild(el('div', { class: 'insp-btn-row' }, [
+          el('button', { class: 'btn small', type: 'button', text: 'Slice sheet…',
+            title: 'Cut one sprite-sheet image into separate frames',
+            onclick: () => this.openSliceDialog(obj) }),
+        ]));
         anim.appendChild(el('p', { class: 'faint small', text: 'Play from code: playAnim(self, 12) / nextFrame(self) / setFrame(self, 0) — or the Looks blocks.' }));
         wrap.appendChild(anim);
         break;
@@ -732,6 +738,57 @@ export class Inspector {
     wrap.appendChild(prefs);
 
     return wrap;
+  }
+
+  /** Sprite-sheet slicing dialog: one image in, N frames out. */
+  openSliceDialog(obj) {
+    const project = this.editor.project;
+    const imageAssets = project.assets.filter(a => a.kind === 'image' || /^data:image\//.test(a.dataUrl || ''));
+    if (!imageAssets.length) {
+      toast('Import an image first — slicing needs a sheet to cut.');
+      return;
+    }
+    const state = { assetId: imageAssets[0].id, cols: 4, rows: 1, count: 0, margin: 0, spacing: 0 };
+    const content = el('div', { class: 'slice-form' });
+    const numberField = (label, key, opts = {}) => {
+      const input = el('input', {
+        type: 'number', value: String(state[key]), min: String(opts.min ?? 0), max: String(opts.max ?? 512),
+        oninput: e => { state[key] = Math.max(opts.min ?? 0, Math.min(opts.max ?? 512, Number(e.target.value) || 0)); },
+      });
+      return el('label', { class: 'slice-field' }, [el('span', { text: label }), input]);
+    };
+    content.append(
+      el('label', { class: 'slice-field' }, [
+        el('span', { text: 'Sheet' }),
+        selectInput(imageAssets.map(a => [a.id, a.name]), state.assetId, v => { state.assetId = v; }),
+      ]),
+      el('div', { class: 'slice-grid' }, [
+        numberField('Columns', 'cols', { min: 1, max: 64 }),
+        numberField('Rows', 'rows', { min: 1, max: 64 }),
+        numberField('Max frames (0 = all)', 'count', { min: 0, max: 512 }),
+        numberField('Margin', 'margin', { min: 0, max: 64 }),
+        numberField('Spacing', 'spacing', { min: 0, max: 64 }),
+      ]),
+      el('p', { class: 'faint small', text: 'Cells are cut left to right, top to bottom, and added as image assets plus frames on this object.' }),
+    );
+    openModal({
+      title: 'Slice sprite sheet',
+      content,
+      actions: [
+        { label: 'Cancel', value: null },
+        { label: 'Slice', primary: true, value: 'slice' },
+      ],
+    }).then(async choice => {
+      if (choice !== 'slice') return;
+      try {
+        const result = await this.editor.sliceSheet(obj, state.assetId, {
+          cols: state.cols, rows: state.rows, count: state.count, margin: state.margin, spacing: state.spacing,
+        });
+        toast(`Sliced ${result.count} frames.`);
+      } catch (error) {
+        toast(error.message || 'Slicing failed.', 'error');
+      }
+    });
   }
 
   renderScript(obj) {

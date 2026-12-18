@@ -91,7 +91,7 @@ JavaScript your blocks generated — so Blocks teaches the real API rather than
 hiding it.
 
 Twelve categories ship — Motion, Looks, Sound, Events, Control, Operators,
-Sensing, Variables, Timer, Scene, Data, Camera — holding **150 blocks**, and a
+Sensing, Variables, Timer, Scene, Data, Camera — holding **153 blocks**, and a
 search box that filters all of them at once. Recent additions cover sprite frames
 (`set frame`, `next frame`, `play frames at N fps`), `pause`/`resume`, `send event`
 with a **when I receive** hat, `drag … with the pointer`, `push … out of …`, plus

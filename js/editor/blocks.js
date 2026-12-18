@@ -434,14 +434,14 @@ const DEFS = {
     snippet: () => 'Number(pointerCount())' },
   looks_set_tile: { cat: 'looks', shape: 'stack',
     label: ['set tile of', { f: 'obj' }, 'at column', { f: 'col' }, 'row', { f: 'row' }, 'to', { f: 'tile' }],
-    fields: [F('obj', 'obj', ''), F('col', 'num', '0'), F('row', 'num', '0'), F('tile', 'num', '1')],
+    fields: [F('obj', 'obj', '', { preferTilemap: true }), F('col', 'num', '0'), F('row', 'num', '0'), F('tile', 'num', '1')],
     gen(b, d) {
       const f = b.fields || {};
       return [line(d, `setTile(${osel(f.obj)}, ${num(f.col, 0)}, ${num(f.row, 0)}, ${num(f.tile, 1)});`)];
     } },
   looks_tile_at: { cat: 'sensing', shape: 'reporter', reporter: true,
     label: ['tile at column', { f: 'col' }, 'row', { f: 'row' }, 'of', { f: 'obj' }],
-    fields: [F('col', 'num', '0'), F('row', 'num', '0'), F('obj', 'obj', '')],
+    fields: [F('col', 'num', '0'), F('row', 'num', '0'), F('obj', 'obj', '', { preferTilemap: true })],
     snippet: f => `String(tileAt(${osel(f.obj)}, ${num(f.col, 0)}, ${num(f.row, 0)}) ?? '')` },
   looks_frame_set: { cat: 'looks', shape: 'stack', label: ['set frame of', { f: 'obj' }, 'to', { f: 'n' }],
     fields: [F('obj', 'obj', '', { preferImage: true }), F('n', 'value', '0')],
@@ -849,6 +849,11 @@ function defaultFor(fd, p) {
       if (fd.preferText) return textObjectName(p) || objectNames(p)[0] || 'Object';
       // animation blocks want a sprite first, not whatever object happens to be on top
       if (fd.preferImage) return imageObjectName(p) || objectNames(p)[0] || 'Object';
+      // tile blocks want the map, not the first thing in the scene
+      if (fd.preferTilemap) {
+        const map = (p.objects || []).find(o => o && o.type === 'tilemap');
+        return (map && map.name) || objectNames(p)[0] || 'Object';
+      }
       return objectNames(p)[0] || 'Object';
     case 'var': return ((p.variables || [])[0] || {}).name || 'score';
     case 'scene': return ((p.scenes || [])[0] || {}).name || 'main';

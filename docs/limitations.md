@@ -25,6 +25,10 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 | Video import | **12 MB** | `js/editor/assets.js` |
 | Image downscale on import | longest side **≤1024 px** | `js/editor/assets.js` |
 | Explorer rendering | first **300** loose objects, then "Show all" (search ignores the cap) | `js/editor/hierarchy.js` |
+| Tilemap size | up to **128 × 128** cells | `js/model.js` (`normalizeObject`) |
+| Tile brush palette | **64** tiles shown at once | `js/editor/inspector.js` |
+| Collision solver budget | **600** pair checks per frame, AABB broad phase | `js/runtime/runtime.js` (`resolveAllCollisions`) |
+| Animation frames per object | no cap, but each frame is an image asset (8 MB each on import) | `js/model.js`, `js/editor/assets.js` |
 
 ## Rendering & runtime limits
 
