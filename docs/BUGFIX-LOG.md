@@ -430,6 +430,65 @@ editor bug and one design trap.
   runtime tests down with it. Runtime state now lives on the object with guarded
   clears.
 
+## Found while shipping 3.10 (fixed before commit)
+
+A review pass scored the project 8.6/10 and listed concrete bugs. Every item
+below was fixed with a test that fails on the old code; the suite went from 81 to
+98 tests, and two of those tests found bugs the review had not listed.
+
+- [x] **`touchstart` was registered with `undefined`.** `js/runtime/runtime.js`
+  added `stage.addEventListener('touchstart', this._onTouchStart)` *above* the
+  `this._onTouchStart = …` assignment, so the stage listened with `undefined` and
+  touch tap/drag never fired on a phone. The same block still had
+  `stage.addEventListener('mouseup', this._onStageUp)` before `_onStageUp`
+  existed, and `mousemove` was registered twice. **Found by the new
+  "unmount removes every listener it registered" test**, which compares every
+  added handler with the one removed — it failed on `mouseup`, which is what led
+  back to the ordering bug.
+
+  ```js
+  // before: listener registered while the handler was still undefined
+  this.stage.addEventListener('mouseup', this._onStageUp);
+  …
+  this._onStageUp = () => { this.mouse.down = false; … };
+  ```
+
+- [x] **Edge-to-edge boxes were "not touching".** `aabbOverlap` used strict `<`,
+  so a player standing exactly on a platform (`y + h === platform.y`) failed the
+  ground check that every platformer starts with. The new subsystems test
+  ("touching and collinear hitbox edges count as touching") failed on its first
+  run. Overlap is now inclusive with `EPS = 1e-9`; a 1 px gap still reports false,
+  and the solver's `ox/oy <= 0` guard keeps resting contact from jittering.
+
+- [x] **`hitboxOf(null)` threw** a `TypeError` from inside the debug overlay when
+  an object was destroyed mid-frame. It returns a zero box now.
+
+- [x] **A body without `vx` turned into `NaN`**, and a string velocity
+  concatenated (`'40' * 0.5` is fine, but `x + '40'` is not). `physics.js` coerces
+  the velocity once, moves with the coerced number and writes `obj.vx` back.
+
+- [x] **The exporter shipped a stale engine.** The bundle fetched `js/*.js`
+  through the browser cache with no version in the URL, so an export could inline
+  the previous release. It now reads `?v=` from `index.html` and refetches with
+  `cache: 'no-store'`. `tools/export-check.mjs` builds an export with every object
+  type and boots it in jsdom to prove the bundle is a valid classic script.
+
+- [x] **`stripModuleSyntax` was a regex.** Multi-line imports, `export default`
+  and re-exports broke it; it is a line scanner now, and the export check fails if
+  any `import`/`export` survives into the bundle.
+
+- [x] **The Variables panel reported "unused" for Blocks projects.** It only
+  scanned hand-written scripts, so anything bound through `variableId`,
+  `valueVarId`, `maxVarId`, `costVariableId` or `{{name}}` text — i.e. a whole
+  clicker game — read "unused". It also appended the badge to the wrong column.
+  Test: "the Used-in column understands Blocks code and widget bindings".
+
+- [x] **`hitboxOf` did *not* get scale support.** The review asked for
+  `scale`/`scaleX`/`scaleY` to be applied; a grep proved those fields do not exist
+  in the model or the renderer, so applying them would have inflated hitboxes of
+  art that is not scaled. The decision is now a comment in `hitboxes.js` (resize
+  `w`/`h` instead) rather than a fix that would have been a new bug.
+
 ## Found while shipping 3.6 (fixed before commit)
 
 - [x] **The collision solver pushed overlapping pairs *together*.** `pushPairApart`

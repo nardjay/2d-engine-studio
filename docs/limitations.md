@@ -181,7 +181,13 @@ What you can rely on, and what you cannot.
   assets you import. The app works offline and from a plain static server.
 - **Three paths or it doesn't ship.** A feature must work in the editor canvas,
   in Play, and in the exported `.html`. This is why `render.js` is shared.
-- **Your projects are local.** IndexedDB, no account, no sync.
+- **Your projects are local.** IndexedDB, no account, no sync. If IndexedDB
+  cannot open (strict private mode, blocked storage, a corrupt database), the
+  studio keeps working in **memory for the rest of the session** — every read and
+  write goes to the same place, so a project can never be written to memory and
+  then read back from a stale database copy. `storageWarning()` is what the UI
+  reads to warn you; a reload loses that work, and an aborted transaction (quota,
+  eviction) rejects instead of leaving autosave waiting forever.
 - **Your games are yours.** MIT — export, sell, modify, no attribution required.
 - **Not a security boundary.** Project scripts run in the page context via
   `new Function`. Only import projects from people you trust.

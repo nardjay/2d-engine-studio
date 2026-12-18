@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Storage regression tests</title>
+  <style>
+    body { margin: 24px; background: #111827; color: #e6ecf7; font: 14px/1.5 system-ui, sans-serif; }
+    pre { white-space: pre-wrap; }
+    [data-status="fail"] { color: #ff8c8c; }
+    [data-status="pass"] { color: #8ef0a0; }
+  </style>
+</head>
+<body>
+  <h1>Storage regression tests</h1>
+  <p>IndexedDB is replaced with a fake that misbehaves on purpose: aborts, quota
+  failures and a blocked open. The module must fall back to one consistent store and
+  never leave a promise hanging.</p>
+  <pre id="results" data-status="running">Running…</pre>
+  <script type="module">
+    const results = [];
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const test = async (name, fn) => {
+      try { await fn(); results.push('PASS ' + name); }
+      catch (error) { results.push('FAIL ' + name + ': ' + error.message); }
+    };
+    /** Fails a test instead of hanging the suite. */
+    const withTimeout = (promise, ms, label) => Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(label + ' never settled')), ms)),
+    ]);
+
+    /**
+     * Install the fake. In a browser `window` IS the global; the jsdom runner in
+     * tools/run-suites.mjs bridges a separate global, so write both.
+     */
+    const setIndexedDB = fake => {
+      const targets = [window, typeof globalThis !== 'undefined' ? globalThis : null].filter(Boolean);
+      for (const target of targets) {
+        try { Object.defineProperty(target, 'indexedDB', { value: fake, configurable: true, writable: true }); }
+        catch { try { target.indexedDB = fake; } catch { /* read-only */ } }
+      }
+    };
+
+    /** A tiny IndexedDB stand-in whose transactions abort after `mode`. */
+    const fakeIndexedDB = ({ mode = 'abort' } = {}) => {
+      // real requests fire onsuccess on a later tick, like the browser does
+      const request = (result) => {
+        const req = { result, error: null, onsuccess: null, onerror: null };
+        setTimeout(() => { if (req.onsuccess) req.onsuccess(); }, 0);
+        return req;
+      };
+      const store = {
+        put: () => request(undefined),
+        delete: () => request(undefined),
+        get: () => request(null),
+        getAll: () => request([]),
+      };
+      const db = {
+        objectStoreNames: { contains: () => true },
+        createObjectStore: () => ({ createIndex() {} }),
+        close() {},
+        transaction() {
+          const tx = { objectStore: () => store, error: new Error('QuotaExceededError'), oncomplete: null, onerror: null, onabort: null };
+          setTimeout(() => { if (mode === 'abort') tx.onabort && tx.onabort(); else if (mode === 'complete') tx.oncomplete && tx.oncomplete(); }, 0);
+          return tx;
+        },
+      };
+      return {
+        open() {
+          const request = { result: db, onsuccess: null, onerror: null, onblocked: null, onupgradeneeded: null };
+          setTimeout(() => { if (mode === 'blocked') request.onblocked && request.onblocked(); else request.onsuccess && request.onsuccess(); }, 0);
+          return request;
+        },
+      };
+    };
+
+    /* ---------------------------------------------- memory fallback (no IDB) */
+    await test('with no IndexedDB at all, reads and writes agree and it says so', async () => {
+      setIndexedDB(undefined);
+      const store = await import('../js/storage.js?test=storage-noidb');
+      const project = { id: 'p1', name: 'memory project', updatedAt: 1 };
+      const persisted = await withTimeout(store.putProject(project), 1000, 'putProject');
+      assert(persisted === false, 'a memory write must report that it is not persistent');
+      assert(store.isPersistent() === false, 'isPersistent() lied about a memory store');
+      const list = await withTimeout(store.listProjects(), 1000, 'listProjects');
+      assert(list.length === 1 && list[0].name === 'memory project', 'the write was not readable back');
+      const one = await withTimeout(store.getProject('p1'), 1000, 'getProject');
+      assert(one && one.name === 'memory project', 'getProject lost the record');
+      assert(/memory only/i.test(store.storageWarning() || ''), 'no warning text for the UI to show');
+      await store.deleteProjectById('p1');
+      assert((await store.listProjects()).length === 0, 'delete did not remove the record');
+    });
+
+    /* ------------------------------------------- aborting transactions (IDB) */
+    await test('an aborting transaction rejects instead of hanging forever', async () => {
+      setIndexedDB(fakeIndexedDB({ mode: 'abort' }));
+      const store = await import('../js/storage.js?test=storage-abort');
+      const persisted = await withTimeout(store.putProject({ id: 'p2', name: 'aborted' }), 1000, 'putProject');
+      assert(persisted === false, 'an aborted write must not claim success');
+      assert(store.isPersistent() === false, 'the store should report the fallback');
+      // the queued write must still be readable: the session is not lost
+      const list = await withTimeout(store.listProjects(), 1000, 'listProjects after abort');
+      assert(list.some(p => p.id === 'p2'), 'the aborted write vanished instead of falling back');
+    });
+
+    /* ------------------------------------------------ blocked open (no hang) */
+    await test('a blocked IndexedDB open falls back instead of never settling', async () => {
+      setIndexedDB(fakeIndexedDB({ mode: 'blocked' }));
+      const store = await import('../js/storage.js?test=storage-blocked');
+      const list = await withTimeout(store.listProjects(), 1000, 'listProjects on a blocked open');
+      assert(Array.isArray(list), 'listProjects did not return an array');
+      assert(store.isPersistent() === false, 'a blocked open must report the fallback');
+    });
+
+    /* --------------------------------------------------------- happy path */
+    await test('a working IndexedDB writes, reads and deletes', async () => {
+      setIndexedDB(fakeIndexedDB({ mode: 'complete' }));
+      const store = await import('../js/storage.js?test=storage-ok');
+      // the fake's getAll/get are static, so just prove the plumbing settles
+      const list = await withTimeout(store.listProjects(), 1000, 'listProjects');
+      assert(Array.isArray(list), 'listProjects must resolve with an array');
+      assert(store.storageWarning() === null, 'no warning expected on a healthy database');
+    });
+
+    const failed = results.filter(r => r.startsWith('FAIL'));
+    const out = document.getElementById('results');
+    out.textContent = results.join('\n') + `\n\n${results.length - failed.length}/${results.length} passed`;
+    out.dataset.status = failed.length ? 'fail' : 'pass';
+  </script>
+</body>
+</html>

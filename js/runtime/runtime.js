@@ -141,29 +141,54 @@ export class GameRuntime {
     // object, so "On unhover" must fire (it used to stay stuck forever because
     // only mouse.down was cleared).
     this._onStageLeave = () => { this.mouse.down = false; this._pointerOutside = true; this.updateHover(); };
-    this._onStageUp = () => { this.mouse.down = false; };
+    // (the press/release handlers are registered below, once they exist — this
+    // spot used to add `this._onStageUp` before it was assigned, so the stage
+    // was listening for mouseup with `undefined` and release-on-stage was dead)
     this.stage.addEventListener('mousemove', this._onStageMove);
-    this.stage.addEventListener('mouseup', this._onStageUp);
+    // Pointer Events are the single source of truth where the browser has them;
+    // the mouse/touch fallbacks stay for older mobile Safari. Registering both
+    // unconditionally counted one mouse press as two pointers (`pointerCount()`
+    // returned 2, so multitouch logic saw a phantom second finger).
+    const hasPointerEvents = typeof window.PointerEvent === 'function';
+
     // touch → same mouse API (mobile support for every game, no code changes)
     this._onTouchMove = e => {
-      const t = e.touches[0] || e.changedTouches[0];
+      const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
       if (t) this._onStageMove(t);
       if (e.cancelable) e.preventDefault(); // no page scroll while playing
+    };
+    // NOTE: defined BEFORE the addEventListener('touchstart', …) call below — it
+    // used to be assigned after it, so the listener was registered as `undefined`
+    // and touch start / touch drag simply never worked.
+    this._onTouchStart = e => {
+      this._onTouchMove(e);
+      this.mouse.down = true;
+      if (hasPointerEvents) return; // pointerdown already registered these fingers
+      [...(e.changedTouches || [])].forEach((t, i) => {
+        const pt = this.stagePoint(t);
+        this.pressPointer('t' + (t.identifier ?? i), pt.x, pt.y);
+      });
     };
     this._onTouchEnd = e => {
       this._onTouchMove(e);
       this.mouse.down = false;
-      [...(e.changedTouches || [])].forEach((t, i) => this.releasePointer('t' + (t.identifier ?? i)));
+      [...(e.changedTouches || [])].forEach((t, i) => {
+        this.releasePointer('t' + (t.identifier ?? i));
+        this.releasePointer('p' + (t.identifier ?? i)); // pointer events reuse the id
+      });
     };
-    this.stage.addEventListener('touchstart', this._onTouchStart, { passive: false });
-    this.stage.addEventListener('touchmove', this._onTouchMove, { passive: false });
-    this.stage.addEventListener('touchend', this._onTouchEnd);
-    this.stage.addEventListener('touchcancel', this._onTouchEnd);
-    window.addEventListener('mouseup', this._onStageUp); // release outside the stage still counts
-    this.stage.addEventListener('mousedown', e => { this._onStageMove(e); this.mouse.down = true; this.pressPointer('mouse', this.mouse.x, this.mouse.y); });
-    window.addEventListener('mouseup', this._onMouseUp = () => this.releasePointer('mouse'));
-    // Pointer events cover pen + multi-finger on modern browsers; the touch
-    // handlers above stay for old mobile Safari.
+
+    this._onStageDown = e => {
+      this._onStageMove(e);
+      this.mouse.down = true;
+      if (!hasPointerEvents) this.pressPointer('mouse', this.mouse.x, this.mouse.y);
+    };
+    this._onStageUp = () => {
+      this.mouse.down = false;
+      if (!hasPointerEvents) this.releasePointer('mouse');
+    };
+
+    // Pointer events cover pen + multi-finger on modern browsers.
     this._onPointerDown = e => {
       const pt = this.stagePoint(e);
       this.pressPointer('p' + (e.pointerId ?? 0), pt.x, pt.y);
@@ -175,24 +200,29 @@ export class GameRuntime {
       rec.x = pt.x; rec.y = pt.y;
     };
     this._onPointerUp = e => this.releasePointer('p' + (e.pointerId ?? 0));
+
+    // A window that loses focus must not keep keys "held": alt-tabbing used to
+    // leave the player running forever in whichever direction was pressed.
+    this._onBlur = () => {
+      if (this._keys) this._keys.clear();
+      if (this._pressed) this._pressed.clear();
+      this.mouse.down = false;
+    };
+    this._onVisibility = () => { if (document.hidden) this._onBlur(); };
+
+    this.stage.addEventListener('mousedown', this._onStageDown);
+    this.stage.addEventListener('mouseup', this._onStageUp);
+    window.addEventListener('mouseup', this._onStageUp); // release outside the stage still counts
+    this.stage.addEventListener('touchstart', this._onTouchStart, { passive: false });
+    this.stage.addEventListener('touchmove', this._onTouchMove, { passive: false });
+    this.stage.addEventListener('touchend', this._onTouchEnd);
+    this.stage.addEventListener('touchcancel', this._onTouchEnd);
     this.stage.addEventListener('pointerdown', this._onPointerDown);
     this.stage.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
-    // a finger press also starts a drag
-    this._onTouchStart = e => {
-      this._onTouchMove(e);
-      this.mouse.down = true;
-      [...(e.changedTouches || [])].forEach((t, i) => {
-        const pt = this.stagePoint(t);
-        this.pressPointer('t' + (t.identifier ?? i), pt.x, pt.y);
-      });
-    };
-    this._onTouchEndDrag = e => {
-      this._onTouchMove(e);
-      this.mouse.down = false;
-      [...(e.changedTouches || [])].forEach((t, i) => this.releasePointer('t' + (t.identifier ?? i)));
-    };
+    window.addEventListener('blur', this._onBlur);
+    document.addEventListener('visibilitychange', this._onVisibility);
     this.stage.addEventListener('mouseleave', this._onStageLeave);
     this.stage.addEventListener('input', e => this.onStageInput(e));
     host.appendChild(this.stage);
@@ -314,6 +344,13 @@ export class GameRuntime {
       return;
     }
     this._scene = String(name);
+    // Anything in flight belonged to the old scene: pending wait()s must not
+    // resolve into the new one, and a finger held down on a now-hidden object
+    // must not keep dragging it.
+    this._waitGen = (this._waitGen || 0) + 1;
+    if (this._pointers) this._pointers.clear();
+    if (this._dragGrab) this._dragGrab.clear();
+    this._hoverId = null;
     // scene ownership: objects belong to one scene UNLESS persist === true
     // (persistent objects — the player, HUD brains — travel across scenes)
     for (const o of this.project.objects) o.visible = (o.scene || 'main') === this._scene || o.persist === true;
@@ -419,7 +456,7 @@ export class GameRuntime {
   onKey(e, down) {
     // typing in the code editor / inputs should not drive the game
     const t = document.activeElement;
-    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable)) return;
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     let k = (e.key || '').toLowerCase();
     if (k === ' ' || k === 'spacebar') k = 'space';
     if (k === 'space' || k.startsWith('arrow')) e.preventDefault(); // stop page scroll + button re-click
@@ -441,6 +478,8 @@ export class GameRuntime {
     if (this._raf) cancelAnimationFrame(this._raf);
     this._raf = null;
     if (this._onMouseUp) { window.removeEventListener('mouseup', this._onMouseUp); this._onMouseUp = null; }
+    if (this._onBlur) { window.removeEventListener('blur', this._onBlur); this._onBlur = null; }
+    if (this._onVisibility) { document.removeEventListener('visibilitychange', this._onVisibility); this._onVisibility = null; }
     if (this._onPointerUp) {
       window.removeEventListener('pointerup', this._onPointerUp);
       window.removeEventListener('pointercancel', this._onPointerUp);
@@ -452,7 +491,7 @@ export class GameRuntime {
     if (this._onKeyUp) { window.removeEventListener('keyup', this._onKeyUp); this._onKeyUp = null; }
     if (this.stage) {
       this.stage.removeEventListener('mousemove', this._onStageMove);
-      this.stage.removeEventListener('mousedown', this._onStageMove);
+      this.stage.removeEventListener('mousedown', this._onStageDown);
       this.stage.removeEventListener('mouseup', this._onStageUp);
       window.removeEventListener('mouseup', this._onStageUp);
       this.stage.removeEventListener('mouseleave', this._onStageLeave);
@@ -460,6 +499,8 @@ export class GameRuntime {
       this.stage.removeEventListener('touchmove', this._onTouchMove);
       this.stage.removeEventListener('touchend', this._onTouchEnd);
       this.stage.removeEventListener('touchcancel', this._onTouchEnd);
+      this.stage.removeEventListener('pointerdown', this._onPointerDown);
+      this.stage.removeEventListener('pointermove', this._onPointerMove);
     }
     if (this.stage) this.stage.remove();
     this.stage = null;
@@ -983,7 +1024,9 @@ export class GameRuntime {
       Promise.resolve(task).then(() => {
         if (generation !== this._updateRunGeneration) return;
         this._gameUpdatePending = false;
-        this._gameUpdateErrors = failed ? this._gameUpdateErrors + 1 : 0;
+        // decay instead of reset: a script that fails every other frame used to
+        // never trip the breaker because each success wiped the count.
+        this._gameUpdateErrors = failed ? this._gameUpdateErrors + 1 : Math.max(0, this._gameUpdateErrors - 1);
         if (this._gameUpdateErrors >= 5 && !this._gameUpdateBroken) {
           this._gameUpdateBroken = true;
           this.onError('Game script "On update" disabled after 5 bad runs — press Reset or fix the code');
@@ -1277,6 +1320,9 @@ export class GameRuntime {
   /* ================= audio & async helpers ================= */
 
   beep(freq = 440, ms = 80) {
+    // clamp to what a speaker can do, so a bad script value cannot throw
+    freq = Math.max(20, Math.min(20000, toNumber(freq, 440)));
+    ms = Math.max(10, Math.min(5000, toNumber(ms, 80)));
     // S4 fix (2026-12): master volume 0 used to still pop (absolute ramp
     // target); silence is now explicit, and the ramp floor scales with volume.
     const master = Math.min(1, Math.max(0, this.project.settings.volume ?? 1));
@@ -1307,11 +1353,12 @@ export class GameRuntime {
 
   /** Audio asset playback: upload mp3/wav in the Assets panel, then play("jump"). */
   playAsset(name, vol = 1) {
+    vol = Math.max(0, Math.min(1, toNumber(vol, 1)));
     const asset = (this.project.assets || []).find(a => a.name === name || a.id === name);
     if (!asset || !asset.dataUrl) throw new Error(`Unknown sound asset: ${name}`);
     try {
       const a = new Audio(asset.dataUrl);
-      a.volume = Math.min(1, Math.max(0, vol)) * (this.project.settings.volume ?? 1);
+      a.volume = Math.min(1, Math.max(0, vol)) * Math.min(1, Math.max(0, toNumber(this.project.settings.volume, 1)));
       a.play().catch(() => {});
       // S2 fix: track live clips so Stop can silence them.
       (this._audios = this._audios || []).push(a);

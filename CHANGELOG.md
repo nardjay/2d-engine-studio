@@ -4,6 +4,93 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.10] — 2026-12-18
+
+A bug-sweep release: no new features, 24 fixes across input, physics, storage,
+the crash panel, the Variables panel and the exporter — each one with a regression
+test that fails on the old code. The suites went from 81 to 98 tests.
+
+### Fixed — input
+
+- **Touch start could never work.** `js/runtime/runtime.js` registered the
+  `touchstart` listener *above* the `_onTouchStart` assignment, so the stage
+  listened with `undefined` — touch drag and tap were dead on every phone. The
+  same mistake existed for `mouseup` on the stage; both now register after their
+  handlers exist, and a test asserts every registered handler is the one removed.
+- **One mouse press counted as two pointers.** Pointer Events and the legacy
+  mouse path were both registered unconditionally, so `pointerCount()` saw a
+  phantom finger and multitouch logic (pinch, two-finger drags) misbehaved. The
+  mouse path is now only wired where `window.PointerEvent` is missing.
+- **Alt-tab left the player running forever.** `window` `blur` and
+  `visibilitychange` now clear held keys, the pressed edge set and `mouse.down`.
+- **Keys typed into a `<select>` drove the game.** The guard checked `INPUT` and
+  `TEXTAREA` but not `SELECT` (or `isContentEditable`).
+- **`gotoScene` kept the old scene's input.** Held pointers, drag grabs and the
+  hover target all survived a scene change, so a finger on a now-hidden object
+  kept dragging it; all three are cleared, and pending `wait()`s are cancelled
+  by bumping the wait generation.
+- **`unmount()` left listeners behind.** Window/document listeners for pointer,
+  blur, visibility and key events are now all removed, and `mouseup` is removed
+  under the same function it was added with.
+
+### Fixed — physics, hitboxes
+
+- **A body without `vx` became `NaN` on its first frame** (`undefined * dt`), and
+  a numeric-string velocity concatenated instead of adding. Velocities are
+  coerced once and written back, so `obj.vx` is a number after every step.
+- **Edge-to-edge boxes were "not touching".** `aabbOverlap` used strict `<`, so a
+  player standing exactly on a platform failed the classic ground check. Overlap
+  is now inclusive with an epsilon: resting contact counts, a 1 px gap does not.
+- **`hitboxOf(null)` threw.** It now returns a zero box. `scale`/`scaleX`/
+  `scaleY` are intentionally **not** applied — the renderer does not scale, so a
+  scaled-up hitbox would describe art nobody can see; resize `w`/`h` instead.
+- **Collinear segment hits were missed** in polygon tests; `segmentIntersects`
+  now handles touching endpoints and collinear overlaps explicitly.
+
+### Fixed — storage (the "my project vanished" class)
+
+- **A quota-aborted transaction never settled**, so autosave hung forever with no
+  error. Every transaction now has `onabort`, rejecting like `onerror`.
+- **Writes could go to memory while reads came from IndexedDB.** The fallback is
+  now latched for the session: once memory mode starts, every read and write uses
+  it. `isPersistent()` and `storageWarning()` let the UI say so honestly.
+- **`dbPromise` cached a rejected open** for the whole session; it is cleared on
+  failure, and `onversionchange` closes the handle so another tab's upgrade is
+  not blocked.
+- Non-serialisable projects are caught before the write instead of throwing
+  inside the transaction.
+
+### Fixed — boot panel (`index.html`)
+
+- **The crash reporter could execute markup.** `panel()` built an `innerHTML`
+  string out of the failing URL and the error message — a DOM-XSS hole on the one
+  page whose job is to report errors, reachable by any URL with markup in it. It
+  is now built with `createElement`/`textContent` only.
+- **A later error re-opened the panel over a healthy studio.** `__bootOk()` now
+  clears the ten-second watchdog and removes its `error`/`unhandledrejection`
+  listeners under the same references it added them with; the "already reported"
+  latch also stops a second repaint.
+
+### Fixed — Variables panel
+
+- **"unused" was wrong for anything built with Blocks.** The Used-in column only
+  scanned hand-written scripts, so a counter or progress bar bound through
+  `variableId`/`valueVarId`/`maxVarId`/`costVariableId`/`targetVarId`, `{{name}}`
+  text, game scripts or events reported "unused" — which is what a clicker game is
+  made of. It now finds all of them, the badge sits in the Used-in column, and
+  clicking a widget hit selects the object instead of doing nothing.
+
+### Fixed — exporter
+
+- **The exported game shipped a stale engine.** The bundle had no cache buster;
+  it now reads the `?v=` from `index.html` and re-fetches with `cache: 'no-store'`.
+- **`import`/`export` stripping was regex-based** and broke on multi-line imports,
+  re-exports and `export default`. It is a line scanner now, and
+  `tools/export-check.mjs` builds an export containing every object type and boots
+  it in jsdom.
+- Missing CSS for upgrade/tilemap/video objects and tilemap cells, plus a
+  duplicated `.ui-object-shape` rule.
+
 ## [3.9] — 2026-12-18
 
 ### Added

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>2D Engine Studio</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=1" />
-<link rel="stylesheet" href="css/styles.css?v=42" />
+<link rel="stylesheet" href="css/styles.css?v=43" />
 </head>
 <body>
   <div id="app">
@@ -35,6 +35,12 @@
       var reported = false;
       var app = document.getElementById('app');
 
+      /**
+       * Rendered entirely with DOM nodes and textContent. It used to build an
+       * innerHTML string out of `location.href` and the error detail, which is a
+       * DOM-XSS hole the moment a URL carries markup — and this page exists to
+       * report errors, so it must never become one.
+       */
       function panel(title, detail, tips) {
         if (!app) return null;
         var box = document.getElementById('boot-error');
@@ -46,13 +52,34 @@
           if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
           app.insertBefore(box, app.firstChild);
         }
-        var tipHtml = (tips || []).map(function (tip) { return '<li>' + tip + '</li>'; }).join('');
-        box.innerHTML =
-          '<h2>' + title + '</h2>' +
-          '<p class="boot-detail">' + (detail || 'No details were reported.') + '</p>' +
-          (tipHtml ? '<ul class="boot-tips">' + tipHtml + '</ul>' : '') +
-          '<p class="boot-url">Page: ' + location.href + '</p>' +
-          '<button type="button" class="btn" onclick="location.reload()">Reload</button>';
+        box.textContent = '';
+        var h = document.createElement('h2');
+        h.textContent = title;
+        box.appendChild(h);
+        var p = document.createElement('p');
+        p.className = 'boot-detail';
+        p.textContent = detail || 'No details were reported.';
+        box.appendChild(p);
+        if (tips && tips.length) {
+          var ul = document.createElement('ul');
+          ul.className = 'boot-tips';
+          tips.forEach(function (tip) {
+            var li = document.createElement('li');
+            li.textContent = tip;
+            ul.appendChild(li);
+          });
+          box.appendChild(ul);
+        }
+        var url = document.createElement('p');
+        url.className = 'boot-url';
+        url.textContent = 'Page: ' + location.href;
+        box.appendChild(url);
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn';
+        button.textContent = 'Reload';
+        button.addEventListener('click', function () { location.reload(); });
+        box.appendChild(button);
         return box;
       }
 
@@ -65,7 +92,14 @@
 
       window.__bootFail = fail;
       window.__bootOk = function () {
+        if (reported) return;
         reported = true;
+        // The app is up: stop the ten-second watchdog and unhook the global
+        // listeners. Leaving them on meant every later runtime error anywhere in
+        // the studio re-rendered the boot panel over a perfectly healthy app.
+        if (bootTimer) { clearTimeout(bootTimer); bootTimer = 0; }
+        window.removeEventListener('error', onError, true);
+        window.removeEventListener('unhandledrejection', onRejection);
         var splash = document.getElementById('boot-splash');
         if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
         var box = document.getElementById('boot-error');
@@ -73,7 +107,7 @@
       };
 
       // 1) A <script>/<link> that never arrives (404, wrong MIME, blocked).
-      window.addEventListener('error', function (event) {
+      var onError = function (event) {
         var target = event && event.target;
         if (target && target !== window && target.tagName === 'SCRIPT') {
           fail('A script file did not load',
@@ -87,16 +121,18 @@
           return;
         }
         if (event && event.error) fail('The studio hit an error while starting', String(event.error.message || event.error));
-      }, true);
+      };
+      window.addEventListener('error', onError, true);
 
       // 2) A failed dynamic import / rejected startup promise.
-      window.addEventListener('unhandledrejection', function (event) {
+      var onRejection = function (event) {
         var reason = event && event.reason;
         fail('Startup failed', String((reason && (reason.message || reason)) || 'a promise rejected'));
-      });
+      };
+      window.addEventListener('unhandledrejection', onRejection);
 
       // 3) Nothing rendered after ten seconds: the modules silently went nowhere.
-      window.setTimeout(function () {
+      var bootTimer = window.setTimeout(function () {
         var dash = document.getElementById('dashboard');
         if (!reported && dash && !dash.firstElementChild) {
           fail('The studio did not finish loading',
@@ -111,12 +147,12 @@
       if (location.protocol === 'file:') {
         fail('Open with the server, not the file',
           'Browsers block ES modules on file:// pages, so a double-clicked index.html cannot boot.',
-          ['Double-click <code>start.bat</code> (built-in PowerShell server, nothing to install).',
-           'Then visit <code>http://localhost:8000</code>.',
-           'Offline docs are fine from the file: open <code>docs.html</code>.']);
+          ['Double-click start.bat (built-in PowerShell server, nothing to install).',
+           'Then visit http://localhost:8000.',
+           'Offline docs are fine from the file: open docs.html.']);
       }
     })();
   </script>
-  <script type="module" src="js/main.js?v=42"></script>
+  <script type="module" src="js/main.js?v=43"></script>
 </body>
 </html>

@@ -367,6 +367,45 @@
       }
     });
 
+    await test('the Used-in column understands Blocks code and widget bindings', () => {
+      const editor = openEditor(project => {
+        project.variables.push({ id: 'score-var', name: 'Score', type: 'number', value: 0 });
+        project.variables.push({ id: 'lives-var', name: 'Lives', type: 'number', value: 3 });
+        project.variables.push({ id: 'idle-var', name: 'Idle', type: 'number', value: 0 });
+        // a label bound to Lives, the way a clicker game is actually built
+        project.objects.push({
+          id: 'label-id', type: 'text', name: 'LivesLabel', scene: 'main',
+          x: 10, y: 80, w: 120, h: 24, text: 'Lives: {{Lives}}', variableId: 'lives-var',
+        });
+        // a Blocks-generated script only ever calls set('Name', …)
+        project.objects[0].codeScripts = [{ id: 'blocks-1', name: 'Blocks', code: "set('Score', get('Score') + 1);" }];
+      });
+      try {
+        editor.variables.render();
+        const rows = Array.from(editor.variables.host.querySelectorAll('tbody tr'));
+        assert(rows.length === 3, `expected a row per variable, got ${rows.length}`);
+        const row = r => Array.from(r.children);
+        const [scoreRow, livesRow, idleRow] = rows.map(row);
+        assert(scoreRow.length === 5, `every row must have 5 cells, got ${scoreRow.length}`);
+        const scoreBadge = scoreRow[3].textContent.trim();
+        assert(/script\(s\)/.test(scoreBadge) && !/unused/.test(scoreBadge),
+          `a variable used by Blocks is still reported "${scoreBadge}"`);
+        assert(!/unused/.test(scoreRow[0].textContent + scoreRow[1].textContent + scoreRow[2].textContent),
+          'the badge belongs in the Used-in column, not in Name/Type/Value');
+        assert(/A /.test(scoreRow[3].querySelector('button').title),
+          'the Blocks script is not listed in the tooltip');
+        const livesBadge = livesRow[3].textContent.trim();
+        assert(!/unused/.test(livesBadge), 'a widget-bound variable is reported unused');
+        assert(/LivesLabel/.test(livesRow[3].querySelector('button').title),
+          'the widget binding is not listed in the tooltip');
+        assert(/unused/.test(idleRow[3].textContent), 'an unreferenced variable must still read "unused"');
+        // clicking the badge of a widget-bound variable selects the object it names
+        livesRow[3].querySelector('button').click();
+        assert(Array.isArray(editor.selection) && editor.selection.includes('label-id'),
+          'clicking a widget usage should select the object it names');
+      } finally { cleanup(editor); }
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';

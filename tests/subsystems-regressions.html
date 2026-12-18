@@ -25,6 +25,7 @@
     import { emitterSpecs, burstSpecs, stepParticles, PARTICLE_CAP } from '../js/runtime/particles.js?test=subsystems-v1';
     import { BreakpointSet } from '../js/runtime/debugger.js?test=subsystems-v1';
     import { createProject, createObject } from '../js/model.js?test=subsystems-v1';
+    import { hitboxOf, hitboxesOverlap } from '../js/hitboxes.js?test=subsystems-v1';
 
     const results = [];
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -89,7 +90,10 @@
       assert(pushPairApart(a, b) === true, 'overlapping pair should have moved');
       assert(a.x < aBefore, `a should be pushed left, was ${aBefore} now ${a.x}`);
       assert(b.x > bBefore, `b should be pushed right, was ${bBefore} now ${b.x}`);
-      assert(!overlapObjects(a, b), 'after separation they must not overlap');
+      // "separated" now means not interpenetrating: touching edges count as
+      // touching (see the hitbox test), so check for real penetration.
+      const overlapWidth = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      assert(overlapWidth <= 0.001, `they still interpenetrate by ${overlapWidth}px`);
     });
 
     await test('solid pins one side; two solids never move', () => {
@@ -240,6 +244,45 @@
       assert(set.check({}) === null, 'a throwing expression must not propagate');
       assert(set.size === 0, 'a throwing expression is dropped');
       assert(errors.length === 2, 'the runtime error is reported too');
+    });
+
+    /* ------------------------------------------- v3.10 bug sweep, module level */
+
+    await test('physics never turns a position into NaN', () => {
+      const falling = { x: 10, y: 10, w: 20, h: 20, gravity: 600 }; // no vx at all
+      stepPhysics([falling], { dt: 0.1, worldWidth: 800, worldHeight: 600 });
+      assert(Number.isFinite(falling.x), `x became ${falling.x} (undefined vx * dt)`);
+      assert(Number.isFinite(falling.y), `y became ${falling.y}`);
+      assert(falling.vx === 0, 'the missing velocity should be normalised to 0');
+      const stringy = { x: '5', y: '5', w: 10, h: 10, vx: '40', vy: '0', gravity: 0 };
+      stepPhysics([stringy], { dt: 0.5, worldWidth: 800, worldHeight: 600 });
+      assert(stringy.x === 25, `string velocities should not concatenate, x=${stringy.x}`);
+    });
+
+    await test('hitboxOf survives a missing object and ignores unrendered scale', () => {
+      const empty = hitboxOf(null);
+      assert(empty && empty.aabb.x1 === 0 && empty.aabb.x2 === 0, 'a missing object must give a zero box, not a crash');
+      const scaled = hitboxOf({ type: 'shape', x: 0, y: 0, w: 40, h: 40, scale: 3 });
+      assert(scaled.aabb.x2 - scaled.aabb.x1 === 40,
+        'scale is not rendered, so the hitbox must not apply it either');
+    });
+
+    await test('touching and collinear hitbox edges count as touching', () => {
+      const touchLeft = hitboxesOverlap(
+        hitboxOf({ type: 'shape', x: 0, y: 0, w: 40, h: 40 }),
+        hitboxOf({ type: 'shape', x: 40, y: 0, w: 40, h: 40 }),
+      );
+      assert(touchLeft === true, 'boxes sharing an edge must report touching');
+      const stacked = hitboxesOverlap(
+        hitboxOf({ type: 'shape', x: 0, y: 0, w: 40, h: 40 }),
+        hitboxOf({ type: 'shape', x: 0, y: 40, w: 40, h: 40 }),
+      );
+      assert(stacked === true, 'boxes stacked edge-to-edge must report touching');
+      const apart = hitboxesOverlap(
+        hitboxOf({ type: 'shape', x: 0, y: 0, w: 40, h: 40 }),
+        hitboxOf({ type: 'shape', x: 41, y: 0, w: 40, h: 40 }),
+      );
+      assert(apart === false, 'a gap of 1px must not report touching');
     });
 
     /* --------------------------------------------------------------- report */

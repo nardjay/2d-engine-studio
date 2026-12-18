@@ -49,7 +49,7 @@ const targets = args.filter(a => !a.startsWith('-'));
 const pages = targets.length
   ? targets.map(t => resolve(process.cwd(), t))
   : ['tests/runtime-regressions.html', 'tests/editor-regressions.html', 'tests/blocks-regressions.html',
-     'tests/subsystems-regressions.html']
+     'tests/subsystems-regressions.html', 'tests/storage-regressions.html']
       .map(p => join(ROOT, p));
 
 // Each page gets its own process: the suites share one global DOM, so running

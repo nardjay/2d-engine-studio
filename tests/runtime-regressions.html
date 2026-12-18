@@ -465,6 +465,139 @@
       }
     });
 
+    /* ------------------------------- v3.10 bug sweep: input, api, async, audio */
+
+    await test('one mouse press is one pointer, and touch start works', async () => {
+      const project = createProject('pointer regression');
+      project.objects.push(createObject('shape', project, { name: 'Pad', x: 0, y: 0, w: 200, h: 200, kind: 'rect' }));
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        const stage = runtime.stage;
+        // pointer events supported in jsdom's Chromium-less world? if so the
+        // legacy mouse handlers must not ALSO register a pointer
+        const PointerEventCtor = window.PointerEvent;
+        const down = new window.MouseEvent('mousedown', { clientX: 20, clientY: 20, bubbles: true });
+        stage.dispatchEvent(down);
+        if (typeof PointerEventCtor === 'function') {
+          stage.dispatchEvent(new PointerEventCtor('pointerdown', { clientX: 20, clientY: 20, bubbles: true, pointerId: 1 }));
+        }
+        assert(runtime.pointerCount() === 1, `one press must be one pointer, got ${runtime.pointerCount()}`);
+        window.dispatchEvent(new window.MouseEvent('mouseup'));
+        if (typeof PointerEventCtor === 'function') {
+          window.dispatchEvent(new PointerEventCtor('pointerup', { bubbles: true, pointerId: 1 }));
+        }
+        assert(runtime.pointerCount() === 0, 'releasing must clear every pointer');
+
+        // the touchstart listener used to be registered while still undefined
+        const touch = new window.Event('touchstart', { bubbles: true, cancelable: true });
+        touch.touches = [{ clientX: 30, clientY: 30 }];
+        touch.changedTouches = [{ clientX: 30, clientY: 30, identifier: 7 }];
+        stage.dispatchEvent(touch);
+        assert(runtime.mouse.down === true, 'touchstart did not start a press (listener was undefined)');
+        // where Pointer Events exist, the browser also sends pointerdown for the
+        // same finger and that is what registers it (registering twice was the bug)
+        if (typeof PointerEventCtor !== 'function') {
+          assert(runtime.pointerCount() >= 1, 'touchstart registered no pointer');
+        }
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('losing focus releases held keys and the mouse button', async () => {
+      const project = createProject('key regression');
+      project.objects.push(createObject('shape', project, { name: 'Hero', x: 0, y: 0, w: 40, h: 40 }));
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        const api = runtime.scriptApi(runtime.gameSelf, { dt: 0, time: 0 });
+        runtime.onKey({ key: 'ArrowRight', preventDefault() {} }, true);
+        assert(api.key('arrowright') === true, 'the key was not registered');
+        window.dispatchEvent(new window.Event('blur'));
+        assert(api.key('arrowright') === false, 'a held key survived the window losing focus');
+        assert(runtime.mouse.down === false, 'the mouse button stayed down after blur');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('a scene change cancels the previous scene\'s pending waits', async () => {
+      const project = createProject('scene wait regression');
+      project.scenes.push({ id: 'two-id', name: 'two', width: 320, height: 240, background: '#000' });
+      project.variables.push({ id: 'v_hit', name: 'Hit', type: 'number', value: 0 });
+      project.scripts.onStart = 'await wait(0.4); set("Hit", 1); gotoScene("two");';
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        await new Promise(r => setTimeout(r, 120));
+        runtime.gotoScene('two');
+        await new Promise(r => setTimeout(r, 500));
+        assert(runtime.values.get(runtime.findVar('Hit').id) !== 1,
+          'a wait() from the old scene resolved after the scene changed');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('api edge cases: pointer index, unsolid, pushApart, audio clamps', async () => {
+      const project = createProject('api edge regression');
+      project.objects.push(
+        createObject('shape', project, { name: 'A', x: 0, y: 0, w: 40, h: 40, kind: 'rect' }),
+        createObject('shape', project, { name: 'B', x: 10, y: 0, w: 40, h: 40, kind: 'rect' }),
+        createObject('shape', project, { name: 'Far', x: 400, y: 400, w: 40, h: 40, kind: 'rect' }),
+      );
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        const api = runtime.scriptApi(runtime.gameSelf, { dt: 0, time: 0 });
+        const outOfRange = api.pointer(5);
+        assert(outOfRange.down === false, 'pointer(5) invented a finger');
+        api.setSolid('A', true);
+        const a = runtime.project.objects.find(o => o.name === 'A');
+        assert(a.solid === true && a.collides === true, 'setSolid(true) did not opt the object in');
+        api.setSolid('A', false);
+        assert(a.solid === false && a.collides === false, 'setSolid(false) left the body in the solver');
+        assert(api.pushApart('A', 'Far') === null, 'pushApart reported a push between distant objects');
+        let threw = null;
+        try {
+          api.play('missing-sound', 99);
+        } catch (error) { threw = error.message; }
+        assert(/Unknown sound asset/.test(String(threw)), 'an unknown asset should still report clearly');
+        let beepThrew = false;
+        try { api.beep(NaN, -50); api.beep(1e9, 1e9); } catch { beepThrew = true; }
+        assert(!beepThrew, 'beep() threw on nonsense frequency/duration instead of clamping');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('an async event listener that rejects is reported, not unhandled', async () => {
+      const project = createProject('async event regression');
+      const el = host();
+      const errors = [];
+      const runtime = new GameRuntime(normalizeProject(project), { onError: message => errors.push(message) });
+      try {
+        runtime.mount(el);
+        const api = runtime.scriptApi(runtime.gameSelf, { dt: 0, time: 0 });
+        api.on('boom', async () => { throw new Error('async listener failed'); });
+        api.fire('boom');
+        await new Promise(r => setTimeout(r, 30));
+        assert(errors.some(e => e.includes('async listener failed')), 'a rejected listener promise went unhandled');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
     await test('data blocks save, restore, detect, and clear variable slots', async () => {
       const project = createProject('data block regression');
       project.variables = [
@@ -1116,6 +1249,153 @@
         runtime.setHitboxDebug(false);
         assert(!runtime.hitboxLayer.querySelector('svg'), 'overlay survived being switched off');
       } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('typing in a select does not drive the game', async () => {
+      const project = createProject('select guard');
+      project.objects.push(createObject('shape', project, { name: 'Hero', x: 0, y: 0, w: 40, h: 40 }));
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      const select = document.createElement('select');
+      select.appendChild(document.createElement('option'));
+      document.body.appendChild(select);
+      try {
+        runtime.mount(el);
+        const api = runtime.scriptApi(runtime.gameSelf, { dt: 0, time: 0 });
+        select.focus();
+        assert(document.activeElement === select, 'the select never took focus');
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+        assert(api.key('a') === false, 'a key typed into a <select> reached the game');
+        select.blur();
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+        assert(api.key('a') === true, 'the guard swallowed keys typed nowhere');
+      } finally {
+        runtime.destroy();
+        el.remove();
+        select.remove();
+      }
+    });
+
+    await test('unmount removes every listener it registered', async () => {
+      const project = createProject('listener pairing');
+      project.objects.push(createObject('shape', project, { name: 'Pad', x: 0, y: 0, w: 100, h: 100 }));
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      const STAGE_TYPES = ['mousemove', 'mousedown', 'mouseup', 'mouseleave', 'touchstart',
+        'touchmove', 'touchend', 'touchcancel', 'pointerdown', 'pointermove'];
+      const added = [], removed = [];
+      const track = (target, label) => {
+        const add = target.addEventListener.bind(target);
+        const remove = target.removeEventListener.bind(target);
+        target.addEventListener = (type, fn, opts) => { added.push({ label, type, fn }); return add(type, fn, opts); };
+        target.removeEventListener = (type, fn, opts) => { removed.push({ label, type, fn }); return remove(type, fn, opts); };
+      };
+      track(window, 'window');
+      track(document, 'document');
+      // the stage only exists once mount() has run, so watch the prototype and
+      // keep the events whose target turns out to be that stage
+      const stageEvents = [];
+      const stageRemovals = [];
+      const protoAdd = window.HTMLElement.prototype.addEventListener;
+      const protoRemove = window.HTMLElement.prototype.removeEventListener;
+      window.HTMLElement.prototype.addEventListener = function (type, fn, opts) {
+        stageEvents.push({ target: this, type, fn });
+        return protoAdd.call(this, type, fn, opts);
+      };
+      window.HTMLElement.prototype.removeEventListener = function (type, fn, opts) {
+        stageRemovals.push({ target: this, type, fn });
+        return protoRemove.call(this, type, fn, opts);
+      };
+      try {
+        runtime.mount(el);
+        window.HTMLElement.prototype.addEventListener = protoAdd;
+        const stageRef = runtime.stage;
+        for (const event of stageEvents.filter(e => e.target === stageRef)) {
+          added.push({ label: 'stage', type: event.type, fn: event.fn });
+        }
+        runtime.unmount();
+        for (const event of stageRemovals.filter(e => e.target === stageRef)) {
+          removed.push({ label: 'stage', type: event.type, fn: event.fn });
+        }
+        for (const listener of added) {
+          // window/document listeners outlive the runtime, so each one must be
+          // paired. Handlers on the stage node itself die with the node, but the
+          // ones unmount() promises to drop still have to be dropped.
+          if (listener.label === 'stage' && !STAGE_TYPES.includes(listener.type)) continue;
+          const gone = removed.some(r => r.label === listener.label && r.type === listener.type && r.fn === listener.fn);
+          assert(gone, `the ${listener.label} "${listener.type}" listener was never removed`);
+        }
+        const stageTypes = added.filter(a => a.label === 'stage').map(a => a.type);
+        assert(stageTypes.includes('pointerdown') || stageTypes.includes('mousedown'),
+          'the stage never got a press handler at all');
+        // the old bug: the same handler was removed under a different name
+        for (const type of STAGE_TYPES) {
+          if (!stageTypes.includes(type)) continue;
+          assert(removed.some(r => r.label === 'stage' && r.type === type),
+            `stage "${type}" was never removed (a mismatched removeEventListener leaks)`);
+        }
+      } finally {
+        window.HTMLElement.prototype.addEventListener = protoAdd;
+        try { runtime.destroy(); } catch { /* already unmounted */ }
+        el.remove();
+        window.HTMLElement.prototype.removeEventListener = protoRemove;
+      }
+    });
+
+    await test('a scene change drops held pointers, drags and the hover target', async () => {
+      const project = createProject('scene input reset');
+      project.scenes.push({ id: 'two-id', name: 'Two', width: 800, height: 600, background: '#000000' });
+      project.objects.push(createObject('shape', project, { name: 'Pad', x: 0, y: 0, w: 120, h: 120 }));
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        runtime._pointers.set(1, { x: 10, y: 10 });
+        runtime._dragGrab.set('Pad', { dx: 1, dy: 1 });
+        runtime._hoverId = 'some-id';
+        runtime.gotoScene('Two');
+        assert(runtime._pointers.size === 0, 'a finger from the old scene survived the scene change');
+        assert(runtime._dragGrab.size === 0, 'a drag from the old scene survived the scene change');
+        assert(runtime._hoverId === null, 'the hover target from the old scene survived');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('the On update breaker counts sparse failures instead of resetting', async () => {
+      const project = createProject('update decay');
+      project.objects.push(createObject('shape', project, { name: 'Hero', x: 0, y: 0, w: 40, h: 40 }));
+      project.scripts.onUpdate = 'if (window.__rtThrow) throw new Error("boom");';
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      const once = () => new Promise(resolve => setTimeout(resolve, 0));
+      const frame = async throwIt => {
+        window.__rtThrow = throwIt;
+        runtime.runUpdateScripts(0.016);
+        await once();
+      };
+      try {
+        runtime.mount(el);
+        // freeze the real loop so only the calls below drive the counter
+        runtime.paused = true;
+        runtime._stepFrames = 0;
+        await once();
+        runtime._gameUpdateErrors = 0;
+        for (let i = 0; i < 4; i += 1) await frame(true);
+        assert(runtime._gameUpdateErrors === 4, `four bad runs should count 4, got ${runtime._gameUpdateErrors}`);
+        await frame(false);
+        assert(runtime._gameUpdateErrors === 3, 'a good frame should decay the count by one, not wipe it');
+        await frame(true);
+        assert(runtime._gameUpdateErrors === 4, 'a bad run should add to the decayed count');
+        assert(runtime._gameUpdateBroken === false, 'the breaker tripped before five errors');
+        await frame(true);
+        assert(runtime._gameUpdateBroken === true, 'five accumulated errors must disable the broken script');
+      } finally {
+        window.__rtThrow = false;
         runtime.destroy();
         el.remove();
       }
