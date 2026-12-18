@@ -1272,9 +1272,76 @@ export class Editor {
     if (!container) return;
     this._hud = el('div', { class: 'rt-hud' });
     container.appendChild(this._hud);
+    // Debug panel: conditional breakpoints + a live watch list. It sits next to
+    // the HUD and only shows real state — no invented "line" breakpoints, since
+    // scripts are compiled functions.
+    this._debugPanel = el('div', { class: 'rt-debug' });
+    const input = el('input', {
+      class: 'rt-debug-input', type: 'text', placeholder: 'break when…  e.g. Score > 10',
+      'aria-label': 'Breakpoint expression',
+      onkeydown: e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.addBreakpoint(input.value);
+        input.value = '';
+      },
+    });
+    input.addEventListener('keyup', e => e.stopPropagation());
+    this._debugInput = input;
+    this._debugPanel.append(
+      el('div', { class: 'rt-debug-head' }, [
+        el('span', { text: 'Debug' }),
+        el('button', { class: 'rt-debug-close', type: 'button', title: 'Hide the debug panel', text: '▾',
+          onclick: () => this._debugPanel.classList.toggle('collapsed') }),
+      ]),
+      input,
+      el('button', { class: 'btn rt-debug-set', type: 'button', text: 'Set breakpoint',
+        onclick: () => { this.addBreakpoint(input.value); input.value = ''; } }),
+      this._debugList = el('div', { class: 'rt-debug-list' }),
+      this._debugWatch = el('div', { class: 'rt-debug-watch' }),
+    );
+    container.appendChild(this._debugPanel);
     this.updateHud();
     // 4 Hz is enough to read, cheap enough not to matter
     this._hudTimer = setInterval(() => this.updateHud(), 250);
+  }
+
+  addBreakpoint(expression) {
+    const expr = String(expression || '').trim();
+    if (!this.runtime || !expr) return;
+    const bp = this.runtime.addBreakpoint(expr);
+    this.log(bp ? `Breakpoint set: ${expr}` : `Breakpoint rejected: ${expr}`, bp ? 'info' : 'error');
+    this.updateHud();
+  }
+
+  renderDebugPanel(stats) {
+    if (!this._debugList) return;
+    clear(this._debugList);
+    const active = this.runtime ? this.runtime._breakpoints : [];
+    if (stats && stats.lastBreak) {
+      this._debugList.appendChild(el('div', { class: 'rt-debug-hit',
+        text: `paused at "${stats.lastBreak.label}" (t ${stats.lastBreak.time}s)` }));
+    }
+    for (const bp of active) {
+      this._debugList.appendChild(el('div', { class: 'rt-debug-bp' }, [
+        el('span', { text: bp.expr }),
+        el('button', { class: 'rt-debug-x', type: 'button', title: 'Remove', text: '×',
+          onclick: () => { if (this.runtime) this.runtime.removeBreakpoint(bp.id); this.updateHud(); } }),
+      ]));
+    }
+    clear(this._debugWatch);
+    if (!this.runtime) return;
+    const names = this.runtime.project.variables.slice(0, 8);
+    if (!names.length) return;
+    for (const v of names) {
+      const value = this.runtime.values.get(v.id);
+      const shown = typeof value === 'string' && value.length > 14 ? value.slice(0, 13) + '…' : String(value);
+      this._debugWatch.appendChild(el('div', { class: 'rt-debug-var' }, [
+        el('span', { class: 'rt-debug-name', text: v.name }),
+        el('span', { class: 'rt-debug-value', text: shown }),
+      ]));
+    }
   }
 
   updateHud() {
@@ -1288,13 +1355,20 @@ export class Editor {
       el('span', { class: 'hud-item', text: s.scripts + ' scripts' }),
       el('span', { class: 'hud-item', text: s.values + ' vars' }),
       el('span', { class: 'hud-item', text: 't ' + s.time + 's' }),
+      s.breakpoints ? el('span', { class: 'hud-item hud-bp', text: s.breakpoints + ' bp' }) : null,
     );
+    this.renderDebugPanel(s);
   }
 
   stopHud() {
     if (this._hudTimer) { clearInterval(this._hudTimer); this._hudTimer = null; }
     if (this._hud && this._hud.parentNode) this._hud.parentNode.removeChild(this._hud);
     this._hud = null;
+    if (this._debugPanel && this._debugPanel.parentNode) this._debugPanel.parentNode.removeChild(this._debugPanel);
+    this._debugPanel = null;
+    this._debugList = null;
+    this._debugWatch = null;
+    this._debugInput = null;
   }
 
   stopRuntime() {

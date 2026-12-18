@@ -129,6 +129,9 @@ export function createObject(type, project, overrides = {}) {
     // Sprite animation (v3.5): frames are asset ids played in order. An empty
     // list means "just draw assetId", so every older project behaves as before.
     frames: [], frameIndex: 0, frameFps: 8, frameLoop: true, animPlaying: false,
+    // Collision resolution (v3.6): opt-in per object. Solid objects push others
+    // and never move themselves.
+    collides: false, solid: false,
     locked: false, folderId: null,
     ...overrides,
   };
@@ -269,6 +272,8 @@ function normalizeObject(raw) {
   object.frameFps = Math.min(60, Math.max(1, toNumber(object.frameFps, 8)));
   object.frameLoop = object.frameLoop !== false;
   object.animPlaying = object.animPlaying === true;
+  object.collides = object.collides === true || object.solid === true;
+  object.solid = object.solid === true;
   object.visible = object.visible !== false;
   object.rotation = ((object.rotation % 360) + 360) % 360;
   object.opacity = Math.min(1, Math.max(0, object.opacity ?? 1));

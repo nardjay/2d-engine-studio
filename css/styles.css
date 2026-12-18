@@ -752,3 +752,26 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .blk-search:focus{outline:none;border-color:var(--accent)}
 .blk-pal-items{display:flex;flex-direction:column;gap:6px}
 .blk-pal-cat{margin-left:8px;font-size:10px;text-transform:uppercase;letter-spacing:.06em;align-self:center}
+
+/* ====================== Debug panel / breakpoints ====================== */
+.rt-debug{position:absolute;right:10px;top:10px;z-index:21;width:210px;display:flex;flex-direction:column;gap:6px;
+  padding:8px;border-radius:8px;background:rgba(10,14,20,.86);border:1px solid rgba(255,255,255,.09);
+  backdrop-filter:blur(6px);font-size:11px;color:var(--text-dim)}
+.rt-debug.collapsed .rt-debug-input,.rt-debug.collapsed .rt-debug-set,
+.rt-debug.collapsed .rt-debug-list,.rt-debug.collapsed .rt-debug-watch{display:none}
+.rt-debug-head{display:flex;align-items:center;justify-content:space-between;font-weight:600;color:var(--text);font-size:11px}
+.rt-debug-close{background:none;border:0;color:var(--text-faint);cursor:pointer;font-size:11px;padding:0 2px}
+.rt-debug-input{width:100%;padding:4px 6px;border-radius:5px;border:1px solid var(--border);
+  background:rgba(255,255,255,.05);color:var(--text);font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+.rt-debug-input:focus{outline:none;border-color:var(--accent)}
+.rt-debug-set{padding:3px 6px;font-size:11px}
+.rt-debug-list{display:flex;flex-direction:column;gap:3px}
+.rt-debug-bp,.rt-debug-hit{display:flex;justify-content:space-between;gap:6px;padding:2px 5px;border-radius:4px;
+  background:rgba(245,165,36,.12);color:#f5a524;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+.rt-debug-x{background:none;border:0;color:inherit;cursor:pointer;padding:0 2px}
+.rt-debug-watch{display:flex;flex-direction:column;gap:1px;max-height:130px;overflow:auto;
+  border-top:1px solid rgba(255,255,255,.07);padding-top:5px}
+.rt-debug-var{display:flex;justify-content:space-between;gap:8px;font-family:var(--mono)}
+.rt-debug-name{color:var(--text-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rt-debug-value{color:var(--text);font-weight:600}
+.rt-hud .hud-bp{color:#f5a524}

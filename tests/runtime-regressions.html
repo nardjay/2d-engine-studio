@@ -376,6 +376,62 @@
       }
     });
 
+    await test('automatic collision resolution separates bodies and pins solid ones', async () => {
+      const project = createProject('auto collision regression');
+      project.objects.push(
+        { id: 'aa', type: 'panel', name: 'A', scene: 'main', x: 0, y: 0, w: 40, h: 40, collides: true },
+        { id: 'bb', type: 'panel', name: 'B', scene: 'main', x: 20, y: 0, w: 40, h: 40, collides: true },
+        { id: 'wall', type: 'panel', name: 'Wall', scene: 'main', x: 200, y: 0, w: 40, h: 40, solid: true },
+        { id: 'ball', type: 'panel', name: 'Ball', scene: 'main', x: 215, y: 0, w: 40, h: 40, collides: true },
+        { id: 'ghost', type: 'panel', name: 'Ghost', scene: 'main', x: 400, y: 0, w: 40, h: 40 },
+      );
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        const find = n => runtime.project.objects.find(o => o.name === n);
+        const a = find('A'), b = find('B'), wall = find('Wall'), ball = find('Ball'), ghost = find('Ghost');
+        const gap = Math.abs(a.x - b.x);
+        const resolved = runtime.resolveAllCollisions();
+        assert(resolved >= 1, `expected at least one resolved pair, got ${resolved}`);
+        assert(Math.abs(a.x - b.x) > gap, 'the overlapping pair should end further apart');
+        assert(Number(wall.x) === 200, `a solid body must not move, moved to ${wall.x}`);
+        assert(Number(ball.x) > 215, 'the moving body should be pushed off the solid one');
+        assert(Number(ghost.x) === 400 && Number(ghost.y) === 0, 'objects without collides must be left alone');
+        // opt-in: without the flag nothing happens, so old projects behave identically
+        ghost.collides = true;
+        ghost.x = 410; ghost.y = 0;
+        assert(runtime.resolveAllCollisions() >= 0, 'solver should keep working after opting an object in');
+      } finally {
+        runtime.destroy();
+      }
+    });
+
+    await test('a conditional breakpoint pauses the run once and reports where', async () => {
+      const project = createProject('breakpoint regression');
+      project.variables = [{ id: 'hp-id', name: 'HP', type: 'number', value: 10 }];
+      project.objects.push({ id: 'tick-id', type: 'panel', name: 'Ticker', scene: 'main', w: 10, h: 10,
+        codeScripts: [{ id: 's1', name: 'Tick', hook: 'update', code: 'set("HP", get("HP") - 1);' }] });
+      const runtime = new GameRuntime(normalizeProject(project), { onError: () => {} });
+      const el = host();
+      try {
+        runtime.mount(el);
+        const bp = runtime.addBreakpoint('HP <= 7');
+        assert(bp && runtime._breakpoints.length === 1, 'the breakpoint was not registered');
+        await new Promise(r => setTimeout(r, 500));
+        assert(runtime.paused === true, 'the breakpoint should have paused the run');
+        assert(runtime._breakpoints.length === 0, 'a breakpoint fires once, then removes itself');
+        assert(runtime._lastBreak && runtime._lastBreak.expr === 'HP <= 7', 'the hit was not recorded for the panel');
+        const frozen = runtime.values.get('hp-id');
+        await new Promise(r => setTimeout(r, 150));
+        assert(runtime.values.get('hp-id') === frozen, 'a paused run must stop updating');
+        runtime.resume();
+        await new Promise(r => setTimeout(r, 120));
+        assert(runtime.values.get('hp-id') < frozen, 'resume should continue the run');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
     await test('data blocks save, restore, detect, and clear variable slots', async () => {
       const project = createProject('data block regression');
       project.variables = [

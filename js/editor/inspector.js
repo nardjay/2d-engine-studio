@@ -307,8 +307,13 @@ export class Inspector {
     );
     physics.appendChild(pv);
     physics.appendChild(field('Bounce', checkboxInput(!!obj.bounce, v => update({ bounce: v }))));
+    // Automatic collision resolution (v3.6): opt in per object, in the Inspector.
+    physics.appendChild(field('Resolve collisions', checkboxInput(obj.collides === true,
+      v => update({ collides: v, ...(v ? {} : { solid: false }) }))));
+    physics.appendChild(field('Solid (never pushed)', checkboxInput(obj.solid === true,
+      v => update({ solid: v, ...(v ? { collides: true } : {}) }))));
     physics.appendChild(el('div', { class: 'faint', style: { fontSize: '10px', lineHeight: '1.5' },
-      text: 'Gravity + velocity are integrated automatically every frame (px/s, px/s²). Bounce = walls & floor. Code can set obj.vx / obj.vy anytime.' }));
+      text: 'Gravity + velocity are integrated automatically every frame (px/s, px/s²). Bounce = walls & floor. Resolve collisions pushes this object out of other ticked objects each frame; Solid means it is never the one that moves.' }));
     wrap.appendChild(physics);
 
     // Hitbox — shape-aware collision (js/hitboxes.js)
