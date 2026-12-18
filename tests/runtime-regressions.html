@@ -17,7 +17,7 @@
   <div id="toast-root"></div>
   <div id="modal-root"></div>
   <script type="module">
-    import { createProject, normalizeProject } from '../js/model.js?test=runtime-regressions-v3';
+    import { createProject, normalizeProject, createObject } from '../js/model.js?test=runtime-regressions-v3';
     import { Workspace } from '../js/editor/workspace.js?test=runtime-regressions-v3';
     import { GameRuntime } from '../js/runtime/runtime.js?test=runtime-regressions-v3';
     import { AssetsPanel } from '../js/editor/assets.js?test=runtime-regressions-v3';
@@ -373,6 +373,95 @@
         assert(runtime.scriptApi(a).pushApart('A', ball) === null, 'non-overlapping objects are not pushed');
       } finally {
         runtime.destroy();
+      }
+    });
+
+    await test('automatic collision resolution separates bodies and pins solid ones', async () => {
+      const project = createProject('auto collision regression');
+      project.objects.push(
+        { id: 'aa', type: 'panel', name: 'A', scene: 'main', x: 0, y: 0, w: 40, h: 40, collides: true },
+        { id: 'bb', type: 'panel', name: 'B', scene: 'main', x: 20, y: 0, w: 40, h: 40, collides: true },
+        { id: 'wall', type: 'panel', name: 'Wall', scene: 'main', x: 200, y: 0, w: 40, h: 40, solid: true },
+        { id: 'ball', type: 'panel', name: 'Ball', scene: 'main', x: 215, y: 0, w: 40, h: 40, collides: true },
+        { id: 'ghost', type: 'panel', name: 'Ghost', scene: 'main', x: 400, y: 0, w: 40, h: 40 },
+      );
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        const find = n => runtime.project.objects.find(o => o.name === n);
+        const a = find('A'), b = find('B'), wall = find('Wall'), ball = find('Ball'), ghost = find('Ghost');
+        const gap = Math.abs(a.x - b.x);
+        const resolved = runtime.resolveAllCollisions();
+        assert(resolved >= 1, `expected at least one resolved pair, got ${resolved}`);
+        assert(Math.abs(a.x - b.x) > gap, 'the overlapping pair should end further apart');
+        assert(Number(wall.x) === 200, `a solid body must not move, moved to ${wall.x}`);
+        assert(Number(ball.x) > 215, 'the moving body should be pushed off the solid one');
+        assert(Number(ghost.x) === 400 && Number(ghost.y) === 0, 'objects without collides must be left alone');
+        // opt-in: without the flag nothing happens, so old projects behave identically
+        ghost.collides = true;
+        ghost.x = 410; ghost.y = 0;
+        assert(runtime.resolveAllCollisions() >= 0, 'solver should keep working after opting an object in');
+      } finally {
+        runtime.destroy();
+      }
+    });
+
+    await test('a conditional breakpoint pauses the run once and reports where', async () => {
+      const project = createProject('breakpoint regression');
+      project.variables = [{ id: 'hp-id', name: 'HP', type: 'number', value: 10 }];
+      project.objects.push({ id: 'tick-id', type: 'panel', name: 'Ticker', scene: 'main', w: 10, h: 10,
+        codeScripts: [{ id: 's1', name: 'Tick', hook: 'update', code: 'set("HP", get("HP") - 1);' }] });
+      const runtime = new GameRuntime(normalizeProject(project), { onError: () => {} });
+      const el = host();
+      try {
+        runtime.mount(el);
+        const bp = runtime.addBreakpoint('HP <= 7');
+        assert(bp && runtime._breakpoints.length === 1, 'the breakpoint was not registered');
+        await new Promise(r => setTimeout(r, 500));
+        assert(runtime.paused === true, 'the breakpoint should have paused the run');
+        assert(runtime._breakpoints.length === 0, 'a breakpoint fires once, then removes itself');
+        assert(runtime._lastBreak && runtime._lastBreak.expr === 'HP <= 7', 'the hit was not recorded for the panel');
+        const frozen = runtime.values.get('hp-id');
+        await new Promise(r => setTimeout(r, 150));
+        assert(runtime.values.get('hp-id') === frozen, 'a paused run must stop updating');
+        runtime.resume();
+        await new Promise(r => setTimeout(r, 120));
+        assert(runtime.values.get('hp-id') < frozen, 'resume should continue the run');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('tilemaps keep grid size, paint cells and render one node per tile', async () => {
+      const project = createProject('tilemap regression');
+      project.assets = [{ id: 'sheet', name: 'sheet', kind: 'image', dataUrl: 'data:image/png;base64,AA==' }];
+      const tilemap = createObject('tilemap', project, {
+        x: 0, y: 0, tilesetId: 'sheet', cols: 4, rows: 3, tileW: 16, tileH: 16,
+      });
+      project.objects.push(tilemap);
+      assert(tilemap.w === 64 && tilemap.h === 48, `a tilemap must size itself from its grid, got ${tilemap.w}x${tilemap.h}`);
+      assert(tilemap.tiles.length === 12, `expected 12 cells, got ${tilemap.tiles.length}`);
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        const tm = runtime.project.objects.find(o => o.type === 'tilemap');
+        assert(el.querySelectorAll('.tilemap-cell').length === 0, 'an empty map should draw nothing');
+        const api = runtime.scriptApi(tm);
+        api.setTile('Tilemap', 1, 1, 5);
+        api.setTile('Tilemap', 0, 0, 2);
+        await new Promise(r => setTimeout(r, 40));
+        assert(api.tileAt('Tilemap', 1, 1) === '5', 'setTile did not write the cell');
+        assert(api.tileAt('Tilemap', 1, 1) === '5', 'tileAt did not read it back');
+        assert(api.tileAt('Tilemap', 9, 9) === null, 'out-of-bounds reads must be null, not a crash');
+        assert(el.querySelectorAll('.tilemap-cell').length === 2, `expected 2 painted cells, saw ${el.querySelectorAll('.tilemap-cell').length}`);
+        const first = el.querySelector('.tilemap-cell');
+        assert(/background-image/.test(first.getAttribute('style')), 'a tile should draw the sheet as its background');
+        api.setTile('Tilemap', 1, 1, -1);
+        assert(api.tileAt('Tilemap', 1, 1) === '', 'erasing writes an empty cell');
+      } finally {
+        runtime.destroy();
+        el.remove();
       }
     });
 

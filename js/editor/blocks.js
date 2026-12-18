@@ -391,6 +391,15 @@ const DEFS = {
       if (tag) opts.push(`tags: [${q(tag)}]`);
       return [line(d, `spawn("shape", { ${opts.join(', ')} });`)];
     } },
+  looks_spawn_prefab: { cat: 'looks', shape: 'stack',
+    label: ['create prefab', { f: 'prefab' }, 'at x', { f: 'x' }, 'y', { f: 'y' }],
+    fields: [F('prefab', 'text', ''), F('x', 'value', '100'), F('y', 'value', '100')],
+    gen(b, d) {
+      const f = b.fields || {};
+      const name = String(f.prefab ?? '').trim();
+      if (!name) return [line(d, '// create prefab — no prefab named yet, nothing spawned')];
+      return [line(d, `spawnPrefab(${q(name)}, { x: ${valueExpr(f.x)}, y: ${valueExpr(f.y)} });`)];
+    } },
   looks_destroy_tag: { cat: 'looks', shape: 'stack', label: ['delete every object tagged', { f: 'tag' }],
     fields: [F('tag', 'text', 'spawned')],
     gen(b, d) {
@@ -423,6 +432,17 @@ const DEFS = {
     snippet: f => `Boolean(dragging(${osel(f.obj)}))` },
   sensing_fingers: { cat: 'sensing', shape: 'reporter', reporter: true, label: ['number of fingers down'], fields: [],
     snippet: () => 'Number(pointerCount())' },
+  looks_set_tile: { cat: 'looks', shape: 'stack',
+    label: ['set tile of', { f: 'obj' }, 'at column', { f: 'col' }, 'row', { f: 'row' }, 'to', { f: 'tile' }],
+    fields: [F('obj', 'obj', '', { preferTilemap: true }), F('col', 'num', '0'), F('row', 'num', '0'), F('tile', 'num', '1')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `setTile(${osel(f.obj)}, ${num(f.col, 0)}, ${num(f.row, 0)}, ${num(f.tile, 1)});`)];
+    } },
+  looks_tile_at: { cat: 'sensing', shape: 'reporter', reporter: true,
+    label: ['tile at column', { f: 'col' }, 'row', { f: 'row' }, 'of', { f: 'obj' }],
+    fields: [F('col', 'num', '0'), F('row', 'num', '0'), F('obj', 'obj', '', { preferTilemap: true })],
+    snippet: f => `String(tileAt(${osel(f.obj)}, ${num(f.col, 0)}, ${num(f.row, 0)}) ?? '')` },
   looks_frame_set: { cat: 'looks', shape: 'stack', label: ['set frame of', { f: 'obj' }, 'to', { f: 'n' }],
     fields: [F('obj', 'obj', '', { preferImage: true }), F('n', 'value', '0')],
     gen(b, d) {
@@ -829,6 +849,11 @@ function defaultFor(fd, p) {
       if (fd.preferText) return textObjectName(p) || objectNames(p)[0] || 'Object';
       // animation blocks want a sprite first, not whatever object happens to be on top
       if (fd.preferImage) return imageObjectName(p) || objectNames(p)[0] || 'Object';
+      // tile blocks want the map, not the first thing in the scene
+      if (fd.preferTilemap) {
+        const map = (p.objects || []).find(o => o && o.type === 'tilemap');
+        return (map && map.name) || objectNames(p)[0] || 'Object';
+      }
       return objectNames(p)[0] || 'Object';
     case 'var': return ((p.variables || [])[0] || {}).name || 'score';
     case 'scene': return ((p.scenes || [])[0] || {}).name || 'main';

@@ -4,6 +4,49 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.6] — 2026-12-18
+
+The five things 3.5 listed as not done: tilemaps, sheet slicing, conditional
+breakpoints, an automatic collision solver and prefabs.
+
+### Added
+
+- **Tilemap painter.** New `tilemap` object: a grid of tile indices into an image
+  sheet (`tiles`, `cols`, `rows`, `tileW`, `tileH`, `sheetCols`), sized from the
+  grid. Paint on the canvas with an 8-wide tile palette, Shift-click to erase, one
+  history entry per stroke. Resizing copies the overlapping cells. `setTile()` /
+  `tileAt()` and two blocks drive tiles from code.
+- **Sprite-sheet slicing.** `js/sheet.js` (pure `sliceRects` + canvas cutting) and
+  an Inspector dialog: image, columns, rows, optional max count, margin, spacing →
+  frames become assets on the object. Fails with a readable message where there is
+  no canvas instead of producing nothing.
+- **Automatic collision resolution.** Objects opt in with `collides` (Inspector →
+  Physics) and can be pinned with `solid`; the solver runs after physics with an
+  AABB broad phase and a per-frame pair budget. `resolveCollisions()` on demand.
+- **Conditional breakpoints + watches.** `addBreakpoint("HP <= 7")` freezes the run
+  on the frame the expression is true, once, and records the hit. The play view has
+  a Debug panel: expression box, active breakpoints, live variable watch list.
+  Line breakpoints are not claimed — scripts are compiled functions.
+- **Prefabs.** `project.prefabs` holds named templates; `savePrefab`,
+  `placePrefab`, `applyPrefab`, `detachPrefab`, `deletePrefab` plus `spawnPrefab()`
+  at runtime and a "create prefab … at x y" block. Pushing a template keeps each
+  instance's position, name, scene and script ids.
+
+### Changed
+
+- Blocks 150 → 153 (create prefab, set tile, tile at column/row).
+- Docs: roadmap, scripting API, limits tables, README badges.
+- `tools/run-suites.mjs` runs the browser suites in Node (dev-only jsdom), one
+  process per page.
+
+### Fixed
+
+- The solver's first version pushed overlapping pairs *toward* each other; the new
+  test caught the inverted sign before it shipped.
+- `unmount()` clearing pointer maps it did not own (fixed in 3.5) has a sibling
+  here: tilemap and prefab fields are normalized on load, so projects saved by an
+  older build open with exactly the behaviour they had.
+
 ## [3.5] — 2026-12-18
 
 Sprite animation, a pause/step debugger, drag and multi-touch, an event bus,

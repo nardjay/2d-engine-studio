@@ -1,4 +1,4 @@
-import { el, clear, toast } from '../ui.js';
+import { el, clear, toast, promptDialog, openModal } from '../ui.js';
 import { TYPE_DEFS, getVariableById } from '../model.js';
 import { toNumber } from '../util.js';
 import { icon } from '../icons.js';
@@ -60,6 +60,15 @@ function checkboxInput(value, onChange) {
   return input;
 }
 
+/** A row of small buttons: [[label, handler], …]. */
+function buttonRow(pairs) {
+  const row = el('div', { class: 'insp-btn-row' });
+  for (const [label, handler] of pairs) {
+    row.appendChild(el('button', { class: 'btn small', type: 'button', text: label, onclick: handler }));
+  }
+  return row;
+}
+
 function section(title) {
   const s = el('div', { class: 'insp-section' }, [el('h4', { text: title, title: 'Click to collapse/expand' })]);
   s.firstElementChild.addEventListener('click', () => s.classList.toggle('folded'));
@@ -116,6 +125,25 @@ export class Inspector {
       project.settings.gridSize = Math.max(2, v); this.editor.onSettingsChanged();
     }, { min: 2 })));
     wrap.appendChild(s);
+
+    const prefabSection = section('Prefabs');
+    const prefabList = project.prefabs || [];
+    if (!prefabList.length) {
+      prefabSection.appendChild(el('p', { class: 'faint small', text: 'Select an object → Prefab → Save as prefab. Templates show up here, ready to place.' }));
+    }
+    for (const pf of prefabList) {
+      const count = project.objects.filter(o => o.prefabId === pf.id).length;
+      prefabSection.appendChild(el('div', { class: 'prefab-row' }, [
+        el('span', { class: 'prefab-name', text: pf.name }),
+        el('span', { class: 'faint small', text: count + (count === 1 ? ' instance' : ' instances') }),
+        el('div', { class: 'prefab-actions' }, [
+          el('button', { class: 'btn small', type: 'button', text: 'Place', onclick: () => this.editor.placePrefab(pf.id) }),
+          el('button', { class: 'btn small', type: 'button', text: 'Update all', title: 'Push this template onto every instance', onclick: () => this.editor.applyPrefab(pf.id) }),
+          el('button', { class: 'btn small', type: 'button', text: '×', title: 'Delete prefab (instances stay)', onclick: () => this.editor.deletePrefab(pf.id) }),
+        ]),
+      ]));
+    }
+    wrap.appendChild(prefabSection);
 
     const stats = section('Project');
     stats.appendChild(el('div', {
@@ -307,8 +335,13 @@ export class Inspector {
     );
     physics.appendChild(pv);
     physics.appendChild(field('Bounce', checkboxInput(!!obj.bounce, v => update({ bounce: v }))));
+    // Automatic collision resolution (v3.6): opt in per object, in the Inspector.
+    physics.appendChild(field('Resolve collisions', checkboxInput(obj.collides === true,
+      v => update({ collides: v, ...(v ? {} : { solid: false }) }))));
+    physics.appendChild(field('Solid (never pushed)', checkboxInput(obj.solid === true,
+      v => update({ solid: v, ...(v ? { collides: true } : {}) }))));
     physics.appendChild(el('div', { class: 'faint', style: { fontSize: '10px', lineHeight: '1.5' },
-      text: 'Gravity + velocity are integrated automatically every frame (px/s, px/s²). Bounce = walls & floor. Code can set obj.vx / obj.vy anytime.' }));
+      text: 'Gravity + velocity are integrated automatically every frame (px/s, px/s²). Bounce = walls & floor. Resolve collisions pushes this object out of other ticked objects each frame; Solid means it is never the one that moves.' }));
     wrap.appendChild(physics);
 
     // Hitbox — shape-aware collision (js/hitboxes.js)
@@ -484,6 +517,12 @@ export class Inspector {
         anim.appendChild(field('FPS', numberInput(obj.frameFps || 8, v => update({ frameFps: Math.min(60, Math.max(1, v)) }), { min: 1, max: 60 })));
         anim.appendChild(field('Loop', checkboxInput(obj.frameLoop !== false, v => update({ frameLoop: v }))));
         anim.appendChild(field('Start frame', numberInput(obj.frameIndex || 0, v => update({ frameIndex: Math.max(0, Math.round(v)) }), { min: 0 })));
+        // Sheet slicing: turn one strip into frames without leaving the inspector.
+        anim.appendChild(el('div', { class: 'insp-btn-row' }, [
+          el('button', { class: 'btn small', type: 'button', text: 'Slice sheet…',
+            title: 'Cut one sprite-sheet image into separate frames',
+            onclick: () => this.openSliceDialog(obj) }),
+        ]));
         anim.appendChild(el('p', { class: 'faint small', text: 'Play from code: playAnim(self, 12) / nextFrame(self) / setFrame(self, 0) — or the Looks blocks.' }));
         wrap.appendChild(anim);
         break;
@@ -613,10 +652,143 @@ export class Inspector {
         wrap.appendChild(s);
         break;
       }
+      case 'tilemap': {
+        const tm = section('Tiles');
+        const imageAssets = project.assets.filter(a => a.kind === 'image' || /^data:image\//.test(a.dataUrl || ''));
+        tm.appendChild(field('Tileset', selectInput([['', '— none —'], ...imageAssets.map(a => [a.id, a.name])],
+          obj.tilesetId || '', v => update({ tilesetId: v || null, tiles: new Array((obj.cols || 1) * (obj.rows || 1)).fill('') }))));
+        const sizeRow = el('div', { class: 'grid2' });
+        sizeRow.append(
+          el('div', { class: 'mini-field' }, [el('span', { text: 'Tile W' }), numberInput(obj.tileW || 32, v => update({ tileW: Math.max(4, Math.round(v)) }), { min: 4, max: 256 })]),
+          el('div', { class: 'mini-field' }, [el('span', { text: 'Tile H' }), numberInput(obj.tileH || 32, v => update({ tileH: Math.max(4, Math.round(v)) }), { min: 4, max: 256 })]),
+        );
+        tm.appendChild(sizeRow);
+        const gridRow = el('div', { class: 'grid2' });
+        gridRow.append(
+          el('div', { class: 'mini-field' }, [el('span', { text: 'Columns' }), numberInput(obj.cols || 10, v => this.editor.resizeTilemap(obj, v, obj.rows || 8), { min: 1, max: 128 })]),
+          el('div', { class: 'mini-field' }, [el('span', { text: 'Rows' }), numberInput(obj.rows || 8, v => this.editor.resizeTilemap(obj, obj.cols || 10, v), { min: 1, max: 128 })]),
+        );
+        tm.appendChild(gridRow);
+        tm.appendChild(field('Sheet columns', numberInput(obj.sheetCols || 8, v => update({ sheetCols: Math.max(1, Math.round(v)) }), { min: 1, max: 128 })));
+        tm.appendChild(el('p', { class: 'faint small', text: 'Sheet columns = how many tiles across the tileset image. Tile index counts left to right, top to bottom.' }));
+
+        const painting = this.editor.tileBrush !== null && this.editor.tileBrush !== undefined;
+        tm.appendChild(el('p', { class: 'faint small',
+          text: painting
+            ? 'Painting tile ' + this.editor.tileBrush + ' — click or drag on the canvas. Shift-click erases.'
+            : 'Pick a tile below to start painting on the canvas. Shift-click erases.' }));
+        const palette = el('div', { class: 'tile-palette' });
+        const sheet = project.assets.find(a => a.id === obj.tilesetId);
+        for (let i = 0; i < 64; i++) {
+          const selected = this.editor.tileBrush === i;
+          const swatch = el('button', {
+            class: 'tile-swatch' + (selected ? ' active' : ''),
+            type: 'button',
+            title: 'Tile ' + i,
+            onclick: () => { this.editor.setTileBrush(selected ? null : i); this.render(); },
+          });
+          if (sheet) {
+            const sheetCols = Math.max(1, Math.round(obj.sheetCols || 8));
+            swatch.style.backgroundImage = 'url("' + sheet.dataUrl + '")';
+            swatch.style.backgroundPosition = (-((i % sheetCols) * (obj.tileW || 32))) + 'px ' + (-Math.floor(i / sheetCols) * (obj.tileH || 32)) + 'px';
+          }
+          palette.appendChild(swatch);
+        }
+        tm.appendChild(palette);
+        const erase = el('button', { class: 'btn small', type: 'button', text: 'Stop painting',
+          onclick: () => { this.editor.setTileBrush(null); this.render(); } });
+        const clearBtn = el('button', { class: 'btn small', type: 'button', text: 'Clear map',
+          onclick: () => {
+            update({ tiles: new Array((obj.cols || 1) * (obj.rows || 1)).fill('') });
+            this.editor.commitHistory('Clear tilemap');
+          } });
+        tm.appendChild(el('div', { class: 'insp-btn-row' }, [erase, clearBtn]));
+        tm.appendChild(el('p', { class: 'faint small',
+          text: (obj.tiles || []).filter(t => t !== '').length + ' of ' + (obj.cols || 0) * (obj.rows || 0)
+            + ' cells painted. Tilemaps are visuals — give one a Hitbox if it should block movement.' }));
+        wrap.appendChild(tm);
+        break;
+      }
       default:
         break;
     }
+    // Prefabs (v3.6): save this object as a template, re-sync instances from it
+    const prefs = section('Prefab');
+    const prefabs = project.prefabs || [];
+    const linked = prefabs.find(pf => pf.id === obj.prefabId);
+    if (linked) {
+      prefs.appendChild(el('div', { class: 'insp-row' }, [
+        el('span', { class: 'faint', text: 'Instance of' }),
+        el('b', { text: linked.name }),
+      ]));
+      prefs.appendChild(buttonRow([
+        ['Update from prefab', () => { this.editor.applyPrefab(linked.id); }],
+        ['Detach', () => this.editor.detachPrefab(obj)],
+      ]));
+    }
+    prefs.appendChild(buttonRow([
+      ['Save as prefab…', async () => {
+        const name = await promptDialog('Prefab name', obj.name);
+        if (name) this.editor.savePrefab(obj, name);
+      }],
+    ]));
+    if (!prefabs.length) {
+      prefs.appendChild(el('p', { class: 'faint small', text: 'A prefab is a template: place copies, edit the template once, then Update from prefab.' }));
+    }
+    wrap.appendChild(prefs);
+
     return wrap;
+  }
+
+  /** Sprite-sheet slicing dialog: one image in, N frames out. */
+  openSliceDialog(obj) {
+    const project = this.editor.project;
+    const imageAssets = project.assets.filter(a => a.kind === 'image' || /^data:image\//.test(a.dataUrl || ''));
+    if (!imageAssets.length) {
+      toast('Import an image first — slicing needs a sheet to cut.');
+      return;
+    }
+    const state = { assetId: imageAssets[0].id, cols: 4, rows: 1, count: 0, margin: 0, spacing: 0 };
+    const content = el('div', { class: 'slice-form' });
+    const numberField = (label, key, opts = {}) => {
+      const input = el('input', {
+        type: 'number', value: String(state[key]), min: String(opts.min ?? 0), max: String(opts.max ?? 512),
+        oninput: e => { state[key] = Math.max(opts.min ?? 0, Math.min(opts.max ?? 512, Number(e.target.value) || 0)); },
+      });
+      return el('label', { class: 'slice-field' }, [el('span', { text: label }), input]);
+    };
+    content.append(
+      el('label', { class: 'slice-field' }, [
+        el('span', { text: 'Sheet' }),
+        selectInput(imageAssets.map(a => [a.id, a.name]), state.assetId, v => { state.assetId = v; }),
+      ]),
+      el('div', { class: 'slice-grid' }, [
+        numberField('Columns', 'cols', { min: 1, max: 64 }),
+        numberField('Rows', 'rows', { min: 1, max: 64 }),
+        numberField('Max frames (0 = all)', 'count', { min: 0, max: 512 }),
+        numberField('Margin', 'margin', { min: 0, max: 64 }),
+        numberField('Spacing', 'spacing', { min: 0, max: 64 }),
+      ]),
+      el('p', { class: 'faint small', text: 'Cells are cut left to right, top to bottom, and added as image assets plus frames on this object.' }),
+    );
+    openModal({
+      title: 'Slice sprite sheet',
+      content,
+      actions: [
+        { label: 'Cancel', value: null },
+        { label: 'Slice', primary: true, value: 'slice' },
+      ],
+    }).then(async choice => {
+      if (choice !== 'slice') return;
+      try {
+        const result = await this.editor.sliceSheet(obj, state.assetId, {
+          cols: state.cols, rows: state.rows, count: state.count, margin: state.margin, spacing: state.spacing,
+        });
+        toast(`Sliced ${result.count} frames.`);
+      } catch (error) {
+        toast(error.message || 'Slicing failed.', 'error');
+      }
+    });
   }
 
   renderScript(obj) {

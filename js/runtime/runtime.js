@@ -30,6 +30,10 @@ export class GameRuntime {
     this.paused = false;
     this._stepFrames = 0;
     this._perf = { fps: 0, frames: 0, scripts: 0, errors: 0, since: 0 };
+    // Conditional breakpoints (v3.6). Scripts run as compiled functions, so a
+    // line breakpoint is not something this engine can honour honestly — instead
+    // you give an expression and the game freezes on the frame it becomes true.
+    this._breakpoints = [];
     this._pointers = new Map();
     this._dragGrab = new Map();
     this.resetState();
@@ -459,6 +463,7 @@ export class GameRuntime {
     if (this.destroyed) return;
     this.paused = false;
     this._stepFrames = 0;
+    this._lastBreak = null;
     const host = this.mountHost;
     this.unmount();
     this.resetState();
@@ -540,6 +545,8 @@ export class GameRuntime {
         obj.running, obj.seconds, obj.value, obj.assetId, obj.fit, obj.fillColor, obj.maxValue,
         obj.min, obj.max, obj.step, obj.placeholder, obj.on, obj.url, obj.videoSrc,
         obj.loop, obj.autoplay, obj.muted, obj.blend, obj.shadow, obj.cursor,
+        obj.tilesetId, obj.tileW, obj.tileH, obj.cols, obj.rows, obj.sheetCols,
+        Array.isArray(obj.tiles) ? obj.tiles.length + ':' + obj.tiles.join('|') : '',
         obj.costAmount, obj.prefix, obj.suffix, // cost readout / counter affixes are rendered too
         this.textOverrides.get(obj.id) || '', varVal, obj.variableId, ...extraVal,
       ]);
@@ -627,6 +634,60 @@ export class GameRuntime {
     return true;
   }
 
+  /**
+   * Freeze when `expression` turns true. The expression sees every variable by
+   * name plus mouse, time, paused and a few counters. It fires once and is then
+   * removed — a breakpoint that re-fires every frame is a nuisance, not a tool.
+   */
+  addBreakpoint(expression, label) {
+    const expr = String(expression || '').trim();
+    if (!expr) return null;
+    let fn;
+    try {
+      // sloppy-mode Function so `with` is legal: variables resolve by their names
+      fn = new Function('__s', 'with (__s) { return (' + expr + '); }');
+    } catch (error) {
+      this.onError('breakpoint: ' + (error.message || error));
+      return null;
+    }
+    const bp = { id: 'bp' + (this._breakpoints.length + 1) + '-' + Date.now(), expr, label: label || expr, test: fn };
+    this._breakpoints.push(bp);
+    return bp;
+  }
+
+  removeBreakpoint(id) {
+    this._breakpoints = this._breakpoints.filter(bp => bp.id !== id);
+  }
+
+  /** The state a breakpoint expression can read. */
+  breakpointScope() {
+    const vars = {};
+    for (const v of this.project.variables) vars[v.name] = this.values.get(v.id);
+    return { ...vars, mouse: this.mouse, time: Math.round(this.time * 1000) / 1000,
+      paused: this.paused, objects: this.project.objects.length };
+  }
+
+  checkBreakpoints() {
+    if (!this._breakpoints.length || this.paused) return;
+    const scope = this.breakpointScope();
+    for (const bp of [...this._breakpoints]) {
+      let hit = false;
+      try { hit = !!bp.test(scope); }
+      catch (error) {
+        hit = false;
+        this.onError('breakpoint "' + bp.expr + '": ' + (error.message || error));
+        this.removeBreakpoint(bp.id);
+        continue;
+      }
+      if (hit) {
+        this._lastBreak = { id: bp.id, expr: bp.expr, label: bp.label, time: Math.round(this.time * 100) / 100 };
+        this.removeBreakpoint(bp.id);
+        this.pause();
+        return;
+      }
+    }
+  }
+
   countFrame(stamp) {
     const p = this._perf;
     p.frames += 1;
@@ -652,6 +713,8 @@ export class GameRuntime {
       scripts,
       values: this.values ? this.values.size : 0,
       time: Math.round(this.time * 10) / 10,
+      breakpoints: this._breakpoints.length,
+      lastBreak: this._lastBreak || null,
     };
   }
 
@@ -678,11 +741,13 @@ export class GameRuntime {
       this.tickAnimations(dt);
       this.tickTimers(dt);
       this.tickPhysics(dt);
+      this.resolveAllCollisions();
       this.runUpdateScripts(dt);
       this.tickCamera(dt);
       this.tickTriggers(dt);
       this.tickEmitters(dt);
       this.tickParticles(dt);
+      this.checkBreakpoints();
       this._pressed.clear(); // pressed() is edge-triggered: valid only during the frame it happened
       const wasDirty = this.dirty;
       if (this.dirty) this.refreshDynamic();
@@ -731,6 +796,63 @@ export class GameRuntime {
     if (img && asset) { img.src = asset.dataUrl; return true; }
     this.dirty = true; // no node/img yet, or the frames list changed shape → full refresh
     return false;
+  }
+
+  /**
+   * Automatic collision resolution (v3.6): every object with `collides` (moves)
+   * or `solid` (never moves) is separated from every other after physics runs.
+   * Broad phase first — an AABB reject costs one comparison, so the O(n²) pair
+   * scan only reaches the exact hitbox test for things that are actually near.
+   */
+  resolveAllCollisions() {
+    const bodies = this.project.objects.filter(o =>
+      o.visible !== false && (o.collides === true || o.solid === true));
+    if (bodies.length < 2) return 0;
+    const boxes = new Map();
+    for (const o of bodies) boxes.set(o.id, hitboxOf(o).aabb);
+    const limit = 600; // a frame budget, not a physics goal — huge scenes stay responsive
+    let checked = 0, resolved = 0;
+    for (let i = 0; i < bodies.length; i++) {
+      for (let j = i + 1; j < bodies.length; j++) {
+        if (++checked > limit) break;
+        const a = bodies[i], b = bodies[j];
+        const A = boxes.get(a.id), B = boxes.get(b.id);
+        if (A.x2 <= B.x1 || B.x2 <= A.x1 || A.y2 <= B.y1 || B.y2 <= A.y1) continue;
+        if (this.pushPairApart(a, b)) {
+          resolved++;
+          // the boxes moved — refresh them so later pairs see the new positions
+          boxes.set(a.id, hitboxOf(a).aabb);
+          boxes.set(b.id, hitboxOf(b).aabb);
+        }
+      }
+    }
+    if (resolved) { this.dirty = true; this._renderOrderStale = this._renderOrderStale || false; }
+    return resolved;
+  }
+
+  /** One pair, shape-exact: returns true when something moved. */
+  pushPairApart(oa, ob) {
+    if (oa === ob) return false;
+    if (!this.overlap(oa, ob, 'shapes')) return false;
+    const ha = hitboxOf(oa), hb = hitboxOf(ob);
+    const ox = (ha.aabb.x2 - ha.aabb.x1) / 2 + (hb.aabb.x2 - hb.aabb.x1) / 2 - Math.abs(ha.cx - hb.cx);
+    const oy = (ha.aabb.y2 - ha.aabb.y1) / 2 + (hb.aabb.y2 - hb.aabb.y1) / 2 - Math.abs(ha.cy - hb.cy);
+    if (ox <= 0 || oy <= 0) return false;
+    const solidA = oa.solid === true, solidB = ob.solid === true;
+    if (solidA && solidB) return false; // two walls: nothing to give
+    const shareA = solidA ? 0 : (solidB ? 1 : 0.5);
+    const shareB = solidB ? 0 : (solidA ? 1 : 0.5);
+    // dir points from b to a, so `a` moves along it and `b` against it
+    if (ox < oy) {
+      const dir = ha.cx < hb.cx ? -1 : 1;
+      oa.x = toNumber(oa.x, 0) + dir * ox * shareA;
+      ob.x = toNumber(ob.x, 0) - dir * ox * shareB;
+    } else {
+      const dir = ha.cy < hb.cy ? -1 : 1;
+      oa.y = toNumber(oa.y, 0) + dir * oy * shareA;
+      ob.y = toNumber(ob.y, 0) - dir * oy * shareB;
+    }
+    return true;
   }
 
   tickTimers(dt) {
@@ -1394,7 +1516,7 @@ const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, t
   timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching, hitbox, pointIn, setHitbox,
   setFrame, nextFrame, prevFrame, playAnim, stopAnim, frameOf, frameCount,
-  on, off, fire, pushApart,
+  on, off, fire, pushApart, resolveCollisions, setSolid, spawnPrefab, setTile, tileAt,
   pauseGame, resumeGame, isPaused, dragging, pointerCount, pointer, objectAt,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
   self, other, dt, time, cancel, cam, emit, view } = api;
@@ -1495,6 +1617,30 @@ ${body}
         runtime._renderOrderStale = true;
         runtime._hoverObjects = project.objects.filter(o =>
           o.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim()));
+        markDirty();
+        return live(obj);
+      },
+      /** Create an instance of a prefab by name (templates live in project.prefabs). */
+      spawnPrefab: (name, opts = {}) => {
+        const prefabs = project.prefabs || [];
+        const prefab = prefabs.find(pf => pf.name === name) || prefabs.find(pf => pf.id === name);
+        if (!prefab) throw new Error(`Unknown prefab: ${name}`);
+        const obj = createObject(prefab.template.type, project, {});
+        const keepId = obj.id;
+        Object.assign(obj, deepClone(prefab.template));
+        obj.id = keepId; // every instance needs its own identity
+        obj.prefabId = prefab.id;
+        obj.codeScripts = (obj.codeScripts || []).map(sc => ({ ...sc, id: uid('scr'), _broken: false }));
+        if (opts.x !== undefined) obj.x = toNumber(opts.x, obj.x);
+        if (opts.y !== undefined) obj.y = toNumber(opts.y, obj.y);
+        if (opts.name) obj.name = String(opts.name);
+        if (opts.tags) obj.tags = String(opts.tags).split(',').map(t => t.trim()).filter(Boolean);
+        if (obj.scene === 'main' && !opts.scene && runtime._scene) obj.scene = runtime._scene;
+        project.objects.push(obj);
+        runtime._objMapStale = true;
+        runtime._renderOrderStale = true;
+        runtime._hoverObjects = project.objects.filter(o =>
+          o.codeScripts?.some(sc => (sc.hook === 'hover' || sc.hook === 'unhover') && sc.code?.trim()));
         markDirty();
         return live(obj);
       },
@@ -1643,6 +1789,32 @@ ${body}
       /** Current frame index / frame count — reporters for scripts and tests. */
       frameOf: sel => { const o = api.obj(sel); return o ? Math.max(0, Math.round(o.frameIndex || 0)) : 0; },
       frameCount: sel => { const o = api.obj(sel); return o && Array.isArray(o.frames) ? o.frames.length : 0; },
+      /* --- tilemaps (v3.6) --- */
+      /** Paint one cell at runtime (doors, switches, crumbling floors). -1 clears it. */
+      setTile: (sel, col, row, tile) => {
+        const o = api.obj(sel);
+        if (!o || o.type !== 'tilemap') return false;
+        const cols = Math.max(1, o.cols || 1), rows = Math.max(1, o.rows || 1);
+        const cx = Math.round(toNumber(col, 0)), cy = Math.round(toNumber(row, 0));
+        if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return false;
+        const index = cy * cols + cx;
+        if (!Array.isArray(o.tiles)) o.tiles = new Array(cols * rows).fill('');
+        const next = tile === -1 || tile === null || tile === undefined ? '' : String(Math.round(toNumber(tile, 0)));
+        if (o.tiles[index] === next) return false;
+        o.tiles[index] = next;
+        markDirty();
+        return true;
+      },
+      /** Tile index at a cell ('' when empty, null when out of bounds). */
+      tileAt: (sel, col, row) => {
+        const o = api.obj(sel);
+        if (!o || o.type !== 'tilemap') return null;
+        const cols = Math.max(1, o.cols || 1), rows = Math.max(1, o.rows || 1);
+        const cx = Math.round(toNumber(col, 0)), cy = Math.round(toNumber(row, 0));
+        if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return null;
+        const value = (o.tiles || [])[cy * cols + cx];
+        return value === undefined || value === null ? '' : value;
+      },
       /* --- collision resolution (v3.5) --- */
       /**
        * Push two overlapping objects apart along the axis of least penetration.
@@ -1678,6 +1850,17 @@ ${body}
         }
         markDirty();
         return { dx: dx * (shareA || shareB), dy: dy * (shareA || shareB) };
+      },
+      /** Run the solver now (returns how many pairs were separated). */
+      resolveCollisions: () => runtime.resolveAllCollisions(),
+      /** Turn automatic collision resolution on/off for one object at runtime. */
+      setSolid: (sel, isSolid = true) => {
+        const o = api.obj(sel);
+        if (!o) return false;
+        o.solid = isSolid === true;
+        if (o.solid) o.collides = true;
+        markDirty();
+        return o.solid;
       },
       /* --- event bus (v3.5) --- */
       /** Listen for fire(name, value): returns an unsubscribe function. */

@@ -238,13 +238,43 @@ stop the others. The Blocks hat **when I receive** registers a listener, and
 ## Collision resolution
 
 ```js
-pushApart(self, "Wall");                    // split the overlap 50 / 50
-pushApart("Player", "Wall", { solidB: true }); // Wall stays put, Player takes it all
+pushApart(self, "Wall");                        // split the overlap 50 / 50
+pushApart("Player", "Wall", { solidB: true });  // Wall stays put, Player takes it all
+resolveCollisions();                            // run the solver now, returns pairs fixed
+setSolid("Crate", true);                        // pin an object at runtime
 ```
 
-Detection always told you *that* two things touched; `pushApart` moves them apart
-along the axis of least penetration and returns the applied `{ dx, dy }`. Set
-`solid: true` on an object (or pass `solidA` / `solidB`) to pin it in place.
+Detection always told you *that* two things touched; `pushApart` moves a pair apart
+along the axis of least penetration and returns the applied `{ dx, dy }`.
+
+The **automatic solver** runs every frame, after physics and before your scripts,
+over objects that opted in from the Inspector: **Resolve collisions** makes a body
+movable, **Solid** makes it immovable (and opts it in). It uses an AABB broad phase
+and a per-frame pair budget, so a few dozen bodies are free and hundreds stay
+usable. It does not rest objects on each other or handle slopes — it pushes them
+apart.
+
+## Tilemaps
+
+```js
+setTile("Level", 4, 2, 7);      // paint cell column 4, row 2 with tile 7
+setTile("Level", 4, 2, -1);     // erase it
+tileAt("Level", 4, 2);          // '7', '' for empty, null out of bounds
+```
+
+A tilemap is a grid of tile indices into an image sheet (`sheetCols` says how many
+tiles across the sheet). Tiles are visuals: give the tilemap a Hitbox, or place
+hitbox objects, if a level should block movement.
+
+## Prefabs
+
+```js
+spawnPrefab("Turret", { x: 320, y: 200 });   // fresh instance of the template
+spawnPrefab("Turret", { x: 0, y: 0, tags: "enemy" });
+```
+
+Prefabs are edited in the Inspector (Save as prefab / Update from prefab) and
+stored in the project, so an export carries them.
 
 ## Debugger
 
@@ -253,6 +283,11 @@ pauseGame();   // freeze simulation (rendering, HUD and input keep working)
 resumeGame();
 isPaused();
 ```
+
+Conditional breakpoints are editor-side: type an expression in the play view's
+**Debug** panel (`HP <= 7`, `Score > 10 && mouse.down`) and the run freezes on the
+frame it becomes true, once, with the hit recorded. The expression sees every
+variable by name plus `mouse`, `time`, `paused` and `objects`.
 
 In the editor the same thing is the pause button, **Shift+P**, and **F10** to step
 one frame at a time; a HUD in the Game view shows fps (or *paused*), object count,
@@ -464,6 +499,7 @@ unaffordable*) if the player is short.
 `objects` · `other` · `pcall` · `pick` · `play` · `pointIn` · `pressed` · `previousScene` ·
 `rand` · `randInt` · `restart` · `save` · `self` · `set` · `setColor` · `setHitbox` ·
 `dragging` · `fire` · `frameCount` · `frameOf` · `isPaused` · `nextFrame` · `objectAt` ·
+`resolveCollisions` · `setSolid` · `setTile` · `spawnPrefab` · `tileAt` ·
 `off` · `on` · `pauseGame` · `playAnim` · `pointer` · `pointerCount` · `prevFrame` · `pushApart` ·
 `resumeGame` · `setFrame` · `stopAnim` ·
 `setOpacity` · `setProperty` · `setSize` · `setText` · `setTextColor` ·

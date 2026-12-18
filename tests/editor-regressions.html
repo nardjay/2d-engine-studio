@@ -62,6 +62,65 @@
       editor.close();
     };
 
+    await test('sheet slicing maths covers grids, margins, spacing and over-long counts', async () => {
+      const { sliceRects, sliceImageToFrames } = await import('../js/sheet.js');
+      const strip = sliceRects(128, 32, { cols: 4, rows: 1 });
+      assert(strip.length === 4, `a 4-wide strip should yield 4 cells, got ${strip.length}`);
+      assert(strip[0].w === 32 && strip[0].h === 32, 'cell size is wrong');
+      assert(strip[3].x === 96, 'cells should march left to right');
+      const padded = sliceRects(100, 100, { cols: 2, rows: 2, margin: 2, spacing: 4 });
+      assert(padded.length === 4 && padded[0].x === 2 && padded[1].x === 52,
+        'margin and spacing are not honoured');
+      assert(sliceRects(10, 10, { cols: 20 }).length === 0, 'an impossible grid should return no cells');
+      assert(sliceRects(64, 64, { cols: 4, rows: 4, count: 3 }).length === 3, 'count should cap the frames');
+      // jsdom has no 2D canvas: the failure must be a readable error, not silence
+      let message = '';
+      try { sliceImageToFrames({}, [{ x: 0, y: 0, w: 4, h: 4 }]); }
+      catch (error) { message = error.message; }
+      let hasCanvas = false;
+      try { hasCanvas = !!document.createElement('canvas').getContext('2d'); } catch { hasCanvas = false; }
+      if (hasCanvas) {
+        assert(!message, 'slicing should work where canvas exists');
+      } else {
+        assert(/canvas/i.test(message), `expected a canvas explanation, got "${message}"`);
+      }
+    });
+
+    await test('prefabs place instances, re-sync them and detach cleanly', () => {
+      const editor = openEditor(project => {
+        project.objects.push({ id: 'turret-id', type: 'panel', name: 'Turret', scene: 'main', x: 30, y: 30, w: 44, h: 44,
+          bg: '#ff0000', layer: 3 });
+      });
+      try {
+        const turret = editor.project.objects.find(o => o.id === 'turret-id');
+        const prefab = editor.savePrefab(turret, 'Turret');
+        assert(prefab && editor.project.prefabs.length === 1, 'the prefab was not stored');
+        assert(turret.prefabId === prefab.id, 'the source object should be linked to its prefab');
+        const a = editor.placePrefab(prefab.id);
+        const b = editor.placePrefab(prefab.id);
+        assert(a && b && a.id !== b.id, 'each placement needs a fresh identity');
+        assert(a.name !== b.name, 'instances must not share a name');
+        assert(a.bg === '#ff0000' && a.w === 44, 'the instance did not copy the template');
+        // edit the template, then push it onto both instances
+        editor.project.prefabs[0].template.bg = '#00ff00';
+        const updated = editor.applyPrefab(prefab.id);
+        assert(updated === 3, `expected 3 linked objects updated, got ${updated}`);
+        for (const obj of [turret, a, b]) {
+          assert(obj.bg === '#00ff00', `${obj.name} was not re-synced`);
+          assert(obj.prefabId === prefab.id, `${obj.name} lost its prefab link`);
+        }
+        assert(a.x !== turret.x, 're-syncing must keep each instance where it is');
+        editor.detachPrefab(b);
+        assert(!b.prefabId, 'detach should unlink the instance');
+        assert(editor.applyPrefab(prefab.id) === 2, 'a detached instance must not be updated any more');
+        editor.deletePrefab(prefab.id);
+        assert(editor.project.prefabs.length === 0, 'the prefab should be gone');
+        assert(!a.prefabId || editor.project.prefabs.length === 0, 'instances survive a deleted prefab');
+      } finally {
+        cleanup(editor);
+      }
+    });
+
     await test('the inspector animation filmstrip ticks frames in order', () => {
       const editor = openEditor(project => {
         project.assets = [

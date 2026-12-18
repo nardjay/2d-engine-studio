@@ -155,7 +155,7 @@ log(...)   warn(...)   error("msg")   pcall(fn)   await wait(1.5)   restart()
 ## Blocks categories
 
 Motion · Looks · Sound · Events · Control · Operators · Sensing · Variables ·
-Timer · Scene · Data · Camera — **150 blocks** in total.
+Timer · Scene · Data · Camera — **153 blocks** in total.
 
 The palette has a **search box** that filters across every category at once.
 

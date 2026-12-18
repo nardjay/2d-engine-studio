@@ -2,6 +2,7 @@ import { el, clear, toast, iconBtn, contextMenu, promptDialog, confirmDialog, op
 import { icon } from '../icons.js';
 import { normalizeProject, createProject, createObject, TYPE_DEFS, getObjectById, cloneObject } from '../model.js';
 import { History } from '../history.js';
+import { sliceRects, sliceImageToFrames, loadImage } from '../sheet.js';
 import { putProject } from '../storage.js';
 import { debounce, deepClone, uid, toNumber, clamp } from '../util.js';
 import { Workspace } from './workspace.js';
@@ -871,6 +872,185 @@ export class Editor {
     this.scheduleAutosave();
   }
 
+  /* ================= sprite sheets (v3.6) ================= */
+
+  /**
+   * Cut an image asset into frames and hand them to an object's animation list.
+   * Returns the number of frames created. Throws a readable error when the browser
+   * cannot decode the image or has no canvas.
+   */
+  async sliceSheet(obj, assetId, opts = {}) {
+    const asset = (this.project.assets || []).find(a => a.id === assetId);
+    if (!asset) throw new Error('Pick an image asset to slice.');
+    if (!obj) throw new Error('Select the image object that should receive the frames.');
+    const img = await loadImage(asset.dataUrl);
+    const width = img.naturalWidth || opts.sheetWidth || 0;
+    const height = img.naturalHeight || opts.sheetHeight || 0;
+    if (!width || !height) throw new Error('The sheet has no pixel size yet — try again once it has loaded.');
+    const rects = sliceRects(width, height, opts);
+    if (!rects.length) throw new Error('Those columns and rows do not fit that image. Check the numbers and try again.');
+    const frames = sliceImageToFrames(img, rects);
+    const firstIndex = (this.project.assets || []).length;
+    const newAssets = frames.map((dataUrl, i) => ({
+      id: uid('asset'), name: `${asset.name} ${i + 1}`, kind: 'image', dataUrl,
+    }));
+    this.project.assets.push(...newAssets);
+    obj.frames = newAssets.map(a => a.id);
+    obj.frameIndex = 0;
+    if (!obj.assetId) obj.assetId = newAssets[0].id;
+    this.inspector.render();
+    this.workspace.render();
+    this.commitHistory(`Sliced ${frames.length} frames from ${asset.name}`);
+    this.scheduleAutosave();
+    return { count: frames.length, firstIndex };
+  }
+
+  /* ================= tilemap painting (v3.6) ================= */
+
+  /** Arm the tile brush. `tile` is a sheet index, or -1 to erase. */
+  setTileBrush(tile, tilesetId = null) {
+    this.tileBrush = tile === null || tile === undefined ? null : Math.round(tile);
+    if (tilesetId) this.tileBrushSheet = tilesetId;
+    if (this.tileBrush === null) this.commitHistory('Tile brush off');
+    this.workspace?.viewport?.classList.toggle('paint-mode', this.tileBrush !== null);
+    this.workspace?.render();
+  }
+
+  /** Cell under a stage point for a tilemap object, or null when outside it. */
+  tilemapCellAt(obj, point) {
+    if (!obj || obj.type !== 'tilemap') return null;
+    const tw = Math.max(1, obj.tileW || 32), th = Math.max(1, obj.tileH || 32);
+    const cols = Math.max(1, obj.cols || 1), rows = Math.max(1, obj.rows || 1);
+    const cx = Math.floor((point.x - obj.x) / tw);
+    const cy = Math.floor((point.y - obj.y) / th);
+    if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return null;
+    return { col: cx, row: cy, index: cy * cols + cx, tw, th };
+  }
+
+  /** Paint (or erase with tile = -1) one cell. Returns true when something changed. */
+  paintTile(obj, col, row, tile) {
+    if (!obj || obj.type !== 'tilemap') return false;
+    const cols = Math.max(1, obj.cols || 1), rows = Math.max(1, obj.rows || 1);
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return false;
+    const index = row * cols + col;
+    if (!Array.isArray(obj.tiles)) obj.tiles = [];
+    while (obj.tiles.length < cols * rows) obj.tiles.push('');
+    const next = tile === -1 || tile === null || tile === undefined ? '' : String(Math.round(tile));
+    if (obj.tiles[index] === next) return false;
+    obj.tiles[index] = next;
+    obj._painted = (obj._painted || 0) + 1;
+    this.workspace.render();
+    this.scheduleAutosave();
+    return true;
+  }
+
+  resizeTilemap(obj, cols, rows) {
+    if (!obj || obj.type !== 'tilemap') return;
+    const oldCols = Math.max(1, obj.cols || 1);
+    const oldTiles = Array.isArray(obj.tiles) ? obj.tiles : [];
+    const nextCols = Math.min(128, Math.max(1, Math.round(cols)));
+    const nextRows = Math.min(128, Math.max(1, Math.round(rows)));
+    const tiles = new Array(nextCols * nextRows).fill('');
+    // copy the overlap so resizing never scrambles a painted map
+    for (let y = 0; y < Math.min(nextRows, Math.max(1, obj.rows || 1)); y++) {
+      for (let x = 0; x < Math.min(nextCols, oldCols); x++) {
+        tiles[y * nextCols + x] = oldTiles[y * oldCols + x] || '';
+      }
+    }
+    obj.cols = nextCols;
+    obj.rows = nextRows;
+    obj.tiles = tiles;
+    obj.w = nextCols * Math.max(1, obj.tileW || 32);
+    obj.h = nextRows * Math.max(1, obj.tileH || 32);
+    this.workspace.render();
+    this.inspector.render();
+    this.commitHistory('Resize tilemap');
+    this.scheduleAutosave();
+  }
+
+  /* ================= prefabs (v3.6) ================= */
+
+  /** Snapshot an object into the project's prefab list and link the original. */
+  savePrefab(obj, name) {
+    if (!obj) return null;
+    const template = deepClone(obj);
+    delete template.id; delete template.name; delete template.scene;
+    delete template.groupId; delete template.prefabId;
+    delete template.x; delete template.y;
+    const prefab = { id: uid('pref'), name: String(name || obj.name || 'Prefab').trim() || 'Prefab', template };
+    this.project.prefabs = this.project.prefabs || [];
+    this.project.prefabs.push(prefab);
+    obj.prefabId = prefab.id;
+    this.inspector.render();
+    this.commitHistory(`Prefab "${prefab.name}" saved`);
+    this.scheduleAutosave();
+    return prefab;
+  }
+
+  /** Drop a fresh copy of a prefab into the active scene. */
+  placePrefab(prefabId, stagePoint = null) {
+    const prefab = (this.project.prefabs || []).find(p => p.id === prefabId);
+    if (!prefab) return null;
+    const obj = createObject(prefab.template.type, this.project, {});
+    const keep = { id: obj.id, name: obj.name };
+    Object.assign(obj, deepClone(prefab.template));
+    // identity stays fresh: a prefab instance is not the template
+    obj.id = keep.id;
+    obj.name = freshObjectName(this.project, keep.name || prefab.name);
+    obj.prefabId = prefab.id;
+    obj.codeScripts = (obj.codeScripts || []).map(s => ({ ...s, id: uid('scr') }));
+    const sc = this.activeScene();
+    obj.scene = sc.name;
+    obj.x = stagePoint ? Math.round(stagePoint.x) : 60 + (this.project.objects.length % 5) * 20;
+    obj.y = stagePoint ? Math.round(stagePoint.y) : 60 + (this.project.objects.length % 5) * 20;
+    this.project.objects.push(obj);
+    this.workspace.render();
+    this.commitHistory(`Place ${prefab.name}`);
+    this.setSelection([obj.id]);
+    this.scheduleAutosave();
+    return obj;
+  }
+
+  /** Push the template onto every instance, keeping each instance's position. */
+  applyPrefab(prefabId) {
+    const prefab = (this.project.prefabs || []).find(p => p.id === prefabId);
+    if (!prefab) return 0;
+    let changed = 0;
+    for (const obj of this.project.objects) {
+      if (obj.prefabId !== prefabId) continue;
+      const keep = { id: obj.id, name: obj.name, x: obj.x, y: obj.y, scene: obj.scene, groupId: obj.groupId, prefabId: obj.prefabId };
+      const scripts = (obj.codeScripts || []).map(s => s.id);
+      Object.assign(obj, deepClone(prefab.template));
+      Object.assign(obj, keep);
+      // keep script ids stable so an open Blocks tab stays valid
+      if (Array.isArray(obj.codeScripts)) obj.codeScripts = obj.codeScripts.map((s, i) => ({ ...s, id: scripts[i] || uid('scr') }));
+      changed++;
+    }
+    if (changed) {
+      this.workspace.render();
+      this.inspector.render();
+      this.commitHistory(`Updated ${changed} instance(s) of ${prefab.name}`);
+      this.scheduleAutosave();
+    }
+    return changed;
+  }
+
+  detachPrefab(obj) {
+    if (!obj) return;
+    delete obj.prefabId;
+    this.inspector.render();
+    this.commitHistory('Prefab detached');
+    this.scheduleAutosave();
+  }
+
+  deletePrefab(prefabId) {
+    this.project.prefabs = (this.project.prefabs || []).filter(p => p.id !== prefabId);
+    for (const obj of this.project.objects) if (obj.prefabId === prefabId) delete obj.prefabId;
+    this.inspector.render();
+    this.commitHistory('Prefab deleted');
+    this.scheduleAutosave();
+  }
+
   updateObject(id, patch) {
     const obj = getObjectById(this.project, id);
     if (!obj) return;
@@ -1272,9 +1452,76 @@ export class Editor {
     if (!container) return;
     this._hud = el('div', { class: 'rt-hud' });
     container.appendChild(this._hud);
+    // Debug panel: conditional breakpoints + a live watch list. It sits next to
+    // the HUD and only shows real state — no invented "line" breakpoints, since
+    // scripts are compiled functions.
+    this._debugPanel = el('div', { class: 'rt-debug' });
+    const input = el('input', {
+      class: 'rt-debug-input', type: 'text', placeholder: 'break when…  e.g. Score > 10',
+      'aria-label': 'Breakpoint expression',
+      onkeydown: e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.addBreakpoint(input.value);
+        input.value = '';
+      },
+    });
+    input.addEventListener('keyup', e => e.stopPropagation());
+    this._debugInput = input;
+    this._debugPanel.append(
+      el('div', { class: 'rt-debug-head' }, [
+        el('span', { text: 'Debug' }),
+        el('button', { class: 'rt-debug-close', type: 'button', title: 'Hide the debug panel', text: '▾',
+          onclick: () => this._debugPanel.classList.toggle('collapsed') }),
+      ]),
+      input,
+      el('button', { class: 'btn rt-debug-set', type: 'button', text: 'Set breakpoint',
+        onclick: () => { this.addBreakpoint(input.value); input.value = ''; } }),
+      this._debugList = el('div', { class: 'rt-debug-list' }),
+      this._debugWatch = el('div', { class: 'rt-debug-watch' }),
+    );
+    container.appendChild(this._debugPanel);
     this.updateHud();
     // 4 Hz is enough to read, cheap enough not to matter
     this._hudTimer = setInterval(() => this.updateHud(), 250);
+  }
+
+  addBreakpoint(expression) {
+    const expr = String(expression || '').trim();
+    if (!this.runtime || !expr) return;
+    const bp = this.runtime.addBreakpoint(expr);
+    this.log(bp ? `Breakpoint set: ${expr}` : `Breakpoint rejected: ${expr}`, bp ? 'info' : 'error');
+    this.updateHud();
+  }
+
+  renderDebugPanel(stats) {
+    if (!this._debugList) return;
+    clear(this._debugList);
+    const active = this.runtime ? this.runtime._breakpoints : [];
+    if (stats && stats.lastBreak) {
+      this._debugList.appendChild(el('div', { class: 'rt-debug-hit',
+        text: `paused at "${stats.lastBreak.label}" (t ${stats.lastBreak.time}s)` }));
+    }
+    for (const bp of active) {
+      this._debugList.appendChild(el('div', { class: 'rt-debug-bp' }, [
+        el('span', { text: bp.expr }),
+        el('button', { class: 'rt-debug-x', type: 'button', title: 'Remove', text: '×',
+          onclick: () => { if (this.runtime) this.runtime.removeBreakpoint(bp.id); this.updateHud(); } }),
+      ]));
+    }
+    clear(this._debugWatch);
+    if (!this.runtime) return;
+    const names = this.runtime.project.variables.slice(0, 8);
+    if (!names.length) return;
+    for (const v of names) {
+      const value = this.runtime.values.get(v.id);
+      const shown = typeof value === 'string' && value.length > 14 ? value.slice(0, 13) + '…' : String(value);
+      this._debugWatch.appendChild(el('div', { class: 'rt-debug-var' }, [
+        el('span', { class: 'rt-debug-name', text: v.name }),
+        el('span', { class: 'rt-debug-value', text: shown }),
+      ]));
+    }
   }
 
   updateHud() {
@@ -1288,13 +1535,20 @@ export class Editor {
       el('span', { class: 'hud-item', text: s.scripts + ' scripts' }),
       el('span', { class: 'hud-item', text: s.values + ' vars' }),
       el('span', { class: 'hud-item', text: 't ' + s.time + 's' }),
+      s.breakpoints ? el('span', { class: 'hud-item hud-bp', text: s.breakpoints + ' bp' }) : null,
     );
+    this.renderDebugPanel(s);
   }
 
   stopHud() {
     if (this._hudTimer) { clearInterval(this._hudTimer); this._hudTimer = null; }
     if (this._hud && this._hud.parentNode) this._hud.parentNode.removeChild(this._hud);
     this._hud = null;
+    if (this._debugPanel && this._debugPanel.parentNode) this._debugPanel.parentNode.removeChild(this._debugPanel);
+    this._debugPanel = null;
+    this._debugList = null;
+    this._debugWatch = null;
+    this._debugInput = null;
   }
 
   stopRuntime() {
@@ -1383,4 +1637,13 @@ export class Editor {
       this._keyBound = true;
     }
   }
+}
+
+/** `Name`, `Name 2`, `Name 3` — the same rule createObject uses for new objects. */
+function freshObjectName(project, base) {
+  const taken = new Set(project.objects.map(o => o.name));
+  if (!taken.has(base)) return base;
+  let i = 2;
+  while (taken.has(`${base} ${i}`)) i++;
+  return `${base} ${i}`;
 }
