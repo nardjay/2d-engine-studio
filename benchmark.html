@@ -8,71 +8,128 @@
     :root { color-scheme: dark; }
     body { margin: 28px; background: #0d1117; color: #e6ecf7; font: 14px/1.55 system-ui, sans-serif; }
     h1 { font-size: 20px; margin: 0 0 6px; }
-    p.note { color: #93a1b8; max-width: 70ch; }
+    p.note { color: #93a1b8; max-width: 74ch; }
     button { background: #2b3b5e; color: #e6ecf7; border: 1px solid #40598c; border-radius: 7px;
       padding: 7px 14px; font: inherit; cursor: pointer; margin: 0 6px 6px 0; }
     button:disabled { opacity: .5; cursor: default; }
+    button:focus-visible { outline: 2px solid #7ad0ff; outline-offset: 2px; }
     #stage { width: 960px; height: 540px; background: #10141d; border: 1px solid #253048;
       border-radius: 10px; margin-top: 14px; overflow: hidden; }
     #out { margin-top: 14px; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
-    .good { color: #8ef0a0; } .warn { color: #ffd76e; } .bad { color: #ff8c8c; }
+    .good { color: #8ef0a0; } .warn { color: #ffd76e; } .bad { color: #ff8c8c; } .dim { color: #93a1b8; }
+    #banner { display: none; margin-top: 14px; padding: 10px 14px; border-radius: 8px;
+      background: #3a1f22; border: 1px solid #8c4059; color: #ffd0d0; max-width: 74ch; }
+    #banner.show { display: block; }
   </style>
 </head>
 <body>
   <h1>Renderer benchmark</h1>
   <p class="note">The editor renders every object as a DOM node, so the real ceiling is layout + paint,
-  not game logic (that part is measured by <code>node tools/bench.mjs</code>). Pick a scene, let it run
-  three seconds, and read the average FPS the runtime itself reports.</p>
+  not game logic (that part is measured by <code>node tools/bench.mjs</code>). Pick a scene; it runs
+  three seconds and reports the frame rate it actually achieved. Keep this tab <b>visible</b> —
+  browsers stop animation frames in hidden tabs, and that looks like zero fps.</p>
+
+  <div id="banner"></div>
+
   <div>
-    <button data-count="250">250 sprites</button>
-    <button data-count="500">500 sprites</button>
-    <button data-count="1000">1000 sprites</button>
-    <button data-count="2000">2000 sprites</button>
-    <button data-mode="tilemap">40 × 30 tilemap (1,200 cells)</button>
-    <button id="stop">Stop</button>
+    <button data-count="250" type="button">250 sprites</button>
+    <button data-count="500" type="button">500 sprites</button>
+    <button data-count="1000" type="button">1000 sprites</button>
+    <button data-count="2000" type="button">2000 sprites</button>
+    <button data-mode="tilemap" type="button">40 × 30 tilemap (1,200 cells)</button>
+    <button id="stop" type="button">Stop</button>
   </div>
+
   <div id="stage"></div>
   <pre id="out">Idle — choose a scene above.</pre>
 
+  <script>
+    /* Classic script on purpose: if the module below cannot run at all (file:// blocks
+       ES modules, an extension blocks them, an old browser) this is what tells you,
+       instead of a page that looks frozen. */
+    window.__benchRun = 0;
+    setTimeout(function () {
+      if (window.__benchReady || !window.__benchRun) return;
+    }, 1200);
+    setTimeout(function () {
+      if (window.__benchReady) return;
+      var banner = document.getElementById('banner');
+      if (!banner) return;
+      banner.className = 'show';
+      banner.innerHTML = '<b>This page needs to be served over HTTP.</b><br>'
+        + 'ES modules do not load from <code>file://</code>, so nothing ran. Open '
+        + '<code>https://nardjay.github.io/2d-engine-studio/benchmark.html</code> instead, or start '
+        + 'a local server (<code>python3 -m http.server 8000</code>) and use '
+        + '<code>http://localhost:8000/benchmark.html</code>.';
+      var out = document.getElementById('out');
+      if (out) out.textContent = 'Module did not load — see the message above.';
+    }, 1500);
+  </script>
+
   <script type="module">
-    import { createProject, normalizeProject, createObject } from './js/model.js';
-    import { GameRuntime } from './js/runtime/runtime.js';
+    window.__benchReady = true;
 
-    const stage = document.getElementById('stage');
-    const out = document.getElementById('out');
-    let runtime = null;
-    let raf = null;
+    const stageEl = document.getElementById('stage');
+    const outEl = document.getElementById('out');
+    const bannerEl = document.getElementById('banner');
 
-    const line = (text, cls = '') => {
+    const say = (text, cls = '') => {
       const span = document.createElement('span');
       if (cls) span.className = cls;
       span.textContent = text + '\n';
-      out.appendChild(span);
+      outEl.appendChild(span);
+    };
+    const reset = () => { outEl.textContent = ''; };
+    const fail = (what, error) => {
+      const message = (error && (error.message || error)) || String(error);
+      say(`${what}: ${message}`, 'bad');
+      say('If this keeps happening, paste this line into an issue — it is the whole error.', 'dim');
+      console.error('[benchmark]', what, error);
     };
 
-    const stop = () => {
+    let runtime = null;
+    let raf = null;
+
+    const teardown = () => {
       if (raf) cancelAnimationFrame(raf);
       raf = null;
       if (runtime) { try { runtime.destroy(); } catch { /* already gone */ } }
       runtime = null;
-      stage.innerHTML = '';
+      stageEl.innerHTML = '';
     };
 
-    const spriteProject = count => {
-      const project = createProject('bench ' + count);
-      const object = (i) => {
-        const x = (i * 29) % 900;
-        const y = (i * 41) % 500;
-        return createObject('shape', project, {
-          name: 'b' + i, x, y, w: 18, h: 18, kind: i % 3 ? 'rect' : 'ellipse',
-          bg: i % 2 ? '#7fd0ff' : '#ffd76e', gravity: 0, vx: 40, vy: 30, bounce: true,
-        });
-      };
-      for (let i = 0; i < count; i++) project.objects.push(object(i));
+    /* ---------------------------------------------------------------- scenes */
+
+    const spriteProject = (count, model) => {
+      const project = model.createProject('bench ' + count);
+      for (let i = 0; i < count; i++) {
+        project.objects.push(model.createObject('shape', project, {
+          name: 'b' + i,
+          x: (i * 29) % 900,
+          y: (i * 41) % 500,
+          w: 18, h: 18,
+          kind: i % 3 ? 'rect' : 'ellipse',
+          bg: i % 2 ? '#7fd0ff' : '#ffd76e',
+          vx: 40, vy: 30, bounce: true,
+        }));
+      }
       return project;
     };
 
-    const tilemapProject = () => {
+    /** An 8-tile strip, drawn once so the page needs no external asset. */
+    const tileSheet = () => {
+      const canvas = document.createElement('canvas');
+      if (!canvas.getContext) throw new Error('this browser has no 2D canvas');
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('this browser has no 2D canvas');
+      canvas.width = 192; canvas.height = 24;
+      const colors = ['#38507a', '#3f6291', '#4a7ab0', '#5c93c4', '#6fa9d3', '#86bcdd', '#9dcde8', '#b6dcf0'];
+      colors.forEach((color, i) => { ctx.fillStyle = color; ctx.fillRect(i * 24, 0, 24, 24); });
+      ctx.strokeStyle = '#1b2436'; ctx.strokeRect(0.5, 0.5, 191, 23);
+      return canvas.toDataURL('image/png');
+    };
+
+    const tilemapProject = ({ createProject, createObject }) => {
       const project = createProject('bench tilemap');
       project.assets = [{ id: 'sheet', name: 'sheet', kind: 'image', dataUrl: tileSheet() }];
       const map = createObject('tilemap', project, {
@@ -83,59 +140,104 @@
       return project;
     };
 
-    /** An 8-tile strip, drawn once so the page needs no external asset. */
-    const tileSheet = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 192; canvas.height = 24;
-      const ctx = canvas.getContext('2d');
-      const colors = ['#38507a', '#3f6291', '#4a7ab0', '#5c93c4', '#6fa9d3', '#86bcdd', '#9dcde8', '#b6dcf0'];
-      colors.forEach((color, i) => { ctx.fillStyle = color; ctx.fillRect(i * 24, 0, 24, 24); });
-      ctx.strokeStyle = '#1b2436'; ctx.strokeRect(0.5, 0.5, 191, 23);
-      return canvas.toDataURL('image/png');
-    };
+    /* -------------------------------------------------------------- measuring */
 
-    const run = (label, project, nodeCount) => {
-      stop();
-      out.textContent = '';
-      line(`scene: ${label}`);
-      line(`DOM nodes in the stage: ${nodeCount}`);
-      runtime = new GameRuntime(normalizeProject(project), { onError: e => line('  runtime error: ' + e, 'bad') });
-      runtime.mount(stage);
-      runtime.resume();
-      const samples = [];
+    /**
+     * The page counts its own frames. Relying on runtime.stats() alone meant a
+     * throttled tab reported a flat 0.0 and looked broken; here zero frames is an
+     * explicit diagnosis, not a score.
+     */
+    const measure = (label, project, nodeCount) => {
+      teardown();
+      reset();
+      say(`scene: ${label}`);
+      say(`DOM nodes requested: ${nodeCount}`);
+
+      try {
+        runtime = new GameRuntime(normalizeProject(project), { onError: message => say('runtime error: ' + message, 'bad') });
+        runtime.mount(stageEl);
+        runtime.resume();
+      } catch (error) {
+        fail('could not start the runtime', error);
+        teardown();
+        return;
+      }
+
+      const nodes = stageEl.querySelectorAll('*').length;
+      say(`DOM nodes in the stage: ${nodes}`);
+      say('measuring… keep this tab visible', 'dim');
+
+      let frames = 0;
+      let first = 0;
+      let last = 0;
       const started = performance.now();
-      const sample = () => {
-        const stats = runtime && runtime.stats ? runtime.stats() : null;
-        if (!stats) return;
-        if (runtime.time > 0.4) samples.push(stats.fps);
-        raf = requestAnimationFrame(sample);
+      const tick = stamp => {
+        if (!frames) first = stamp;
+        frames++;
+        last = stamp;
+        raf = requestAnimationFrame(tick);
       };
-      raf = requestAnimationFrame(sample);
+      raf = requestAnimationFrame(tick);
+
+      const status = setInterval(() => {
+        const elapsed = (performance.now() - started) / 1000;
+        const live = first ? (frames - 1) / ((last - first) / 1000) : 0;
+        say(`  … ${elapsed.toFixed(1)}s · ${frames} frames · ${live.toFixed(0)} fps`, 'dim');
+      }, 1000);
+
       setTimeout(() => {
+        clearInterval(status);
         if (raf) cancelAnimationFrame(raf);
         raf = null;
-        const fps = samples.filter(n => n > 0);
-        const avg = fps.length ? fps.reduce((a, b) => a + b, 0) / fps.length : 0;
-        const cls = avg >= 55 ? 'good' : (avg >= 30 ? 'warn' : 'bad');
-        const nodes = stage.querySelectorAll('*').length;
-        line(`average FPS: ${avg.toFixed(1)}  (${fps.length} samples, ${((performance.now() - started) / 1000).toFixed(1)}s)`, cls);
-        line(`final DOM nodes: ${nodes}  ·  objects: ${runtime ? runtime.project.objects.length : 0}`);
-        line(avg >= 55 ? 'Comfortable.' : avg >= 30 ? 'Playable, visibly short of 60.' : 'Below 30 fps — this is the DOM ceiling.');
-        line('Paste these two numbers into docs/limitations.md if they changed.');
-        stop();
-      }, 3400);
+        const seconds = (last - first) / 1000;
+        const fps = seconds > 0.5 ? (frames - 1) / seconds : 0;
+        const runtimeFps = runtime && runtime.stats ? runtime.stats().fps : 0;
+
+        if (!fps) {
+          say('0 frames in 3 seconds — nothing was measured.', 'bad');
+          say(document.hidden
+            ? 'This tab is hidden: browsers pause requestAnimationFrame. Bring it to the front and run again.'
+            : 'The animation loop never ran. Other tabs/apps may be throttling this page; try again in a normal window.', 'warn');
+        } else {
+          const cls = fps >= 55 ? 'good' : (fps >= 30 ? 'warn' : 'bad');
+          say(`measured: ${fps.toFixed(1)} fps over ${(frames - 1)} frames (${seconds.toFixed(2)}s)`, cls);
+          say(`the runtime's own HUD agrees: ${runtimeFps} fps`, 'dim');
+          say(fps >= 55 ? 'Comfortable for a game.' : fps >= 30 ? 'Playable, visibly short of 60.' : 'Below 30 fps — this is the DOM ceiling talking.');
+          say(`scene summary: ${nodes} DOM nodes, ${runtime ? runtime.project.objects.length : 0} objects`, 'dim');
+        }
+        teardown();
+      }, 3200);
+    };
+
+    /* ------------------------------------------------------------------- boot */
+
+    const auto = new URLSearchParams(location.search).get('scene');
+    const model = await import('./js/model.js');
+    const { GameRuntime } = await import('./js/runtime/runtime.js');
+    const { normalizeProject } = model;
+
+    const start = spec => {
+      try {
+        if (spec.mode === 'tilemap') measure('40 × 30 tilemap', tilemapProject(model), 1200);
+        else measure(`${spec.count} sprites`, spriteProject(spec.count, model), spec.count);
+      } catch (error) {
+        fail('scene could not be built', error);
+      }
     };
 
     document.querySelectorAll('button[data-count]').forEach(button => {
-      button.addEventListener('click', () => {
-        const count = Number(button.dataset.count);
-        run(`${count} sprites`, spriteProject(count), count);
-      });
+      button.addEventListener('click', () => start({ count: Number(button.dataset.count) }));
     });
-    document.querySelector('button[data-mode="tilemap"]').addEventListener('click', () => {
-      run('40 × 30 tilemap', tilemapProject(), 1200);
+    document.querySelector('button[data-mode="tilemap"]')
+      .addEventListener('click', () => start({ mode: 'tilemap' }));
+    document.getElementById('stop').addEventListener('click', () => {
+      teardown();
+      outEl.textContent = 'Stopped.';
     });
-    document.getElementById('stop').addEventListener('click', () => { stop(); out.textContent = 'Stopped.'; });
+
+    if (auto) {
+      start(auto === 'tilemap' ? { mode: 'tilemap' } : { count: Math.max(50, Math.min(4000, Number(auto) || 250)) });
+    }
   </script>
 </body>
 </html>
