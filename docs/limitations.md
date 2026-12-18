@@ -1,6 +1,6 @@
 # Limitations, guarantees & lessons
 
-*Applies to v3.14 (December 2026).* This page is the honest boundary of the
+*Applies to v3.15 (December 2026).* This page is the honest boundary of the
 engine: hard numbers, what it deliberately cannot do, the scripting checklist
 that drove development, and the mistakes that shaped the codebase.
 
@@ -39,6 +39,7 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 | Object types (3.14) | **45** placeable types (15 base + 30 new) plus the editor-only Folder | `js/model.js` (`TYPE_DEFS`), `js/object-kinds.js` |
 | Widget options | **24** entries per dropdown/listbox/radio, **40** characters each | `js/object-kinds.js` (`MAX_OPTIONS`) |
 | Built-in icons | **74** glyphs for the Icon object | `js/icons.js` (`ICON_NAMES`) |
+| Editor preferences | **13**, stored per browser (never inside the project) | `js/editor/prefs.js` (`PREF_DEFS`) |
 
 ## Measured performance (not claimed)
 
@@ -137,6 +138,13 @@ node tools/page-check.mjs     # proves that page still works
 - **Duplicate ids in a hand-edited file** are reset by `normalizeObject`, so an
   unknown widget type from a newer version renders as an empty box rather than a
   crash.
+- **Play-mode helpers are preferences, not project settings.** The HUD, Debug panel,
+  click/event logging, the on-screen error bar and the hitbox start state live in
+  Settings → Editor and are stored per browser, so they never travel into an export.
+  They default to the old behaviour (everything on except hitboxes); turning them off
+  hides the UI, it does not stop the runtime from recording errors in the console.
+- **A debug panel that is switched off cannot be opened mid-run.** Re-enable it in
+  Settings and press Play again — there is no in-game hotkey for it.
 
 ## The 55-point scripting checklist
 

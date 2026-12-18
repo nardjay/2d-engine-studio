@@ -4,6 +4,56 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.15] — 2026-12-18
+
+Play mode used to come with three helpers bolted on and no way to remove them. They
+are now switches, the README has a demo that never lies about being a recording, and
+the cross-browser checklist covers everything added in 3.14.
+
+### Added
+
+- **Play-mode preferences** (`js/editor/prefs.js`, rendered automatically in
+  **Settings → Editor → Preferences**):
+  - `liveHud` — the fps / objects / time pill (default on)
+  - `debugPanel` — breakpoints, watch list and signals (default on)
+  - `playFeedback` — "clicked X" and "event fired" lines in the console (default on)
+  - `errorBar` — the on-screen bar for script errors; the console line stays either
+    way (default on)
+  - `hitboxesInPlay` — start Play with the hitbox overlay visible (default off)
+  Each is read where the thing is drawn (`startHud`, `onInteract`, `onEventFired`,
+  `onError`, `play`), so switching one off removes it instead of hiding it. They are
+  preferences rather than project settings on purpose: a preference must never change
+  the exported game.
+- **`tools/make-demo-gif.mjs`** — regenerates `docs/demo.gif` from
+  `examples/sky-hop.json` using the engine's own `stepPhysics` and `solveCollisions`,
+  then paints the frames with ImageMagick (four substeps per frame so the hero cannot
+  tunnel through the floor). The caption inside the GIF and the README both say it is
+  an illustration, not a screen capture.
+- **README demo** — the GIF is embedded above the showcase table with that caption and
+  the regeneration command.
+
+### Changed
+
+- `docs/CROSS-BROWSER.md` refreshed for 3.14/3.15: `conic-gradient`,
+  `backdrop-filter` and `mix-blend-mode` fallbacks, reduced-motion behaviour, dial
+  drags under `pointercancel`, five new manual steps (widgets, controls, zones, HUD
+  and debug toggles, error-bar toggle), and the demo section now documents both the
+  generated illustration and the real-recording path.
+
+### Fixed
+
+- `updateHud()` assumed both the HUD and the Debug panel existed; with either switched
+  off it threw on `clear(undefined)`. It now renders whichever half is enabled and
+  returns when both are off.
+- The debug-panel preference would have left a half-built panel behind: the input,
+  list, watch and signal containers are now created only when the panel is.
+
+### Tests
+
+- 140 total (up from 137): the three new editor tests switch each preference off, on
+  and on its own, then assert the live nodes, the console lines, the error bar state
+  and the hitbox start state.
+
 ## [3.14] — 2026-12-18
 
 The object library grows from 15 placeable types to **45**. Every new type is a
