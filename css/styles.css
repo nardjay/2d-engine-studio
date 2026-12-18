@@ -801,3 +801,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .slice-field input,.slice-field select{padding:5px 8px;border-radius:6px;border:1px solid var(--border);
   background:rgba(255,255,255,.05);color:var(--text);font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
 .slice-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+
+/* Gallery embed mode (?example=…&embed=1): only the game, no editor chrome. */
+body.embed-mode { margin: 0; overflow: hidden; background: #0a0d14; }
+body.embed-mode #dashboard { display: none; }
+body.embed-mode #editor { display: block; }

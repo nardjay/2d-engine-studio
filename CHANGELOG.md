@@ -4,6 +4,57 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.11] — 2026-12-18
+
+The "show it, don't describe it" release: playable examples, one-click links, and
+the browser-level checks a jsdom suite cannot provide. No engine rewrites.
+
+### Added
+
+- **Four showcase projects in `examples/`** — `sky-hop` (platformer: gravity, solid
+  ledges, a timed jump, pickups, a finish line), `cookie-forge` (clicker: variables,
+  `{{name}}` labels, a cost-bound button), `star-patrol` (top-down shooter: spawned
+  bullets and enemies, tags, shape collision, lives) and the existing
+  `catch-the-star` starter. All four are ordinary JSON projects you can open, read
+  and edit.
+- **`examples/index.html`** — a gallery whose preview iframe runs the real runtime
+  (`?example=…&embed=1`), so "play it" means playing it, not watching a video.
+- **Deep links** — `index.html?example=<slug>`, `&play=1` (straight into Play) and
+  `&embed=1` (runtime only). Names are validated as slugs, so a crafted link cannot
+  fetch a path that is not an example.
+- **`tools/example-check.mjs`** — boots the studio four ways and asserts the editor
+  opens the project, Play starts, embed mounts only the runtime, and a bad name is
+  refused.
+- **`tools/smoke.mjs`** — a real-Chromium smoke test: desktop boot, a touch drag on
+  a 390×844 viewport, a held key across a tab switch, export, and opening the
+  exported `.html` from `file://` with no server.
+- **`tools/record-demo.mjs`** — records the README demo GIF from a real browser.
+- **`docs/CROSS-BROWSER.md`** — the risk table (iOS audio, pointer/touch fallback,
+  passive listeners, Firefox `pointercancel`, private-mode IndexedDB, background
+  tabs), the automated Chromium pass, and the manual matrix for Firefox, Safari and
+  real devices. Its results table is deliberately empty: nobody has run it yet.
+
+### Fixed
+
+- **Sounds were silent on iOS and Safari until you tapped something.** `AudioContext`
+  is handed back `suspended` and nothing ever resumed it, so a game that beeped on
+  start made no noise. The context is now created lazily, resumed by the first
+  `pointerdown`/`touchstart`/`keydown`, retried on every beep, and closed on
+  unmount — with a regression test that fails if the resume disappears.
+- **Example links resolved against the wrong base.** `?example=` fetches now go
+  through `document.baseURI`, so they work when the studio is served from a
+  subpath — and in the check tools, which run the modules outside a browser page.
+
+### Known gaps (stated, not hidden)
+
+- The README's demo **GIF is not committed**: recording it needs a browser, and this
+  repository's CI has none. `tools/record-demo.mjs` produces it in one command on any
+  machine with Chrome; the top of the README links the live, playable gallery
+  instead of shipping a faked animation.
+- **No real Firefox/Safari/phone run has been recorded yet.** `docs/CROSS-BROWSER.md`
+  is the procedure, `tools/smoke.mjs` automates the Chromium half, and the results
+  table waits for a real run.
+
 ## [3.10] — 2026-12-18
 
 A bug-sweep release: no new features, 24 fixes across input, physics, storage,

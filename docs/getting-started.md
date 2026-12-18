@@ -134,6 +134,19 @@ Lua details: [lua.md](lua.md).
 ### A complete Blocks example
 
 **Data → Import projects (.json)…** → [`examples/catch-the-star.json`](../examples/catch-the-star.json).
+
+Four finished games ship in [`examples/`](../examples/) — a platformer, a clicker, a
+top-down shooter and that starter. The one-click way in is the gallery at
+[`examples/index.html`](../examples/index.html), or link straight to one:
+
+```
+index.html?example=sky-hop            open the platformer in the editor
+index.html?example=sky-hop&play=1     open it and start playing
+index.html?example=sky-hop&embed=1    the game alone, no editor chrome
+```
+
+`&embed=1` is what the gallery's preview iframe uses: the real runtime in a box,
+no chrome, no video.
 Open **Catch the Star**, press **Play**, click the star before the timer runs out.
 Its scripts cover clicks, score, random movement, sound, timers and scene changes.
 

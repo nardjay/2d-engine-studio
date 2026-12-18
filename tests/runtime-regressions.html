@@ -1401,6 +1401,135 @@
       }
     });
 
+    await test('every showcase example boots and plays', async () => {
+      const tick = async (runtime, frames) => {
+        for (let i = 0; i < frames; i += 1) {
+          runtime.runUpdateScripts(1 / 60);
+          runtime.tickPhysics?.(1 / 60);
+          runtime.resolveAllCollisions?.();
+          runtime.tickTriggers?.(1 / 60);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+      };
+      const open = async slug => {
+        const raw = await fetch(`../examples/${slug}.json`).then(response => response.json());
+        const hostEl = host();
+        const runtime = new GameRuntime(normalizeProject(raw));
+        const errors = [];
+        const originalError = runtime.onError.bind(runtime);
+        runtime.onError = message => { errors.push(String(message)); originalError(message); };
+        runtime.mount(hostEl);
+        runtime.paused = true; // only the calls below advance time
+        runtime._stepFrames = 0;
+        return { runtime, errors, hostEl };
+      };
+
+      { // platformer: gravity, solids, a jump, a pickup and a finish line
+        const { runtime, errors, hostEl } = await open('sky-hop');
+        try {
+          const hero = runtime.project.objects.find(o => o.name === 'Hero');
+          const startX = hero.x;
+          runtime.onKey({ key: 'ArrowRight', preventDefault() {} }, true);
+          await tick(runtime, 40);
+          runtime.onKey({ key: 'ArrowRight', preventDefault() {} }, false);
+          assert(hero.x > startX + 40, `the hero did not run (${startX} → ${hero.x})`);
+          await tick(runtime, 60); // land on the ground
+          const restingY = hero.y;
+          runtime.onKey({ key: ' ', preventDefault() {} }, true);
+          await tick(runtime, 12);
+          runtime.onKey({ key: ' ', preventDefault() {} }, false);
+          assert(hero.vy < 0 || hero.y < restingY - 10, `space did not jump (y ${restingY} → ${hero.y})`);
+          const star = runtime.project.objects.find(o => o.name === 'Star 1');
+          hero.x = star.x; hero.y = star.y;
+          await tick(runtime, 4);
+          assert(runtime.values.get('var_score') === 1, 'a star did not score');
+          assert(star.visible === false, 'a collected star stayed visible');
+          const flag = runtime.project.objects.find(o => o.name === 'Flag');
+          hero.x = flag.x; hero.y = flag.y;
+          await tick(runtime, 4);
+          assert(runtime.values.get('var_won') === true, 'the flag did not finish the level');
+          assert(errors.length === 0, errors.join('; '));
+        } finally { runtime.destroy(); hostEl.remove(); }
+      }
+
+      { // clicker: variables, a click handler and a cost-bound purchase
+        const { runtime, errors, hostEl } = await open('cookie-forge');
+        try {
+          const cookie = runtime.project.objects.find(o => o.name === 'Cookie');
+          runtime.runHookScripts(cookie, 'click');
+          await tick(runtime, 2);
+          assert(runtime.values.get('var_cookies') === 1, 'a click did not bake a cookie');
+          runtime.values.set('var_cookies', 100);
+          runtime.runHookScripts(runtime.project.objects.find(o => o.name === 'BuyOven'), 'click');
+          await tick(runtime, 2);
+          assert(runtime.values.get('var_ovens') === 1, 'buying an oven failed');
+          assert(runtime.values.get('var_perclick') === 3, 'an oven did not raise the click value');
+          runtime.runHookScripts(cookie, 'click');
+          await tick(runtime, 2);
+          assert(runtime.values.get('var_cookies') === 93, `cookies after a purchase: ${runtime.values.get('var_cookies')}`);
+          assert(errors.length === 0, errors.join('; '));
+        } finally { runtime.destroy(); hostEl.remove(); }
+      }
+
+      { // shooter: spawned bullets and enemies, tags, scoring
+        const { runtime, errors, hostEl } = await open('star-patrol');
+        try {
+          await tick(runtime, 70);
+          const enemies = () => runtime.project.objects.filter(o => (o.tags || []).includes('enemy'));
+          assert(enemies().length > 0, 'no enemy spawned');
+          runtime.onKey({ key: ' ', preventDefault() {} }, true);
+          await tick(runtime, 3);
+          runtime.onKey({ key: ' ', preventDefault() {} }, false);
+          const shots = runtime.project.objects.filter(o => (o.tags || []).includes('shot'));
+          assert(shots.length > 0, 'firing did not spawn a shot');
+          shots[0].x = enemies()[0].x; shots[0].y = enemies()[0].y;
+          await tick(runtime, 3);
+          assert(runtime.values.get('v_score') >= 10, `a hit did not score (${runtime.values.get('v_score')})`);
+          assert(errors.length === 0, errors.join('; '));
+        } finally { runtime.destroy(); hostEl.remove(); }
+      }
+    });
+
+    await test('audio wakes up on the first gesture (Safari and iOS need it)', async () => {
+      const project = createProject('audio unlock');
+      project.objects.push(createObject('shape', project, { name: 'Hero', x: 0, y: 0, w: 40, h: 40 }));
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      const RealAudio = window.AudioContext;
+      const made = [];
+      class FakeAudioContext {
+        constructor() { this.state = 'suspended'; this.currentTime = 0; this.destination = {}; made.push(this); }
+        resume() { this.state = 'running'; this.resumes = (this.resumes || 0) + 1; return Promise.resolve(); }
+        close() { this.closed = true; return Promise.resolve(); }
+        createOscillator() {
+          return { frequency: { value: 0 }, type: 'square', connect: node => node, start() {}, stop() {} };
+        }
+        createGain() {
+          return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: node => node };
+        }
+      }
+      try {
+        window.AudioContext = FakeAudioContext;
+        runtime.mount(el);
+        runtime.beep(440, 60);
+        assert(made.length === 1, `one shared context, got ${made.length}`);
+        assert(made[0].state === 'running', 'a suspended context was never resumed, so the beep was silent');
+        const resumesAfterFirstBeep = made[0].resumes;
+        // a fresh suspended context (the iOS case) is resumed by the first tap
+        made[0].state = 'suspended';
+        window.dispatchEvent(new window.Event('pointerdown'));
+        assert(made[0].resumes > resumesAfterFirstBeep, 'the first gesture did not resume the context');
+        runtime.beep(660, 60);
+        assert(made.length === 1, 'every beep made a new context instead of reusing one');
+        runtime.unmount();
+        assert(made[0].closed === true, 'unmount left the audio context open');
+      } finally {
+        if (RealAudio) window.AudioContext = RealAudio; else delete window.AudioContext;
+        try { runtime.destroy(); } catch { /* already unmounted */ }
+        el.remove();
+      }
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';

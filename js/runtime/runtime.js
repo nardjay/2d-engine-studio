@@ -479,6 +479,11 @@ export class GameRuntime {
     this._raf = null;
     if (this._onMouseUp) { window.removeEventListener('mouseup', this._onMouseUp); this._onMouseUp = null; }
     if (this._onBlur) { window.removeEventListener('blur', this._onBlur); this._onBlur = null; }
+    if (this._unlockAudio) {
+      for (const type of ['pointerdown', 'touchstart', 'keydown']) window.removeEventListener(type, this._unlockAudio);
+      this._unlockAudio = null;
+    }
+    if (this._audio) { try { this._audio.close?.(); } catch { /* already closed */ } this._audio = null; }
     if (this._onVisibility) { document.removeEventListener('visibilitychange', this._onVisibility); this._onVisibility = null; }
     if (this._onPointerUp) {
       window.removeEventListener('pointerup', this._onPointerUp);
@@ -1319,6 +1324,41 @@ export class GameRuntime {
 
   /* ================= audio & async helpers ================= */
 
+  /**
+   * The shared AudioContext, created on first use.
+   *
+   * Safari and iOS (and Chrome, before any interaction) hand back a SUSPENDED
+   * context, so every sound played before the first tap was silent — a game that
+   * beeps on start made no noise at all. Creating it here is not enough: the
+   * first pointer/key/touch gesture resumes it, and each beep retries a resume in
+   * case the page was opened without an interaction yet.
+   */
+  audioContext() {
+    try {
+      if (!this._audio) {
+        const Ctor = window.AudioContext || window.webkitAudioContext;
+        if (!Ctor) return null;
+        this._audio = new Ctor();
+        const unlock = () => { this.resumeAudio(); };
+        this._unlockAudio = unlock;
+        // passive: these only ever nudge the context, never the page
+        for (const type of ['pointerdown', 'touchstart', 'keydown']) {
+          window.addEventListener(type, unlock, { passive: true });
+        }
+      }
+      if (this._audio.state === 'suspended') this.resumeAudio();
+      return this._audio;
+    } catch { return null; }
+  }
+
+  /** Resume a suspended context; a no-op where it is already running. */
+  resumeAudio() {
+    try {
+      const result = this._audio?.resume?.();
+      if (result && typeof result.catch === 'function') result.catch(() => {});
+    } catch { /* audio unavailable */ }
+  }
+
   beep(freq = 440, ms = 80) {
     // clamp to what a speaker can do, so a bad script value cannot throw
     freq = Math.max(20, Math.min(20000, toNumber(freq, 440)));
@@ -1328,8 +1368,8 @@ export class GameRuntime {
     const master = Math.min(1, Math.max(0, this.project.settings.volume ?? 1));
     if (master <= 0) return;
     try {
-      if (!this._audio) this._audio = new (window.AudioContext || window.webkitAudioContext)();
-      const ac = this._audio;
+      const ac = this.audioContext();
+      if (!ac) return;
       const osc = ac.createOscillator();
       const gain = ac.createGain();
       osc.frequency.value = freq;

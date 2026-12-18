@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.10" src="https://img.shields.io/badge/version-3.10-7ad0ff?style=flat-square">
+  <img alt="version 3.11" src="https://img.shields.io/badge/version-3.11-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
-  <img alt="98 regression tests" src="https://img.shields.io/badge/regression%20tests-98-ffd76e?style=flat-square">
+  <img alt="100 regression tests" src="https://img.shields.io/badge/regression%20tests-100-ffd76e?style=flat-square">
 </p>
 
 <h3 align="center">A game engine that is just a folder of JavaScript.</h3>
@@ -15,6 +15,17 @@
 <p align="center">
   Visual scene editor · Scratch-style Blocks · JavaScript &amp; Lua · one-file HTML export<br>
   <b>No install. No build step. No account. No dependencies. Works offline.</b>
+</p>
+
+<p align="center">
+  <a href="https://nardjay.github.io/2d-engine-studio/"><b>▶ Open the studio</b></a> ·
+  <a href="https://nardjay.github.io/2d-engine-studio/examples/"><b>🎮 Play four games (live)</b></a> ·
+  <a href="https://nardjay.github.io/2d-engine-studio/index.html?example=sky-hop&embed=1"><b>🕹️ Sky Hop, one click</b></a>
+</p>
+
+<p align="center">
+  <sub>The gallery runs the real runtime in an iframe — a live game, not a recording.
+  Same page: <a href="#-showcase-games">showcase games</a> below.</sub>
 </p>
 
 <p align="center">
@@ -27,6 +38,24 @@
 </p>
 
 ---
+
+## 🎮 Showcase games
+
+Four complete games ship in [`examples/`](examples/) — each one a plain JSON project
+with its objects and scripts intact, so you can open it, read it and change it.
+
+| Game | What it proves | Controls |
+|---|---|---|
+| **[Sky Hop](examples/sky-hop.json)** — platformer | gravity, solid ledges, a timed jump, pickups, a finish line | ← → or A D, Space |
+| **[Cookie Forge](examples/cookie-forge.json)** — clicker | variables, `{{variable}}` labels, a cost-bound button | click the cookie |
+| **[Star Patrol](examples/star-patrol.json)** — top-down shooter | spawned bullets and enemies, tags, shape collision, lives | ← → or mouse, Space to fire |
+| **[Catch the Star](examples/catch-the-star.json)** — starter | a timer, a counter and a game-over message in 8 objects | click the stars |
+
+Open one with **`index.html?example=sky-hop`** (`&play=1` drops straight into Play,
+`&embed=1` mounts only the runtime), or browse them at
+[`examples/index.html`](examples/index.html) with a live preview. Every file is
+checked by `node tools/verify.mjs` and played by the runtime suite on every push, so a
+broken example fails the build instead of the visitor.
 
 ## ✨ Why this exists
 
@@ -43,7 +72,7 @@ Lua compiler and the exporter. Open any file, read it, change the engine itself.
 | ⚡ **Three ways to script** — Blocks, JavaScript and Lua, swappable per script tab | 🎥 **Camera, worlds, particles** — follow-cam with shake, worlds up to 8192×8192, pooled particles, 3D perspective |
 | 💾 **Projects that survive refresh** — IndexedDB autosave, 100 projects, JSON backup import/export | 📦 **One-file export** — the project, runtime and assets inline into a single offline `.html` |
 | 🖱️ **Mouse and touch** — the same `mouse.x/y/down` API reads fingers and pointers | 🎯 **Shape-accurate collision** — ellipses collide as circles, stars as their outline; shrink, offset or rotate any hitbox, `F2` to see them |
-| 🛠️ **Honest engineering** — 98 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
+| 🛠️ **Honest engineering** — 100 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
 | 🔍 **Nothing hidden** — no `node_modules`, no build step; open `runtime.js` and change the engine | ⌨️ **Keyboard-first** — every command has a menu entry, and the everyday ones have shortcuts (`Space`, `F2`, `Ctrl+Z`, `Ctrl+G`) |
 
 ---
@@ -98,9 +127,10 @@ Reference: **[docs/scripting-api.md](docs/scripting-api.md)** ·
 
 ## 🎮 A sample project that already works
 
-Import **[`examples/catch-the-star.json`](examples/catch-the-star.json)** from the
-dashboard (**Data → Import projects (.json)…**), open **Catch the Star**, press
-**Play** and click the star before the timer runs out. It uses Blocks for clicks,
+Open **[`examples/catch-the-star.json`](examples/catch-the-star.json)** with
+**`index.html?example=catch-the-star&play=1`** (or import it from the dashboard with
+**Data → Import projects (.json)…**), press **Play** and click the star before the
+timer runs out. The three bigger games live next to it — see [showcase games](#-showcase-games). It uses Blocks for clicks,
 score, random movement, sound, timers and scene changes — a good first read.
 
 ---
@@ -116,10 +146,11 @@ score, random movement, sound, timers and scene changes — a good first read.
 | [Lua guide](docs/lua.md) | What the Lua compiler supports — and what it doesn't |
 | [Cheat sheet](docs/CHEATSHEET.md) | One page: commands, hooks, shortcuts, limits |
 | [Architecture](docs/architecture.md) | How the engine is wired, and where to add a feature |
+| [Cross-browser & mobile](docs/CROSS-BROWSER.md) | The smoke-test procedure, the risk table and the manual matrix |
 | [Limitations](docs/limitations.md) | Honest hard limits, the 55-point scripting checklist, lessons learned |
 | [Roadmap](docs/roadmap.md) | What's next, in priority order, and why it takes time |
 | [Bug log](docs/BUGFIX-LOG.md) | Every bug hunt round, with reproduction notes |
-| [Changelog](CHANGELOG.md) | Release history from v1.4 to v3.0 |
+| [Changelog](CHANGELOG.md) | Release history, newest first |
 | [Docs index](docs/README.md) | Reading paths for players, tinkerers and contributors |
 
 ---
@@ -141,7 +172,7 @@ score, random movement, sound, timers and scene changes — a good first read.
 │   ├── dashboard.js      project gallery, import/export, data tools
 │   ├── editor/           workspace, inspector, hierarchy, blocks, events, assets…
 │   └── runtime/          runtime.js (game loop) + luac.js (Lua → JS)
-├── examples/             catch-the-star.json
+├── examples/             four playable games + the gallery page (index.html)
 ├── tests/                runtime + editor regression suites
 └── docs/                 guides, API reference, architecture, bug log
 ```
@@ -169,18 +200,20 @@ prove the docs quote the real number, so tests are never generated in a loop.
 
 Open them through the local server (`http://127.0.0.1:8000/tests/…`): two
 Catch-the-Star tests `fetch()` a fixture and cannot run from `file://`.
-Expected result: **98 passing**.
+Expected result: **100 passing**.
 
 From a terminal (dev-only, needs `npm install jsdom`):
 
 ```bash
-node tools/verify.mjs            # static checks: syntax, imports, docs numbers, exporter coverage
+node tools/verify.mjs            # static checks: syntax, imports, docs numbers, examples, exporter coverage
 node tools/run-suites.mjs        # the five browser suites, one process per page
 node tools/boot-check.mjs        # boots index.html and proves the dashboard appears
 node tools/boot-panel-check.mjs  # the crash panel: no markup execution, no leftover listeners
+node tools/example-check.mjs     # ?example=… opens, plays and embeds the showcase games
 node tools/export-check.mjs      # builds a standalone export and boots it
 node tools/bench.mjs             # ms/frame for physics, the solver and particles
 node tools/page-check.mjs        # clicks through benchmark.html and fails if it goes blank
+node tools/smoke.mjs             # real Chromium: touch, tab switch, export, offline open (+ tools/record-demo.mjs)
 ```
 
 `benchmark.html` measures the other half — real FPS with real DOM nodes — in a
@@ -229,6 +262,14 @@ boot reporter that waits for the dashboard and prints the failing URL plus a
 likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
+
+## 🆕 What's new in 3.11
+
+- **Four playable showcase games**, each a plain JSON project in [`examples/`](examples/): Sky Hop (platformer), Cookie Forge (clicker), Star Patrol (top-down shooter) and the Catch the Star starter. The gallery at [`examples/index.html`](examples/index.html) previews them in an iframe that runs the **real runtime** — a live game, not a recording.
+- **One-click deep links** — `index.html?example=sky-hop` opens that project, `&play=1` starts it, `&embed=1` mounts only the runtime (what the gallery preview uses).
+- **Every example is tested** — `tools/verify.mjs` validates each project file and every `?example=` link, and the runtime suite plays all four on every push, so a broken example fails the build instead of the visitor.
+- **Audible on iOS and Safari** — the shared `AudioContext` is resumed on the first gesture, so sounds no longer stay silent until you tap something.
+- **A real-browser smoke test and a cross-browser matrix** — `tools/smoke.mjs` drives Chromium through touch input, a tab switch, export and an offline open; [`docs/CROSS-BROWSER.md`](docs/CROSS-BROWSER.md) lists the manual steps for Firefox, Safari and real phones, with a results table that starts empty because nobody has run it yet.
 
 ## 🆕 What's new in 3.10
 

@@ -1,0 +1,168 @@
+{
+ "id": "proj_example_star_patrol",
+ "name": "Star Patrol",
+ "schemaVersion": 1,
+ "settings": {
+  "width": 960,
+  "height": 600,
+  "background": "#05070f",
+  "showGrid": false,
+  "gridSize": 10,
+  "snap": false,
+  "volume": 0.5,
+  "gravityScale": 1,
+  "startScene": "main",
+  "worldWidth": 960,
+  "worldHeight": 600
+ },
+ "scripts": {
+  "onStart": "set(\"Score\", 0); set(\"Lives\", 3); set(\"GameOver\", false); set(\"SpawnIn\", 0.8);",
+  "onUpdate": "if (get(\"GameOver\")) return;\nset(\"SpawnIn\", get(\"SpawnIn\") - dt);\nif (get(\"SpawnIn\") <= 0) {\n  set(\"SpawnIn\", Math.max(0.34, 0.9 - get(\"Score\") / 600));\n  spawn(\"shape\", { name: \"Enemy\", x: randInt(20, 900), y: -40, w: 38, h: 38, kind: \"circle\",\n    bg: \"#ff7b8a\", borderWidth: 0, radius: 19, tags: [\"enemy\"], scene: currentScene(),\n    codeScripts: [{ id: \"enemy_\" + Math.random().toString(36).slice(2), name: \"Fall\", hook: \"update\", lang: \"js\", code: \"if (!self.__gone) {\\n  moveBy(self, 0, (90 + get(\\\"Score\\\")) * dt);\\n  if (touching(self, \\\"Ship\\\")) {\\n    destroy(self); subtract(\\\"Lives\\\", 1); beep(140, 160);\\n    if (get(\\\"Lives\\\") <= 0) { set(\\\"GameOver\\\", true); setText(\\\"Message\\\", \\\"Game over \\u2014 score \\\" + get(\\\"Score\\\") + \\\". Press Play again.\\\"); }\\n  } else if (self.y > 620) destroy(self);\\n}\" }] });\n}",
+  "onClick": "",
+  "onKey": "",
+  "onScene": ""
+ },
+ "scenes": [
+  {
+   "id": "main",
+   "name": "main",
+   "width": 960,
+   "height": 600,
+   "background": "#05070f"
+  }
+ ],
+ "groups": [],
+ "variables": [
+  {
+   "id": "v_score",
+   "name": "Score",
+   "type": "number",
+   "value": 0
+  },
+  {
+   "id": "v_lives",
+   "name": "Lives",
+   "type": "number",
+   "value": 3
+  },
+  {
+   "id": "v_over",
+   "name": "GameOver",
+   "type": "boolean",
+   "value": false
+  },
+  {
+   "id": "v_cool",
+   "name": "Cooldown",
+   "type": "number",
+   "value": 0
+  },
+  {
+   "id": "v_spawn",
+   "name": "SpawnIn",
+   "type": "number",
+   "value": 0.8
+  }
+ ],
+ "objects": [
+  {
+   "id": "sp_score",
+   "type": "text",
+   "name": "ScoreText",
+   "x": 24,
+   "y": 18,
+   "w": 300,
+   "h": 32,
+   "scene": "main",
+   "layer": 20,
+   "text": "Score {{Score}}",
+   "fontSize": 22,
+   "color": "#9fe8ff"
+  },
+  {
+   "id": "sp_lives",
+   "type": "text",
+   "name": "LivesText",
+   "x": 760,
+   "y": 18,
+   "w": 180,
+   "h": 32,
+   "scene": "main",
+   "layer": 20,
+   "text": "Lives {{Lives}}",
+   "fontSize": 22,
+   "color": "#ff9fb3"
+  },
+  {
+   "id": "sp_msg",
+   "type": "text",
+   "name": "Message",
+   "x": 220,
+   "y": 270,
+   "w": 520,
+   "h": 60,
+   "scene": "main",
+   "layer": 20,
+   "text": "Arrows or mouse to move · space or click to fire",
+   "fontSize": 20,
+   "color": "#8fa6c8",
+   "align": "center"
+  },
+  {
+   "id": "sp_ship",
+   "type": "shape",
+   "name": "Ship",
+   "x": 447,
+   "y": 500,
+   "w": 40,
+   "h": 40,
+   "scene": "main",
+   "layer": 10,
+   "kind": "rect",
+   "bg": "#4f8cff",
+   "borderWidth": 2,
+   "borderColor": "#bfe0ff",
+   "radius": 10,
+   "codeScripts": [
+    {
+     "id": "sps_ship",
+     "name": "Fly and fire",
+     "hook": "update",
+     "lang": "js",
+     "code": "if (get(\"GameOver\")) return;\nlet dx = 0;\nif (key(\"arrowleft\") || key(\"a\")) dx -= 420;\nif (key(\"arrowright\") || key(\"d\")) dx += 420;\nif (dx) moveBy(self, dx * dt, 0);\nif (mouse.down) moveTo(self, mouse.x - self.w / 2, self.y);\nself.x = clamp(self.x, 0, 960 - self.w);\nset(\"Cooldown\", Math.max(0, get(\"Cooldown\") - dt));\nif ((pressed(\"space\") || mouse.down) && get(\"Cooldown\") <= 0) {\n  set(\"Cooldown\", 0.16);\n  spawn(\"shape\", { name: \"Shot\", x: self.x + self.w / 2 - 3, y: self.y - 16, w: 6, h: 16,\n    bg: \"#9fe8ff\", borderWidth: 0, radius: 3, tags: [\"shot\"], scene: currentScene(),\n    codeScripts: [{ id: \"shot_\" + Math.random().toString(36).slice(2), name: \"Fly up\", hook: \"update\", lang: \"js\", code: \"if (!self.__gone) {\\n  moveBy(self, 0, -720 * dt);\\n  for (const e of tagged(\\\"enemy\\\")) {\\n    if (touching(self, e)) { destroy(e); destroy(self); add(\\\"Score\\\", 10); beep(300, 60); break; }\\n  }\\n  if (self.y < -30) destroy(self);\\n}\" }] });\n  beep(880, 35);\n}"
+    }
+   ]
+  },
+  {
+   "id": "sp_again",
+   "type": "button",
+   "name": "PlayAgain",
+   "x": 760,
+   "y": 540,
+   "w": 170,
+   "h": 40,
+   "scene": "main",
+   "layer": 20,
+   "text": "Play again",
+   "fontSize": 15,
+   "color": "#e6ecf7",
+   "bg": "#141b2c",
+   "borderColor": "#2b3a57",
+   "borderWidth": 1,
+   "radius": 8,
+   "align": "center",
+   "codeScripts": [
+    {
+     "id": "sps_again",
+     "name": "Restart",
+     "hook": "click",
+     "lang": "js",
+     "code": "for (const o of objects()) if (o.name === \"Shot\" || (o.tags || []).includes(\"enemy\")) destroy(o);\nset(\"Score\", 0); set(\"Lives\", 3); set(\"GameOver\", false); set(\"SpawnIn\", 0.8);\nmoveTo(\"Ship\", 447, 500);\nsetText(\"Message\", \"Arrows or mouse to move · space or click to fire\");"
+    }
+   ]
+  }
+ ],
+ "events": [],
+ "assets": [],
+ "prefabs": []
+}

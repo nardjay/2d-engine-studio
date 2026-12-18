@@ -17,6 +17,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, resolve, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const failures = [];
@@ -136,6 +137,10 @@ const claims = [
   ['docs/CHEATSHEET.md', 'blocks in cheatsheet', /\*\*(\d+) blocks\*\* in total/, String(facts.blocks)],
   ['docs/roadmap.md', 'roadmap release heading', /Last updated for v([0-9]+\.[0-9]+)/, facts.version],
   ['docs/roadmap.md', 'test count in roadmap', /(\d+) tests today/, String(facts.tests)],
+  // Anything that names the release must name the CURRENT release: the banner and
+  // the limitations header were still saying v3.0 while the app was v3.10.
+  ['docs/banner.svg', 'banner version label', /v([0-9]+\.[0-9]+) · MIT/, facts.version],
+  ['docs/limitations.md', 'limitations header version', /\*Applies to v([0-9]+\.[0-9]+)/, facts.version],
 ];
 for (const [file, label, regex, expected] of claims) {
   const text = file === 'README.md' ? README : read(file);
@@ -152,6 +157,38 @@ if (suiteLine) {
       failures.push(`docs drift: roadmap suite count for ${name} says ${claimed}, reality is ${facts.suite[name]}`);
     }
   }
+}
+/* 5b. showcase examples: a gallery card with no file is a broken click */
+const exampleDir = join(ROOT, 'examples');
+const exampleFiles = existsSync(exampleDir) ? readdirSync(exampleDir).filter(f => f.endsWith('.json')) : [];
+const exampleSlugs = exampleFiles.map(f => f.replace(/\.json$/, ''));
+if (!exampleFiles.length) failures.push('examples/ has no .json projects');
+{
+  const { normalizeProject } = await import(pathToFileURL(join(ROOT, 'js/model.js')).href);
+  for (const file of exampleFiles) {
+    let raw;
+    try { raw = JSON.parse(readFileSync(join(exampleDir, file), 'utf8')); }
+    catch (error) { failures.push(`examples/${file} is not valid JSON (${error.message})`); continue; }
+    let project;
+    try { project = normalizeProject(raw); }
+    catch (error) { failures.push(`examples/${file} does not normalize (${error.message})`); continue; }
+    if (!project.objects.length) failures.push(`examples/${file} has no objects`);
+    if (!project.scenes.length) failures.push(`examples/${file} has no scenes`);
+    const loose = (project.objects || []).filter(o => !o.name || typeof o.x !== 'number' || typeof o.y !== 'number');
+    if (loose.length) failures.push(`examples/${file} has ${loose.length} object(s) without a name or position`);
+  }
+  const gallery = read('examples/index.html');
+  for (const slug of exampleSlugs) {
+    if (!gallery.includes(`example=${slug}`)) failures.push(`examples/index.html has no card for "${slug}"`);
+    if (!README.includes(`examples/${slug}.json`)) failures.push(`README.md never mentions examples/${slug}.json`);
+  }
+  // every ?example= link must point at a file that exists
+  for (const [label, text] of [['examples/index.html', gallery], ['README.md', README]]) {
+    for (const match of text.matchAll(/example=([a-z0-9-]+)/g)) {
+      if (!exampleSlugs.includes(match[1])) failures.push(`${label} links ?example=${match[1]}, which has no file`);
+    }
+  }
+  notes.push(`examples: ${exampleSlugs.length} playable projects (${exampleSlugs.join(', ')})`);
 }
 // every runtime module must be listed by the deployment diagnostics page
 const diagnostics = read('diagnostics.html');
