@@ -3,6 +3,21 @@
  * (render.js + runtime.js + model/util deps as ES modules via importmap is not
  * possible offline, so we inline the actual source files fetched at export time).
  */
+/**
+ * The cache-buster index.html uses, so an export bundles the same engine revision
+ * the studio is running. Without it a stale cached module could be inlined.
+ */
+async function engineVersion() {
+  try {
+    const res = await fetch('index.html', { cache: 'no-store' });
+    if (!res.ok) return '';
+    const match = (await res.text()).match(/js\/main\.js\?v=(\d+)/);
+    return match ? match[1] : '';
+  } catch {
+    return '';
+  }
+}
+
 async function fetchEngineSources() {
   // Order matters: these are concatenated into one classic script, so a module
   // must appear before its importer. runtime.js is the orchestrator and goes last.
@@ -25,21 +40,48 @@ async function fetchEngineSources() {
     runtime: 'js/runtime/runtime.js',
   };
   const out = {};
+  const version = await engineVersion();
   for (const [k, path] of Object.entries(files)) {
-    const res = await fetch(path);
+    const res = await fetch(version ? `${path}?v=${version}` : path, { cache: 'no-store' });
     if (!res.ok) throw new Error('Could not read ' + path + ' (' + res.status + ')');
     out[k] = stripModuleSyntax(await res.text());
   }
   return out;
 }
 
+/**
+ * Turn an ES module into a classic script: drop the imports, drop re-exports,
+ * drop the `export` keyword, keep everything else byte-for-byte.
+ *
+ * This is a line scanner rather than a bag of regexes because the regexes were
+ * wrong in ways that produced broken exports: a multi-line `import {` survived, and
+ * `export { a, b };` became a bare `{ a, b };` (a syntax error). Comments are left
+ * alone on purpose — stripping `/* … *\/` with a regex could eat a template literal
+ * that happens to start a line with those characters.
+ */
 function stripModuleSyntax(src) {
-  return src
-    .replace(/^import\s+[^;]+;\s*$/gm, '')   // our imports are always single-line
-    .replace(/^export\s+(default\s+)?/gm, '')
-    .replace(/^\/\*[\s\S]*?\*\//gm, '')        // block comments that START at column 0 (jsdoc headers) — never inside template strings
-    .replace(/^[ \t]+$/gm, '')                  // whitespace-only lines
-    .replace(/\n{3,}/g, '\n');                  // collapse blank runs
+  const lines = src.split('\n');
+  const out = [];
+  let inImport = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (inImport) {
+      if (/^(?:\}|[\w*{}\s,]+\}?)\s*from\s*['"][^'"]+['"]\s*;?$/.test(trimmed) || /^['"][^'"]+['"]\s*;?$/.test(trimmed)) {
+        inImport = false;
+      }
+      continue;
+    }
+    if (/^import\s+['"]/.test(trimmed)) continue;                 // side-effect import
+    if (/^import\s/.test(trimmed)) {
+      if (!/from\s*['"][^'"]+['"]\s*;?$/.test(trimmed) && !/^import\s*\(/.test(trimmed)) inImport = true;
+      continue;
+    }
+    if (/^export\s*\{/.test(trimmed) || /^export\s*\*/.test(trimmed)) continue; // re-exports
+    if (/^export\s+default\s+/.test(trimmed)) { out.push(line.replace(/^(\s*)export\s+default\s+/, '$1')); continue; }
+    if (/^export\s+/.test(trimmed)) { out.push(line.replace(/^(\s*)export\s+/, '$1')); continue; }
+    out.push(line);
+  }
+  return out.join('\n').replace(/^[ \t]+$/gm, '').replace(/\n{3,}/g, '\n');
 }
 
 
@@ -120,7 +162,8 @@ const PROJECT = ${data};
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = (project.name || 'game').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.html';
+  const slug = (project.name || '').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase();
+  a.download = (slug || 'game') + '.html'; // a fully-stripped name must not become ".html"
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -155,7 +198,13 @@ const EXPORT_CSS = `
   .ui-object-text{display:flex;align-items:center;color:#fff;padding:2px 4px;word-break:break-word}
   .ui-object-image{background-size:cover;background-position:center;border-radius:4px}
   .ui-object-panel{background:#1c2433;border:1px solid #33405a;border-radius:6px}
-  .ui-object-shape{border-radius:0}
+  .ui-object-shape{border-radius:0;display:block}
+  .ui-object-upgrade{display:flex;align-items:center;justify-content:center;text-align:center;border-radius:8px;
+    border:1px solid #3a4a66;background:#2b3b5e;color:#fff;font-weight:600;padding:6px;transition:transform .06s}
+  .ui-object-tilemap{overflow:hidden;image-rendering:pixelated}
+  .ui-object-video{background:#000;border-radius:4px;overflow:hidden}
+  .ui-object-video video,.ui-object-video iframe{width:100%;height:100%;border:0;display:block}
+  .tilemap-cell{pointer-events:none}
   .ui-object-progressbar{background:#1c2433;border:1px solid #33405a;border-radius:6px;overflow:hidden}
   .ui-object-progressbar .pb-fill{height:100%;background:#4f8cff;transition:width .15s}
   .ui-object-counter{display:flex;align-items:center;color:#fff;font-variant-numeric:tabular-nums;padding:2px 4px}
@@ -164,7 +213,6 @@ const EXPORT_CSS = `
   .ui-object-image img{width:100%;height:100%;display:block}
   .img-missing{display:flex;align-items:center;justify-content:center;width:100%;height:100%;
     border:1px dashed #39445a;color:#5b657a;font-size:11px}
-  .ui-object-shape{display:block}
   .ui-object-input,.ui-object-slider,.ui-object-toggle,.ui-object-timer{display:flex;align-items:center;padding:0 10px;user-select:none}
   .rt-disabled{filter:grayscale(.6) brightness(.72);cursor:not-allowed}
   .up-label{font-weight:600}

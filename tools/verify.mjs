@@ -105,6 +105,7 @@ const testSuites = {
   editor: 'tests/editor-regressions.html',
   blocks: 'tests/blocks-regressions.html',
   subsystems: 'tests/subsystems-regressions.html',
+  storage: 'tests/storage-regressions.html',
 };
 const suiteCounts = {};
 for (const [name, path] of Object.entries(testSuites)) {
@@ -143,9 +144,9 @@ for (const [file, label, regex, expected] of claims) {
   if (String(match[1]) !== String(expected)) failures.push(`docs drift: ${file} ${label} says ${match[1]}, reality is ${expected}`);
 }
 // per-suite numbers, when a doc spells them out
-const suiteLine = read('docs/roadmap.md').match(/(\d+) runtime, (\d+) editor, (\d+) blocks\b/);
+const suiteLine = read('docs/roadmap.md').match(/(\d+) runtime, (\d+) editor, (\d+) blocks, (\d+) subsystems/);
 if (suiteLine) {
-  const pairs = [['runtime', suiteLine[1]], ['editor', suiteLine[2]], ['blocks', suiteLine[3]]];
+  const pairs = [['runtime', suiteLine[1]], ['editor', suiteLine[2]], ['blocks', suiteLine[3]], ['subsystems', suiteLine[4]]];
   for (const [name, claimed] of pairs) {
     if (facts.suite[name] !== undefined && String(facts.suite[name]) !== String(claimed)) {
       failures.push(`docs drift: roadmap suite count for ${name} says ${claimed}, reality is ${facts.suite[name]}`);

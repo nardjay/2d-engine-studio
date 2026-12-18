@@ -34,8 +34,12 @@ export function stepPhysics(objects, { dt, worldWidth, worldHeight, gravityScale
     const vx = toNumber(obj.vx, 0);
     const vy = toNumber(obj.vy, 0);
     if (!g && !vx && !vy) continue;
+    // Write the coerced values back and move with them. Using the raw fields
+    // here turned `x` into NaN for any object with gravity and no explicit vx
+    // (undefined * dt), which then poisoned the hitbox and the render transform.
+    obj.vx = vx;
     obj.vy = vy + g * dt;
-    obj.x = toNumber(obj.x, 0) + obj.vx * dt;
+    obj.x = toNumber(obj.x, 0) + vx * dt;
     obj.y = toNumber(obj.y, 0) + obj.vy * dt;
     if (obj.bounce) {
       const floor = worldHeight - toNumber(obj.h, 0);

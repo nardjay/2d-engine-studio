@@ -149,7 +149,7 @@ export function createScriptApi(runtime, selfObj, extra = {}) {
       markDirty();
     },
     // --- audio & misc ---
-    beep: (freq = 440, ms = 80) => runtime.beep(freq, ms),
+    beep: (freq = 440, ms = 80) => runtime.beep(toNumber(freq, 440), toNumber(ms, 80)),
     wait: sec => runtime.wait(sec),
     vars: () => Object.fromEntries(project.variables.map(v => [v.name, runtime.values.get(v.id)])),
     rand: (min, max) => min + Math.random() * (max - min),
@@ -302,8 +302,10 @@ export function createScriptApi(runtime, selfObj, extra = {}) {
       const oy = (ha.aabb.y2 - ha.aabb.y1) / 2 + (hb.aabb.y2 - hb.aabb.y1) / 2
         - Math.abs(ha.cy - hb.cy);
       const strength = Math.max(0, toNumber(opts.strength, 1));
+      if (ox <= 0 || oy <= 0) return null;             // not actually overlapping
       const solidA = opts.solidA === true || oa.solid === true;
       const solidB = opts.solidB === true || ob.solid === true;
+      if (solidA && solidB) return null;               // two walls: nothing to give
       const shareA = solidA ? 0 : (solidB ? 1 : 0.5);
       const shareB = solidB ? 0 : (solidA ? 1 : 0.5);
       let dx = 0, dy = 0;
@@ -324,11 +326,17 @@ export function createScriptApi(runtime, selfObj, extra = {}) {
     /** Run the solver now (returns how many pairs were separated). */
     resolveCollisions: () => runtime.resolveAllCollisions(),
     /** Turn automatic collision resolution on/off for one object at runtime. */
+    /**
+     * Pin an object. `setSolid(x, true)` opts it into the solver as immovable;
+     * `setSolid(x, false)` removes it from the solver entirely (solid AND
+     * collides), because leaving `collides` set is what made "unpin" look broken:
+     * the body kept being pushed around by a solver it was no longer part of.
+     */
     setSolid: (sel, isSolid = true) => {
       const o = api.obj(sel);
       if (!o) return false;
       o.solid = isSolid === true;
-      if (o.solid) o.collides = true;
+      o.collides = isSolid === true;
       markDirty();
       return o.solid;
     },
@@ -350,10 +358,13 @@ export function createScriptApi(runtime, selfObj, extra = {}) {
       const set = runtime._listeners.get(String(name ?? ''));
       if (!set || !set.size) return 0;
       let called = 0;
+      const report = err => runtime.onError(`event "${name}": ${err && err.message ? err.message : err}`);
       for (const fn of [...set]) {
         called++;
-        try { fn(...args); }
-        catch (err) { runtime.onError(`event "${name}": ${err && err.message ? err.message : err}`); }
+        try {
+          const result = fn(...args);
+          if (result && typeof result.then === 'function') result.catch(report);
+        } catch (err) { report(err); }
       }
       return called;
     },
@@ -364,7 +375,10 @@ export function createScriptApi(runtime, selfObj, extra = {}) {
     /** Position of finger `index` (0-based, in press order) — { x, y, down }. */
     pointer: (index = 0) => {
       const list = [...runtime._pointers.values()].filter(p => p.down);
-      const p = list[Math.max(0, Math.min(list.length - 1, Math.round(index)))];
+      const i = Math.round(toNumber(index, 0));
+      // A finger that is not there is not the last finger: clamping made
+      // `pointer(3)` on a one-finger tap report a press that never happened.
+      const p = i >= 0 && i < list.length ? list[i] : null;
       return p ? { x: p.x, y: p.y, down: true } : { x: runtime.mouse.x, y: runtime.mouse.y, down: false };
     },
     /** Topmost object under a point, or null — the hitbox-exact pick. */
@@ -407,7 +421,7 @@ export function createScriptApi(runtime, selfObj, extra = {}) {
     load: slot => runtime.loadData(slot),
     hasSave: slot => runtime.hasData(slot),
     clearSave: slot => runtime.clearData(slot),
-    play: (name, vol = 1) => runtime.playAsset(name, vol),
+    play: (name, vol = 1) => runtime.playAsset(name, Math.max(0, Math.min(1, toNumber(vol, 1)))),
     log: (...args) => console.log('[game]', ...args),
     warn: (...args) => console.warn('[game]', ...args),
     error: msg => { throw new Error(String(msg)); },

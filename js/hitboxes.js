@@ -79,7 +79,16 @@ export function resolveHitShape(obj) {
  *         opt-in, so shipping this does not silently change existing games.
  */
 export function hitboxOf(obj) {
+  // A missing object is a zero box, not a TypeError: callers include pointer
+  // hit-testing, the solver and user scripts, and a crash there kills the frame.
+  if (!obj) {
+    return { shape: 'box', kind: 'rect', cx: 0, cy: 0, hw: 0, hh: 0, r: 0, rot: 0, points: [],
+      aabb: { x1: 0, y1: 0, x2: 0, y2: 0 } };
+  }
   const shape = resolveHitShape(obj);
+  // `scale` / `scaleX` / `scaleY` are deliberately NOT applied: the renderer does
+  // not use them either (there is no CSS transform scale in render.js), so honouring
+  // them here would grow the hitbox of art that never grew. Resize w/h instead.
   const w = Math.max(0, num(obj.w));
   const h = Math.max(0, num(obj.h));
   const customW = Math.max(0, num(obj.hitW));
@@ -137,7 +146,13 @@ export function pointInHitbox(hb, x, y) {
   return pointInPolygon(hb.points, x, y);
 }
 
-const aabbOverlap = (a, b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+// Inclusive: two boxes resting exactly edge-to-edge ARE touching. The strict
+// version made a player standing on a platform report "not touching" — the
+// classic platformer ground check — while looking like it was standing on it.
+const EPS = 1e-9;
+
+const aabbOverlap = (a, b) => a.x1 <= b.x2 + EPS && b.x1 <= a.x2 + EPS
+  && a.y1 <= b.y2 + EPS && b.y1 <= a.y2 + EPS;
 
 /** Odd-even ray casting — works for the concave kinds (star, arrow). */
 export function pointInPolygon(points, x, y) {
@@ -154,7 +169,14 @@ function segmentIntersects(a, b, c, d) {
   const orient = (p, q, r) => (q.y - p.y) * (r.x - q.x) - (q.x - p.x) * (r.y - q.y);
   const o1 = orient(a, b, c), o2 = orient(a, b, d);
   const o3 = orient(c, d, a), o4 = orient(c, d, b);
-  return o1 * o2 < 0 && o3 * o4 < 0;
+  // A proper crossing, OR a touching/collinear contact. The strict `< 0` version
+  // missed every shared edge — two boxes resting exactly side by side reported
+  // "not touching", and so did a vertex sitting precisely on an edge.
+  if (o1 * o2 < -EPS && o3 * o4 < -EPS) return true;
+  const onSegment = (p, q, r) => Math.abs(orient(p, q, r)) <= EPS
+    && q.x >= Math.min(p.x, r.x) - EPS && q.x <= Math.max(p.x, r.x) + EPS
+    && q.y >= Math.min(p.y, r.y) - EPS && q.y <= Math.max(p.y, r.y) + EPS;
+  return onSegment(a, c, b) || onSegment(a, d, b) || onSegment(c, a, d) || onSegment(c, b, d);
 }
 
 function segmentDistanceSq(a, b, x, y) {

@@ -49,22 +49,55 @@ export class VariablesPanel {
 
     const table = el('table', { class: 'var-table' });
     table.appendChild(el('thead', {}, el('tr', {}, [
-      el('th', { text: 'Name' }), el('th', { text: 'Type' }), el('th', { text: 'Initial Value' }), el('th', { text: 'Used in', title: 'Scripts referencing this variable (get/set/{{name}}/events)' }), el('th', { text: '' }),
+      el('th', { text: 'Name' }), el('th', { text: 'Type' }), el('th', { text: 'Initial Value' }), el('th', { text: 'Used in', title: 'Scripts (get/set/{{name}}), widget bindings and events that reference this variable' }), el('th', { text: '' }),
     ])));
 
-    const usesOf = name => {
+    /**
+     * Everything that references a variable: scripts (hand-written or Blocks-
+     * generated), widget bindings (`variableId`, `valueVarId`, `maxVarId`,
+     * `costVariableId`) and `{{name}}` text. The old version only looked at
+     * scripts, so a counter or progress bar bound to a variable reported "unused"
+     * — which is exactly what a clicker game is made of.
+     */
+    const widgetFields = ['variableId', 'valueVarId', 'maxVarId', 'costVariableId', 'targetVarId'];
+    const usesOf = variable => {
+      const name = variable.name;
       const hits = [];
-      const rx = new RegExp('(get|set|add|subtract|multiply|increase|decrease|toggleVar)\\(\\s*["\']' + name.replace(/[^\w ]/g, '\\$&') + '["\']|{{' + name.replace(/[^\w ]/g, '\\$&') + '}}');
-      for (const o of project.objects) for (const s of o.codeScripts || []) if (rx.test(s.code || '')) hits.push({ obj: o.name, script: s.name, objId: o.id, scriptId: s.id });
-      for (const key of ['onStart', 'onUpdate', 'onClick', 'onKey', 'onScene']) if (rx.test(project.scripts?.[key] || '')) hits.push({ obj: 'Game', script: key, gameKey: key });
+      const esc = name.replace(/[^\w ]/g, '\\$&');
+      const rx = new RegExp('(get|set|add|subtract|multiply|increase|decrease|toggleVar)\\(\\s*["\']' + esc + '["\']|{{' + esc + '}}');
+      const tokenRx = new RegExp('{{\\s*' + esc + '\\s*}}');
+      for (const o of project.objects) {
+        for (const sc of o.codeScripts || []) {
+          if (rx.test(sc.code || '')) hits.push({ obj: o.name, script: sc.name, objId: o.id, scriptId: sc.id });
+        }
+        const bound = widgetFields.find(field => o[field] === variable.id);
+        if (bound) hits.push({ obj: o.name, script: o.type + ' (' + bound.replace(/Id$/, '') + ')', objId: o.id, widget: true });
+        else if (o.variableId === variable.name) hits.push({ obj: o.name, script: o.type + ' (name)', objId: o.id, widget: true });
+        if (tokenRx.test(String(o.text ?? '')) || tokenRx.test(String(o.prefix ?? '')) || tokenRx.test(String(o.suffix ?? ''))) {
+          hits.push({ obj: o.name, script: 'text {{' + name + '}}', objId: o.id, widget: true });
+        }
+        for (const sc of o.codeScripts || []) {
+          if (tokenRx.test(sc.code || '') && !hits.some(h => h.scriptId === sc.id)) {
+            hits.push({ obj: o.name, script: sc.name, objId: o.id, scriptId: sc.id });
+          }
+        }
+      }
+      for (const key of ['onStart', 'onUpdate', 'onClick', 'onKey', 'onScene']) {
+        if (rx.test(project.scripts?.[key] || '')) hits.push({ obj: 'Game', script: key, gameKey: key });
+      }
       for (const ev of project.events || []) {
-        if ((ev.variableName || ev.name || '') === name || JSON.stringify(ev.actions || []).includes('"variable": "' + name)) hits.push({ obj: 'Event', script: ev.name || 'event', eventId: true });
+        const boundVar = (ev.conditions || []).some(c => c.variableId === variable.id);
+        if (boundVar || (ev.variableName || ev.name || '') === name) {
+          hits.push({ obj: 'Event', script: ev.name || 'event', eventId: true });
+        } else if (JSON.stringify(ev.actions || []).includes('"variable": "' + name + '"')) {
+          hits.push({ obj: 'Event', script: ev.name || 'event', eventId: true });
+        }
       }
       return hits;
     };
     const tbody = el('tbody');
     for (const variable of project.variables) {
-      const hits = usesOf(variable.name);
+      const hits = usesOf(variable);
       const tr = el('tr', {
         oncontextmenu: e => {
           e.preventDefault();
@@ -108,6 +141,11 @@ export class VariablesPanel {
           const h0 = hits[0];
           if (h0.gameKey) this.editor.openGameScript(h0.gameKey);
           else if (h0.eventId) this.editor.bottom.setActive('events');
+          else if (h0.widget && h0.objId) {
+            // a bound widget has no script to open — show the object instead
+            this.editor.setSelection([h0.objId]);
+            this.editor.log('Variable "' + variable.name + '" drives ' + h0.obj + ' (' + h0.script + ')', 'info');
+          }
           else {
             const o = project.objects.find(x => x.id === h0.objId);
             const s = o?.codeScripts?.find(x => x.id === h0.scriptId);
@@ -116,7 +154,6 @@ export class VariablesPanel {
           if (hits.length > 1) this.editor.log(variable.name + ' also used in: ' + hits.slice(1).map(x => x.obj + '→' + x.script).join(', '), 'info');
         },
       }));
-      tr.appendChild(usesCell);
 
       const typeSelect = el('select', { class: 'select' });
       for (const type of VARIABLE_TYPES) {
@@ -167,6 +204,7 @@ export class VariablesPanel {
         el('td', {}, nameInput),
         el('td', {}, typeSelect),
         el('td', {}, valueInput),
+        el('td', {}, usesCell),
         el('td', {}, deleteBtn),
       );
       tbody.appendChild(tr);
