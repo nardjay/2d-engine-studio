@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editor regression tests</title>
+  <style>
+    body { margin: 24px; background: #111827; color: #e6ecf7; font: 14px/1.5 system-ui, sans-serif; }
+    pre { white-space: pre-wrap; }
+    [data-status="fail"] { color: #ff8c8c; }
+    [data-status="pass"] { color: #8ef0a0; }
+    #editor { position: fixed; left: -20000px; top: 0; width: 1400px; height: 900px; }
+  </style>
+</head>
+<body>
+  <h1>Editor regression tests</h1>
+  <pre id="results" data-status="running">Running…</pre>
+  <section id="dashboard" class="screen hidden"></section>
+  <section id="editor" class="screen"></section>
+  <div id="runtime-overlay" class="hidden"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <script type="module">
+    import { createProject, normalizeProject } from '../js/model.js?test=editor-regressions-v1';
+    import { Editor } from '../js/editor/editor.js?test=editor-regressions-v1';
+    import { Workspace } from '../js/editor/workspace.js?test=editor-regressions-v1';
+    import { EventsPanel } from '../js/editor/events.js?test=editor-regressions-v1';
+    import { GameRuntime } from '../js/runtime/runtime.js?test=editor-regressions-v1';
+
+    const results = [];
+    const assert = (condition, message) => {
+      if (!condition) throw new Error(message);
+    };
+    const test = async (name, fn) => {
+      try {
+        await fn();
+        results.push(`PASS ${name}`);
+      } catch (error) {
+        results.push(`FAIL ${name}: ${error.message}`);
+      }
+    };
+
+    /** Fresh editor bound to a project with two shapes, a group and two scenes. */
+    const openEditor = (mutate) => {
+      const root = document.getElementById('editor');
+      const editor = new Editor(root, { showDashboard() {} });
+      const project = createProject('editor regression');
+      project.objects.push(
+        { id: 'a-id', type: 'shape', name: 'A', scene: 'main', x: 10, y: 10, w: 50, h: 50, layer: 1 },
+        { id: 'b-id', type: 'shape', name: 'B', scene: 'main', x: 90, y: 10, w: 50, h: 50, layer: 2 },
+      );
+      project.groups.push({ id: 'group-id', name: 'Group 1', scene: 'main' });
+      project.objects[0].groupId = 'group-id';
+      project.scenes.push({ id: 'level2-id', name: 'Level 2', width: 800, height: 500, background: '#123456' });
+      project.settings.startScene = 'Level 2';
+      if (mutate) mutate(project);
+      editor.open(project);
+      return editor;
+    };
+    const cleanup = (editor) => {
+      try { editor.stopRuntime(); } catch { /* not running */ }
+      editor.close();
+    };
+
+    await test('ungrouping from the group menu does not throw and keeps panels in sync', () => {
+      const editor = openEditor();
+      try {
+        // the group context menu calls this exact method
+        editor.ungroupGroup(editor.project.groups[0]);
+        assert(editor.project.groups.length === 0, 'group was not removed');
+        assert(editor.project.objects.every(object => !object.groupId), 'members kept a dangling groupId');
+        assert(!editor.undoBtn.disabled, 'ungroup did not reach the history so Undo stays disabled');
+      } finally {
+        cleanup(editor);
+      }
+    });
+
+    await test('renaming the active scene keeps it active and rewrites references', () => {
+      const editor = openEditor();
+      try {
+        editor._activeScene = 'Level 2';
+        editor.refreshPanels();
+        const scene = editor.project.scenes.find(item => item.name === 'Level 2');
+        const renamed = editor.renameScene(scene, 'Forest');
+        assert(renamed === true, 'rename was rejected');
+        assert(editor.activeScene().name === 'Forest', `canvas jumped to "${editor.activeScene().name}" instead of the renamed scene`);
+        assert(editor.project.settings.startScene === 'Forest', 'start scene still points at the old name');
+        // objects in the renamed scene follow the name
+        editor.renameScene(scene, 'Cave');
+        assert(editor.project.settings.startScene === 'Cave', 'second rename did not update the start scene');
+      } finally {
+        cleanup(editor);
+      }
+    });
+
+    await test('duplicating a scene adds each clone exactly once', () => {
+      const editor = openEditor();
+      try {
+        const before = editor.project.objects.length;
+        const copy = editor.duplicateScene(editor.project.scenes.find(item => item.name === 'main'));
+        const ids = editor.project.objects.map(object => object.id);
+        assert(editor.project.objects.length === before * 2, `expected ${before * 2} objects, got ${editor.project.objects.length}`);
+        assert(new Set(ids).size === ids.length, 'duplicate object ids were created');
+        assert(editor.project.objects.filter(object => object.scene === copy.name).length === before, 'copied scene does not own its objects');
+        assert(editor.activeScene().name === copy.name, 'the copy did not become the active scene');
+      } finally {
+        cleanup(editor);
+      }
+    });
+
+    await test('canvas repaints style edits that the fast path does not write', () => {
+      const editor = openEditor();
+      try {
+        editor.updateObject('a-id', { x: 12 }); // first update installs the rebuild signature
+        editor.updateObject('a-id', { radius: 24 });
+        const node = () => editor.workspace.nodes.get('a-id');
+        assert(node().style.borderRadius === '24px', 'corner radius stayed stale on the canvas');
+        editor.updateObject('a-id', { borderWidth: 3, borderColor: '#ff0000' });
+        assert(node().style.border === '3px solid rgb(255, 0, 0)', 'border stayed stale on the canvas');
+        editor.updateObject('a-id', { shadow: '0 0 4px #f00', cursor: 'crosshair' });
+        assert(node().style.boxShadow.includes('4px'), 'shadow stayed stale on the canvas');
+        assert(node().style.cursor === 'crosshair', 'cursor stayed stale on the canvas');
+      } finally {
+        cleanup(editor);
+      }
+    });
+
+    await test('marquee selection never grabs locked objects', () => {
+      const editor = openEditor();
+      try {
+        const locked = editor.project.objects.find(object => object.id === 'b-id');
+        locked.locked = true;
+        editor.workspace.render();
+        const workspace = editor.workspace;
+        const viewport = workspace.viewport.getBoundingClientRect();
+        // stage → client so the test works at any zoom/pan (fitView runs on open)
+        const toClient = (x, y) => ({
+          clientX: viewport.left + workspace.panX + x * workspace.zoom,
+          clientY: viewport.top + workspace.panY + y * workspace.zoom,
+          shiftKey: false,
+        });
+        workspace.drag = { mode: 'marquee', start: { x: -20, y: -20 } }; // start is in stage space
+        workspace.marqueeNode = document.createElement('div');
+        workspace.onPointerMove(toClient(600, 600));
+        assert(!editor.workspace.selection.has('b-id'), 'locked object was selected by the marquee');
+        assert(editor.workspace.selection.has('a-id'), 'unlocked object inside the marquee was skipped');
+      } finally {
+        const editorDrag = editor.workspace;
+        editorDrag.drag = null;
+        editorDrag.marqueeNode?.remove();
+        cleanup(editor);
+      }
+    });
+
+    await test('editor shortcuts stay inert while the game is running', async () => {
+      const editor = openEditor();
+      try {
+        editor.setSelection(['a-id']);
+        editor.play(false);
+        await new Promise(resolve => setTimeout(resolve, 80));
+        assert(editor.runtime, 'runtime did not start');
+        const object = editor.project.objects.find(item => item.id === 'a-id');
+        const startX = object.x;
+        const historyDepth = editor.history.stack.length;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        assert(object.x === startX, 'arrow key nudged an object while the game was running');
+        assert(editor.history.stack.length === historyDepth, 'arrow key committed an undo step during play');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+        assert(editor.project.objects.some(item => item.id === 'a-id'), 'Delete removed an object while the game was running');
+        // regular editing resumes once the runtime stops
+        editor.stopRuntime();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        assert(object.x === startX + 1, 'arrow key did not nudge after stopping the game');
+      } finally {
+        cleanup(editor);
+      }
+    });
+
+    await test('event to script conversion produces equivalent, runnable code', async () => {
+      const editor = openEditor((project) => {
+        project.objects.push({ id: 'label-id', type: 'text', name: 'Label', scene: 'main', x: 10, y: 200, w: 200, h: 40, text: 'Idle', layer: 3 });
+        project.variables.push(
+          { id: 'coins-id', name: 'Coins', type: 'number', value: 5 },
+          { id: 'note-id', name: 'Note', type: 'text', value: 'hi' },
+          { id: 'flag-id', name: 'Flag', type: 'boolean', value: false },
+        );
+      });
+      try {
+        const panel = new EventsPanel(document.createElement('div'), editor);
+        const event = {
+          id: 'event-id', name: 'Shop', trigger: 'click', targetId: 'a-id', conditions: [],
+          actions: [
+            { id: 'act-1', type: 'add', variableId: 'coins-id', value: '2' },
+            { id: 'act-2', type: 'multiply', variableId: 'coins-id', value: '3' },
+            { id: 'act-3', type: 'subtract', variableId: 'coins-id', value: '1' },
+            { id: 'act-4', type: 'set', variableId: 'note-id', value: 'done' },
+            { id: 'act-5', type: 'add', variableId: 'note-id', value: '!' },
+            { id: 'act-6', type: 'set', variableId: 'flag-id', value: 'true' },
+            { id: 'act-7', type: 'hide', objectId: 'b-id' },
+            { id: 'act-8', type: 'setProperty', objectId: 'a-id', property: 'opacity', value: '0.5' },
+            { id: 'act-9', type: 'updateText', objectId: 'label-id', text: 'Bought' },
+          ],
+        };
+        const code = panel.toScriptCode(event);
+        assert(!/add\(undefined/.test(code), 'conversion still emits add(undefined, …)');
+        assert(!/show\(""\)|hide\(""\)/.test(code), 'conversion still emits an empty object name');
+
+        // run the generated code and compare against the runtime's own actions
+        const el = document.createElement('div');
+        document.body.appendChild(el);
+        const runtime = new GameRuntime(normalizeProject(editor.project));
+        try {
+          runtime.mount(el);
+          runtime.runScript(code, runtime.scriptApi(runtime.gameSelf, { dt: 0, time: 0 }), 'converted', error => { throw error; });
+          await new Promise(resolve => setTimeout(resolve, 60));
+          // 5 + 2 = 7, × 3 = 21, − 1 = 20 — mirrors runtime.applyAction
+          assert(runtime.values.get('coins-id') === 20, `number actions produced ${runtime.values.get('coins-id')} instead of 20`);
+          assert(runtime.values.get('note-id') === 'done!', `text actions produced "${runtime.values.get('note-id')}"`);
+          assert(runtime.values.get('flag-id') === true, 'boolean set did not run');
+          assert(runtime.project.objects.find(object => object.id === 'b-id').visible === false, 'hide action did not hide the object');
+          assert(runtime.project.objects.find(object => object.id === 'a-id').opacity === 0.5, 'setProperty action did not run');
+          assert(runtime.nodes.get('label-id').textContent === 'Bought', 'updateText action did not run');
+        } finally {
+          runtime.destroy();
+          el.remove();
+        }
+      } finally {
+        cleanup(editor);
+      }
+    });
+
+    const failed = results.some(result => result.startsWith('FAIL'));
+    const output = document.querySelector('#results');
+    output.dataset.status = failed ? 'fail' : 'pass';
+    output.textContent = `${results.join('\n')}\n\n${results.filter(result => result.startsWith('PASS')).length}/${results.length} passed`;
+  </script>
+</body>
+</html>

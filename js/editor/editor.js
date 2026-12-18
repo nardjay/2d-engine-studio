@@ -409,7 +409,11 @@ export class Editor {
     };
     const vol = slider('Master volume', s.volume ?? 1, 0, 1, 0.05, '');
     const grav = slider('Gravity scale', s.gravityScale ?? 1, 0, 3, 0.1, '×');
-    const sceneList = [...new Set((this.project.objects || []).map(o => o.scene || 'main'))];
+    // every real scene can be the start scene — not just the ones an object uses
+    const sceneList = [...new Set([
+      ...(this.project.scenes || []).map(sc => sc.name),
+      ...(this.project.objects || []).map(o => o.scene || 'main'),
+    ])];
     const startScene = el('input', { class: 'input', type: 'text', value: s.startScene ?? '', placeholder: 'none — all objects visible', list: 'scene-list' });
     const dl = el('datalist', { id: 'scene-list' });
     for (const sc of sceneList) dl.appendChild(el('option', { value: sc }));
@@ -639,29 +643,68 @@ export class Editor {
     this.scheduleAutosave();
   }
 
+  /**
+   * Rename a scene and every reference to it (objects, groups, start scene).
+   * Kept as a method so the whole operation is testable and so the active-scene
+   * marker is captured BEFORE `sc.name` changes — checking afterwards was
+   * always false, which threw the user back to the first scene.
+   */
+  renameScene(sc, rawName) {
+    const clean = String(rawName || '').trim();
+    if (!clean || clean === sc.name) return false;
+    if (this.project.scenes.some(x => x.name.toLowerCase() === clean.toLowerCase() && x !== sc)) {
+      toast('Name taken', 'error');
+      return false;
+    }
+    const wasActive = !this._activeScene || this._activeScene === sc.name;
+    const old = sc.name;
+    for (const o of this.project.objects) if ((o.scene || 'main') === old) o.scene = clean;
+    for (const g of this.project.groups || []) if ((g.scene || 'main') === old) g.scene = clean;
+    if (String(this.project.settings.startScene || '').toLowerCase() === old.toLowerCase()) this.project.settings.startScene = clean;
+    sc.name = clean;
+    if (wasActive) this._activeScene = clean;
+    this.commitHistory('Rename scene');
+    this.refreshPanels();
+    this.scheduleAutosave();
+    return true;
+  }
+
+  /**
+   * Duplicate a scene with its objects. cloneObject() already appends the copy
+   * to project.objects, so it must NOT be pushed again (the old code did, which
+   * put every clone in the list twice under the same id).
+   */
+  duplicateScene(sc) {
+    const copy = deepClone(sc);
+    copy.id = uid('scn');
+    copy.name = sc.name + ' copy';
+    let i = 2;
+    while (this.project.scenes.some(x => x.name === copy.name)) copy.name = sc.name + ` copy ${i++}`;
+    this.project.scenes.push(copy);
+    const members = this.project.objects.filter(o => (o.scene || 'main') === sc.name);
+    for (const o of members) {
+      const c = cloneObject(o, this.project); // fresh id, pushed exactly once
+      c.scene = copy.name;
+      c.name = o.name;
+      // groups belong to the source scene; a stale id would make the copy get
+      // dragged around by edits to that group
+      c.groupId = null;
+    }
+    this._activeScene = copy.name;
+    this.commitHistory('Duplicate scene');
+    this.refreshPanels();
+    this.scheduleAutosave();
+    return copy;
+  }
+
   sceneMenu(sc, x, y) {
     contextMenu([
       { label: 'Edit size / background…', onClick: () => this.sceneSettings(sc) },
       { label: 'Rename…', onClick: async () => {
         const n = await promptDialog('Rename scene', 'New name', sc.name);
-        if (!n || !n.trim()) return;
-        const clean = n.trim();
-        if (this.project.scenes.some(x => x.name.toLowerCase() === clean.toLowerCase() && x !== sc)) { toast('Name taken', 'error'); return; }
-        for (const o of this.project.objects) if ((o.scene || 'main') === sc.name) o.scene = clean;
-        for (const g of this.project.groups || []) if ((g.scene || 'main') === sc.name) g.scene = clean;
-        sc.name = clean;
-        if (this._activeScene === sc.name) this._activeScene = clean;
-        this.commitHistory('Rename scene'); this.refreshPanels(); this.scheduleAutosave();
+        if (n) this.renameScene(sc, n);
       } },
-      { label: 'Duplicate', onClick: async () => {
-        const copy = deepClone(sc); copy.id = uid('scn'); copy.name = sc.name + ' copy';
-        let i = 2; while (this.project.scenes.some(x => x.name === copy.name)) copy.name = sc.name + ` copy ${i++}`;
-        this.project.scenes.push(copy);
-        const members = this.project.objects.filter(o => (o.scene || 'main') === sc.name);
-        for (const o of members) { const c = cloneObject(o, this.project); c.scene = copy.name; c.id = uid('obj'); c.name = o.name; this.project.objects.push(c); }
-        this._activeScene = copy.name;
-        this.commitHistory('Duplicate scene'); this.refreshPanels(); this.scheduleAutosave();
-      } },
+      { label: 'Duplicate', onClick: () => this.duplicateScene(sc) },
       { label: 'Delete scene', danger: true, disabled: sc.name.toLowerCase() === 'main' && (this.project.scenes || []).length === 1, onClick: async () => {
         const members = this.project.objects.filter(o => (o.scene || 'main') === sc.name).length;
         if (!(await confirmDialog('Delete scene', `Delete "${sc.name}"? ${members} object(s) in it will be deleted too.`))) return;
@@ -719,7 +762,7 @@ export class Editor {
   ungroupGroup(g) {
     for (const o of this.project.objects) if (o.groupId === g.id) o.groupId = null;
     this.project.groups = (this.project.groups || []).filter(x => x.id !== g.id);
-    this.commitHistory(Ungroup); this.refreshPanels(); this.scheduleAutosave();
+    this.commitHistory('Ungroup'); this.refreshPanels(); this.scheduleAutosave();
   }
 
   ungroupSelection() {
@@ -1223,6 +1266,10 @@ export class Editor {
       const mod = e.ctrlKey || e.metaKey;
 
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); this.save(true); return; }
+      // Play mode owns the keyboard: otherwise Delete deleted the selected
+      // object and the arrow keys nudged (and autosaved) the scene behind the
+      // running game, because both the runtime and the editor listen on document.
+      if (this.runtime) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) this.redo(); else this.undo();

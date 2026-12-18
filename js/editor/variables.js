@@ -185,7 +185,6 @@ export class VariablesPanel {
       if (obj.valueVarId === variable.id) obj.valueVarId = null;
       if (obj.maxVarId === variable.id) obj.maxVarId = null;
       if (obj.costVariableId === variable.id) obj.costVariableId = null;
-      for (const s of obj.codeScripts || []) if (variable.name) s.code = s.code; // code refs are by name; left intact
     }
     for (const ev of project.events) {
       ev.conditions = ev.conditions.filter(c => c.variableId !== variable.id);

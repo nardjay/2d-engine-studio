@@ -74,20 +74,63 @@ export class EventsPanel {
     }
   }
 
+  /**
+   * Turn an event's actions into equivalent JavaScript. Actions reference
+   * variables/objects by id, so each one is resolved to a NAME the scripting
+   * API understands, and the generated operation mirrors runtime.applyAction
+   * (numbers stay numeric, text concatenates/replaces, booleans only set).
+   */
   toScriptCode(event) {
+    const project = this.editor.project;
+    const findVar = id => (project.variables || []).find(v => v.id === id);
+    const findObj = id => (project.objects || []).find(o => o.id === id);
+    const numeric = raw => {
+      const n = Number(raw);
+      return Number.isFinite(n) ? String(n) : '0';
+    };
+    const text = raw => JSON.stringify(String(raw ?? ''));
     const lines = [];
     for (const a of event.actions || []) {
-      const t = JSON.stringify(a.target ?? a.objectName ?? '');
-      switch (a.type) {
-        case 'setValue': lines.push(`set(${JSON.stringify(a.variable)}, ${a.value});`); break;
-        case 'add': lines.push(`add(${JSON.stringify(a.variable)}, ${a.value});`); break;
-        case 'subtract': lines.push(`add(${JSON.stringify(a.variable)}, -(${a.value}));`); break;
-        case 'show': lines.push(`show(${t});`); break;
-        case 'hide': lines.push(`hide(${t});`); break;
-        case 'setText': lines.push(`setText(${t}, ${JSON.stringify(a.value ?? '')});`); break;
-        case 'playSound': lines.push('beep(440, 100);'); break;
-        case 'code': lines.push(String(a.code || '')); break;
-        default: lines.push('// ' + a.type + ': ' + JSON.stringify(a));
+      if (!a || !a.type) continue;
+      if (a.type === 'code') { lines.push(String(a.code || '')); continue; }
+      if (a.type === 'show' || a.type === 'hide' || a.type === 'updateText' || a.type === 'setProperty') {
+        const obj = findObj(a.objectId);
+        if (!obj) { lines.push('// ' + a.type + ': the target object no longer exists'); continue; }
+        const target = JSON.stringify(obj.name);
+        if (a.type === 'show') { lines.push('show(' + target + ');'); continue; }
+        if (a.type === 'hide') { lines.push('hide(' + target + ');'); continue; }
+        if (a.type === 'updateText') { lines.push('setText(' + target + ', ' + text(a.text) + ');'); continue; }
+        const prop = String(a.property || '');
+        if (!prop) { lines.push('// setProperty: no property chosen'); continue; }
+        const isNumber = ['opacity', 'rotation', 'x', 'y', 'w', 'h', 'radius', 'borderWidth'].includes(prop);
+        lines.push('setProperty(' + target + ', ' + JSON.stringify(prop) + ', ' + (isNumber ? numeric(a.value) : text(a.value)) + ');');
+        continue;
+      }
+      const variable = findVar(a.variableId);
+      if (!variable) { lines.push('// ' + a.type + ': the variable no longer exists'); continue; }
+      const name = JSON.stringify(variable.name);
+      const read = 'get(' + name + ')';
+      const value = a.value;
+      if (variable.type === 'number') {
+        if (a.type === 'add' || a.type === 'subtract' || a.type === 'multiply') {
+          const op = a.type === 'add' ? '+' : a.type === 'subtract' ? '-' : '*';
+          lines.push('set(' + name + ', ' + read + ' ' + op + ' ' + numeric(value) + ');');
+        } else if (a.type === 'set') {
+          lines.push('set(' + name + ', ' + numeric(value) + ');');
+        } else {
+          lines.push('// ' + a.type + ': not a supported action for a number variable');
+        }
+      } else if (variable.type === 'boolean') {
+        if (a.type === 'set') lines.push('set(' + name + ', ' + (value === true || value === 'true') + ');');
+        else lines.push('// ' + a.type + ': does nothing on a boolean variable at runtime');
+      } else if (a.type === 'set') {
+        lines.push('set(' + name + ', ' + text(value) + ');');
+      } else if (a.type === 'add') {
+        lines.push('set(' + name + ', String(' + read + ' ?? \'\') + ' + text(value) + ');');
+      } else if (a.type === 'subtract') {
+        lines.push('set(' + name + ', String(' + read + ' ?? \'\').replace(' + text(value) + ', \'\'));');
+      } else {
+        lines.push('// ' + a.type + ': does nothing on a text variable at runtime');
       }
     }
     return lines.join('\n') || '// (empty event)';

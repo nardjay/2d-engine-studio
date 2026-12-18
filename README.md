@@ -83,4 +83,15 @@ play them, so only import projects from sources you trust.
   the Assets panel or its context menu.
 - Block and event regressions are covered by `tests/runtime-regressions.html`,
   including operators, timer/purchase/broken-purchase hats, backgrounds, and
-  runtime update behavior.
+  runtime update behavior. Editor flows have their own suite in
+  `tests/editor-regressions.html` (groups, scenes, canvas repainting, Play-mode
+  shortcuts, event → script conversion).
+- Play mode takes over the keyboard: editor shortcuts no longer nudge, delete,
+  or autosave objects while a game is running.
+- Spawned objects keep their draw order, the camera releases a destroyed follow
+  target, hover ends when the pointer leaves the stage, and variables created by
+  `set()` resolve in `{{labels}}` immediately.
+- Ungrouping from a group menu no longer throws, renaming the active scene keeps
+  it active, and duplicating a scene no longer doubles its objects.
+- Inspector edits such as corner radius, border, shadow, and cursor repaint on
+  the canvas immediately.

@@ -222,11 +222,15 @@ export class Inspector {
       el('div', { class: 'mini-field' }, [el('span', { text: 'H' }), numberInput(obj.h, v => update({ h: Math.max(1, v) }), { min: 1 })]),
     );
     transform.appendChild(xy);
+    // the active scene may be a different size than the project settings
+    const canvas = (this.editor.activeScene && this.editor.activeScene()) || null;
+    const canvasW = canvas ? canvas.width : project.settings.width;
+    const canvasH = canvas ? canvas.height : project.settings.height;
     const quick = el('div', { class: 'row', style: { gap: '4px', marginTop: '6px' } }, [
       el('button', { class: 'btn', style: { fontSize: '10px', padding: '3px 7px' }, text: 'Center H', title: 'Center horizontally on canvas',
-        onclick: () => update({ x: Math.round((project.settings.width - obj.w) / 2) }) }),
+        onclick: () => update({ x: Math.round((canvasW - obj.w) / 2) }) }),
       el('button', { class: 'btn', style: { fontSize: '10px', padding: '3px 7px' }, text: 'Center V',
-        onclick: () => update({ y: Math.round((project.settings.height - obj.h) / 2) }) }),
+        onclick: () => update({ y: Math.round((canvasH - obj.h) / 2) }) }),
       el('button', { class: 'btn', style: { fontSize: '10px', padding: '3px 7px' }, text: 'Top-left',
         onclick: () => update({ x: 20, y: 20 }) }),
     ]);
