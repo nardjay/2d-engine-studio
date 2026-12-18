@@ -5,7 +5,7 @@ import { coerceVarValue, createObject, cloneObject } from '../model.js';
 import { luaToJs } from './luac.js';
 import { hitboxOf, hitboxesOverlap, pointInHitbox, hitboxElement, hitboxColor, createHitboxSvg, describeHitbox } from '../hitboxes.js';
 
-const NUMBER_PROPS = new Set(['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'seconds', 'min', 'max', 'step', 'rotation', 'z', 'rotX', 'rotY']);
+const NUMBER_PROPS = new Set(['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'seconds', 'min', 'max', 'step', 'rotation', 'z', 'rotX', 'rotY', 'frameIndex', 'frameFps']);
 const MAX_ACTIONS_PER_EVENT = 200; // guard against accidental cascades
 const WIDGET_TYPES = new Set(['input', 'slider', 'toggle']);
 const pointInHitboxSafe = (obj, x, y) => pointInHitbox(hitboxOf(obj), x, y);
@@ -48,6 +48,9 @@ export class GameRuntime {
     }
     this.dirty = false;
     this.nodes = new Map(); // objectId -> live DOM node (incremental refresh)
+    // sprite animation state lives outside the project so a Reset replays the
+    // animation from frame 0 with a clean clock
+    for (const o of this.project.objects) { o._animClock = 0; o._animFrame = Math.max(0, Math.round(o.frameIndex || 0)); }
     this._objMapStale = true; // fresh clone → rebuild the name index on next obj() call
     this._prevValues = new Map(this.values);
     this._hoverObjects = this.project.objects.filter(o =>
@@ -489,14 +492,20 @@ export class GameRuntime {
   /* ================= game loop ================= */
 
   startLoop() {
-    let last = performance.now();
+    // The rAF timestamp is the only clock this loop trusts: mixing it with
+    // performance.now() lets the two drift apart (different time origins), and a
+    // negative dt ran timers backwards so countdowns grew instead of ticking.
+    let last = null;
     const step = now => {
       if (this.destroyed || !this.stage) return;
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
+      const stamp = typeof now === 'number' ? now : performance.now();
+      if (last === null) last = stamp;
+      const dt = Math.max(0, Math.min(0.1, (stamp - last) / 1000));
+      last = stamp;
       this.time += dt;
       this._prevValues.clear();
       for (const [id, value] of this.values) this._prevValues.set(id, value);
+      this.tickAnimations(dt);
       this.tickTimers(dt);
       this.tickPhysics(dt);
       this.runUpdateScripts(dt);
@@ -511,6 +520,47 @@ export class GameRuntime {
       this._raf = requestAnimationFrame(step);
     };
     this._raf = requestAnimationFrame(step);
+  }
+
+  /**
+   * Sprite animation (v3.5): every object with more than one frame and
+   * `animPlaying` advances its frameIndex at `frameFps`. The DOM image is
+   * patched in place — swapping a src is far cheaper than rebuilding a node,
+   * and it keeps CSS transitions on the object intact.
+   */
+  tickAnimations(dt) {
+    for (const obj of this.project.objects) {
+      const frames = Array.isArray(obj.frames) ? obj.frames : [];
+      if (frames.length < 2 || !obj.animPlaying) continue;
+      if (obj._animFrame === undefined) { obj._animFrame = Math.max(0, Math.round(obj.frameIndex || 0)); obj._animClock = 0; }
+      const fps = Math.min(60, Math.max(1, toNumber(obj.frameFps, 8)));
+      obj._animClock = (obj._animClock || 0) + dt;
+      const advance = Math.floor(obj._animClock * fps);
+      if (advance < 1) continue;
+      obj._animClock -= advance / fps;
+      let next = obj._animFrame + advance;
+      if (next >= frames.length) {
+        // one-shot animations hold the last frame and stop themselves
+        if (obj.frameLoop === false) { next = frames.length - 1; obj.animPlaying = false; }
+        else next %= frames.length;
+      }
+      if (next === obj._animFrame) continue;
+      obj._animFrame = next;
+      obj.frameIndex = next;
+      this.syncFrame(obj);
+    }
+  }
+
+  /** Point an object's <img> at its current frame without rebuilding the node. */
+  syncFrame(obj) {
+    const frames = Array.isArray(obj.frames) ? obj.frames : [];
+    const node = this.nodes && this.nodes.get(obj.id);
+    const img = node ? node.querySelector('img') : null;
+    const index = Math.min(Math.max(0, frames.length - 1), Math.max(0, Math.round(obj.frameIndex || 0)));
+    const asset = frames.length ? this.ctx().getAssetById(frames[index]) : null;
+    if (img && asset) { img.src = asset.dataUrl; return true; }
+    this.dirty = true; // no node/img yet, or the frames list changed shape → full refresh
+    return false;
   }
 
   tickTimers(dt) {
@@ -1173,6 +1223,7 @@ const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, t
   setColor, setTextColor, setOpacity, setVideo, bring, spawn, destroy,
   timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching, hitbox, pointIn, setHitbox,
+  setFrame, nextFrame, prevFrame, playAnim, stopAnim, frameOf, frameCount,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
   self, other, dt, time, cancel, cam, emit, view } = api;
 return (async () => {
@@ -1356,6 +1407,70 @@ ${body}
         markDirty();
         return describeHitbox(hitboxOf(o));
       },
+      /* --- sprite animation (v3.5) --- */
+      /** Jump to a frame; out-of-range values clamp, so `setFrame(self, 99)` is safe. */
+      setFrame: (sel, index) => {
+        const o = api.obj(sel);
+        if (!o) return 0;
+        const frames = Array.isArray(o.frames) ? o.frames : [];
+        const last = Math.max(0, frames.length - 1);
+        const next = Math.min(last, Math.max(0, Math.round(toNumber(index, 0))));
+        o.frameIndex = next;
+        o._animFrame = next;
+        o._animClock = 0;
+        runtime.syncFrame(o);
+        markDirty();
+        return next;
+      },
+      /** Step one frame, wrapping (or holding the last frame when frameLoop is off). */
+      nextFrame: sel => {
+        const o = api.obj(sel);
+        if (!o) return 0;
+        const frames = Array.isArray(o.frames) ? o.frames : [];
+        if (frames.length < 2) return Math.max(0, Math.round(o.frameIndex || 0));
+        const last = frames.length - 1;
+        let next = Math.max(0, Math.round(o.frameIndex || 0)) + 1;
+        if (next > last) next = o.frameLoop === false ? last : 0;
+        o.frameIndex = next;
+        o._animFrame = next;
+        o._animClock = 0;
+        runtime.syncFrame(o);
+        markDirty();
+        return next;
+      },
+      prevFrame: sel => {
+        const o = api.obj(sel);
+        if (!o) return 0;
+        const frames = Array.isArray(o.frames) ? o.frames : [];
+        if (frames.length < 2) return Math.max(0, Math.round(o.frameIndex || 0));
+        const last = frames.length - 1;
+        let next = Math.max(0, Math.round(o.frameIndex || 0)) - 1;
+        if (next < 0) next = o.frameLoop === false ? 0 : last;
+        o.frameIndex = next;
+        o._animFrame = next;
+        o._animClock = 0;
+        runtime.syncFrame(o);
+        markDirty();
+        return next;
+      },
+      /** Start looping through the object's frames at `fps` (default: the object's own). */
+      playAnim: (sel, fps) => {
+        const o = api.obj(sel);
+        if (!o) return false;
+        const frames = Array.isArray(o.frames) ? o.frames : [];
+        if (frames.length < 2) return false; // nothing to animate — say so instead of pretending
+        if (fps !== undefined) o.frameFps = Math.min(60, Math.max(1, toNumber(fps, o.frameFps || 8)));
+        o.animPlaying = true;
+        o._animClock = 0;
+        o._animFrame = Math.max(0, Math.round(o.frameIndex || 0));
+        runtime.syncFrame(o);
+        markDirty();
+        return true;
+      },
+      stopAnim: sel => { const o = api.obj(sel); if (o) { o.animPlaying = false; markDirty(); } },
+      /** Current frame index / frame count — reporters for scripts and tests. */
+      frameOf: sel => { const o = api.obj(sel); return o ? Math.max(0, Math.round(o.frameIndex || 0)) : 0; },
+      frameCount: sel => { const o = api.obj(sel); return o && Array.isArray(o.frames) ? o.frames.length : 0; },
       gotoScene: name => runtime.gotoScene(name),
       currentScene: () => runtime._scene,
       nextScene: () => runtime.goToRelativeScene(1),

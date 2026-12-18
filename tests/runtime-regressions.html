@@ -174,6 +174,96 @@
       }
     });
 
+    await test('sprite frames advance at the object\'s fps and clamp safely', async () => {
+      const project = createProject('sprite animation regression');
+      project.assets = [
+        { id: 'f0', name: 'run0', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+        { id: 'f1', name: 'run1', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+        { id: 'f2', name: 'run2', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+      ];
+      project.objects.push({
+        id: 'hero-id', type: 'image', name: 'Hero', scene: 'main', x: 0, y: 0, w: 32, h: 32,
+        assetId: 'f0', frames: ['f0', 'f1', 'f2'], frameIndex: 0, frameFps: 10, frameLoop: true, animPlaying: true,
+      });
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        const hero = runtime.project.objects.find(o => o.name === 'Hero');
+        assert(hero.frames.length === 3, 'frames did not survive normalization');
+        runtime.tickAnimations(0.1); // exactly one frame at 10 fps
+        assert(hero.frameIndex === 1, `expected frame 1 after 0.1s, got ${hero.frameIndex}`);
+        runtime.tickAnimations(0.1);
+        runtime.tickAnimations(0.1);
+        assert(hero.frameIndex === 0, `loop should wrap to 0, got ${hero.frameIndex}`);
+        // a long stall (tab was hidden) must not race the animation past its frames
+        runtime.tickAnimations(5);
+        assert(hero.frameIndex >= 0 && hero.frameIndex < 3, `frame out of range: ${hero.frameIndex}`);
+      } finally {
+        runtime.destroy();
+      }
+    });
+
+    await test('one-shot animations stop on the last frame', async () => {
+      const project = createProject('one-shot animation regression');
+      project.assets = [
+        { id: 'a0', name: 'boom0', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+        { id: 'a1', name: 'boom1', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+      ];
+      project.objects.push({
+        id: 'fx-id', type: 'image', name: 'FX', scene: 'main', w: 16, h: 16,
+        assetId: 'a0', frames: ['a0', 'a1'], frameIndex: 0, frameFps: 10, frameLoop: false, animPlaying: true,
+      });
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        const fx = runtime.project.objects.find(o => o.name === 'FX');
+        runtime.tickAnimations(0.1);
+        assert(fx.frameIndex === 1, `expected last frame, got ${fx.frameIndex}`);
+        runtime.tickAnimations(0.5);
+        assert(fx.frameIndex === 1, 'a non-looping animation must hold its last frame');
+        assert(fx.animPlaying === false, 'a finished one-shot animation should stop itself');
+      } finally {
+        runtime.destroy();
+      }
+    });
+
+    await test('animation blocks generate and run setFrame / nextFrame / playAnim / stopAnim', async () => {
+      const project = createProject('animation block regression');
+      project.assets = [
+        { id: 'b0', name: 'idle0', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+        { id: 'b1', name: 'idle1', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+      ];
+      project.objects.push({
+        id: 'bot-id', type: 'image', name: 'Bot', scene: 'main', w: 24, h: 24,
+        assetId: 'b0', frames: ['b0', 'b1'], frameIndex: 0, frameFps: 8,
+      });
+      project.variables = [{ id: 'seen-id', name: 'Seen', type: 'number', value: -1 }];
+      const blocks = new BlocksEditor({ project });
+      const block = (type, fields = {}) => ({ id: `${type}-1`, type, fields });
+      project.scripts.onStart = generateBlocksCode([
+        block('looks_frame_set', { obj: 'Bot', n: '1' }),
+        block('var_set', { name: 'Seen', value: blocks.snippetFor('looks_frame_of', { obj: 'Bot' }) }),
+        block('looks_frame_next', { obj: 'Bot' }),
+        block('looks_anim_play', { obj: 'Bot', fps: '20' }),
+        block('looks_anim_stop', { obj: 'Bot' }),
+      ]);
+      assert(/setFrame\(obj\("Bot"\), 1\)/.test(project.scripts.onStart), 'setFrame was not generated');
+      assert(/nextFrame\(obj\("Bot"\)\)/.test(project.scripts.onStart), 'nextFrame was not generated');
+      assert(/playAnim\(obj\("Bot"\), 20\)/.test(project.scripts.onStart), 'playAnim was not generated');
+      const hostEl = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(hostEl);
+        await new Promise(resolve => setTimeout(resolve, 40));
+        const seen = runtime.values.get('seen-id');
+        assert(seen === 1, `frame-of reporter returned ${seen} instead of 1`);
+        const bot = runtime.project.objects.find(o => o.name === 'Bot');
+        assert(bot.frameIndex === 0, `1 + nextFrame should wrap to 0, got ${bot.frameIndex}`);
+        assert(bot.animPlaying === false, 'stopAnim should have stopped the animation');
+      } finally {
+        runtime.destroy();
+        hostEl.remove();
+      }
+    });
+
     await test('data blocks save, restore, detect, and clear variable slots', async () => {
       const project = createProject('data block regression');
       project.variables = [

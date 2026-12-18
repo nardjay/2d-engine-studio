@@ -390,6 +390,32 @@ const DEFS = {
       return [line(d, `setHitbox(${osel(f.obj)}, { w: ${num(f.w, 40)}, h: ${num(f.h, 40)} });`)];
     } },
 
+  /* ---- Sprite animation (v3.5) ---- */
+  looks_frame_set: { cat: 'looks', shape: 'stack', label: ['set frame of', { f: 'obj' }, 'to', { f: 'n' }],
+    fields: [F('obj', 'obj', '', { preferImage: true }), F('n', 'value', '0')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `setFrame(${osel(f.obj)}, ${valueExpr(f.n)});`)];
+    } },
+  looks_frame_next: { cat: 'looks', shape: 'stack', label: ['next frame of', { f: 'obj' }],
+    fields: [F('obj', 'obj', '', { preferImage: true })],
+    gen(b, d) { return [line(d, `nextFrame(${osel((b.fields || {}).obj)});`)]; } },
+  looks_anim_play: { cat: 'looks', shape: 'stack', label: ['play frames of', { f: 'obj' }, 'at', { f: 'fps' }, 'fps'],
+    fields: [F('obj', 'obj', '', { preferImage: true }), F('fps', 'num', '12')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `playAnim(${osel(f.obj)}, ${num(f.fps, 12)});`)];
+    } },
+  looks_anim_stop: { cat: 'looks', shape: 'stack', label: ['stop animation of', { f: 'obj' }],
+    fields: [F('obj', 'obj', '', { preferImage: true })],
+    gen(b, d) { return [line(d, `stopAnim(${osel((b.fields || {}).obj)});`)]; } },
+  looks_frame_of: { cat: 'looks', shape: 'reporter', reporter: true,
+    label: ['frame of', { f: 'obj' }], fields: [F('obj', 'obj', '', { preferImage: true })],
+    snippet: f => `Number(frameOf(${osel(f.obj)}))` },
+  looks_frame_count: { cat: 'looks', shape: 'reporter', reporter: true,
+    label: ['frames of', { f: 'obj' }], fields: [F('obj', 'obj', '', { preferImage: true })],
+    snippet: f => `Number(frameCount(${osel(f.obj)}))` },
+
   /* ---- Operators (reporters: drag into a value field) ---- */
   op_add: { cat: 'operators', shape: 'reporter', reporter: true,
     label: [{ f: 'a' }, '+', { f: 'b' }], fields: [F('a', 'value', '1'), F('b', 'value', '2')],
@@ -750,10 +776,18 @@ function soundNames(p) {
   return [...new Set(out)];
 }
 
+function imageObjectName(p) {
+  const img = (p.objects || []).find(o => o && (o.type === 'image' || (Array.isArray(o.frames) && o.frames.length)));
+  return img ? img.name : '';
+}
+
 function defaultFor(fd, p) {
   switch (fd.kind) {
     case 'obj':
-      return fd.preferText ? (textObjectName(p) || objectNames(p)[0] || 'Object') : (objectNames(p)[0] || 'Object');
+      if (fd.preferText) return textObjectName(p) || objectNames(p)[0] || 'Object';
+      // animation blocks want a sprite first, not whatever object happens to be on top
+      if (fd.preferImage) return imageObjectName(p) || objectNames(p)[0] || 'Object';
+      return objectNames(p)[0] || 'Object';
     case 'var': return ((p.variables || [])[0] || {}).name || 'score';
     case 'scene': return ((p.scenes || [])[0] || {}).name || 'main';
     case 'sound': return soundNames(p)[0] || '';
