@@ -391,6 +391,15 @@ const DEFS = {
       if (tag) opts.push(`tags: [${q(tag)}]`);
       return [line(d, `spawn("shape", { ${opts.join(', ')} });`)];
     } },
+  looks_spawn_prefab: { cat: 'looks', shape: 'stack',
+    label: ['create prefab', { f: 'prefab' }, 'at x', { f: 'x' }, 'y', { f: 'y' }],
+    fields: [F('prefab', 'text', ''), F('x', 'value', '100'), F('y', 'value', '100')],
+    gen(b, d) {
+      const f = b.fields || {};
+      const name = String(f.prefab ?? '').trim();
+      if (!name) return [line(d, '// create prefab — no prefab named yet, nothing spawned')];
+      return [line(d, `spawnPrefab(${q(name)}, { x: ${valueExpr(f.x)}, y: ${valueExpr(f.y)} });`)];
+    } },
   looks_destroy_tag: { cat: 'looks', shape: 'stack', label: ['delete every object tagged', { f: 'tag' }],
     fields: [F('tag', 'text', 'spawned')],
     gen(b, d) {

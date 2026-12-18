@@ -871,6 +871,89 @@ export class Editor {
     this.scheduleAutosave();
   }
 
+  /* ================= prefabs (v3.6) ================= */
+
+  /** Snapshot an object into the project's prefab list and link the original. */
+  savePrefab(obj, name) {
+    if (!obj) return null;
+    const template = deepClone(obj);
+    delete template.id; delete template.name; delete template.scene;
+    delete template.groupId; delete template.prefabId;
+    delete template.x; delete template.y;
+    const prefab = { id: uid('pref'), name: String(name || obj.name || 'Prefab').trim() || 'Prefab', template };
+    this.project.prefabs = this.project.prefabs || [];
+    this.project.prefabs.push(prefab);
+    obj.prefabId = prefab.id;
+    this.inspector.render();
+    this.commitHistory(`Prefab "${prefab.name}" saved`);
+    this.scheduleAutosave();
+    return prefab;
+  }
+
+  /** Drop a fresh copy of a prefab into the active scene. */
+  placePrefab(prefabId, stagePoint = null) {
+    const prefab = (this.project.prefabs || []).find(p => p.id === prefabId);
+    if (!prefab) return null;
+    const obj = createObject(prefab.template.type, this.project, {});
+    const keep = { id: obj.id, name: obj.name };
+    Object.assign(obj, deepClone(prefab.template));
+    // identity stays fresh: a prefab instance is not the template
+    obj.id = keep.id;
+    obj.name = freshObjectName(this.project, keep.name || prefab.name);
+    obj.prefabId = prefab.id;
+    obj.codeScripts = (obj.codeScripts || []).map(s => ({ ...s, id: uid('scr') }));
+    const sc = this.activeScene();
+    obj.scene = sc.name;
+    obj.x = stagePoint ? Math.round(stagePoint.x) : 60 + (this.project.objects.length % 5) * 20;
+    obj.y = stagePoint ? Math.round(stagePoint.y) : 60 + (this.project.objects.length % 5) * 20;
+    this.project.objects.push(obj);
+    this.workspace.render();
+    this.commitHistory(`Place ${prefab.name}`);
+    this.setSelection([obj.id]);
+    this.scheduleAutosave();
+    return obj;
+  }
+
+  /** Push the template onto every instance, keeping each instance's position. */
+  applyPrefab(prefabId) {
+    const prefab = (this.project.prefabs || []).find(p => p.id === prefabId);
+    if (!prefab) return 0;
+    let changed = 0;
+    for (const obj of this.project.objects) {
+      if (obj.prefabId !== prefabId) continue;
+      const keep = { id: obj.id, name: obj.name, x: obj.x, y: obj.y, scene: obj.scene, groupId: obj.groupId, prefabId: obj.prefabId };
+      const scripts = (obj.codeScripts || []).map(s => s.id);
+      Object.assign(obj, deepClone(prefab.template));
+      Object.assign(obj, keep);
+      // keep script ids stable so an open Blocks tab stays valid
+      if (Array.isArray(obj.codeScripts)) obj.codeScripts = obj.codeScripts.map((s, i) => ({ ...s, id: scripts[i] || uid('scr') }));
+      changed++;
+    }
+    if (changed) {
+      this.workspace.render();
+      this.inspector.render();
+      this.commitHistory(`Updated ${changed} instance(s) of ${prefab.name}`);
+      this.scheduleAutosave();
+    }
+    return changed;
+  }
+
+  detachPrefab(obj) {
+    if (!obj) return;
+    delete obj.prefabId;
+    this.inspector.render();
+    this.commitHistory('Prefab detached');
+    this.scheduleAutosave();
+  }
+
+  deletePrefab(prefabId) {
+    this.project.prefabs = (this.project.prefabs || []).filter(p => p.id !== prefabId);
+    for (const obj of this.project.objects) if (obj.prefabId === prefabId) delete obj.prefabId;
+    this.inspector.render();
+    this.commitHistory('Prefab deleted');
+    this.scheduleAutosave();
+  }
+
   updateObject(id, patch) {
     const obj = getObjectById(this.project, id);
     if (!obj) return;
@@ -1457,4 +1540,13 @@ export class Editor {
       this._keyBound = true;
     }
   }
+}
+
+/** `Name`, `Name 2`, `Name 3` — the same rule createObject uses for new objects. */
+function freshObjectName(project, base) {
+  const taken = new Set(project.objects.map(o => o.name));
+  if (!taken.has(base)) return base;
+  let i = 2;
+  while (taken.has(`${base} ${i}`)) i++;
+  return `${base} ${i}`;
 }

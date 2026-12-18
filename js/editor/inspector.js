@@ -1,4 +1,4 @@
-import { el, clear, toast } from '../ui.js';
+import { el, clear, toast, promptDialog } from '../ui.js';
 import { TYPE_DEFS, getVariableById } from '../model.js';
 import { toNumber } from '../util.js';
 import { icon } from '../icons.js';
@@ -60,6 +60,15 @@ function checkboxInput(value, onChange) {
   return input;
 }
 
+/** A row of small buttons: [[label, handler], …]. */
+function buttonRow(pairs) {
+  const row = el('div', { class: 'insp-btn-row' });
+  for (const [label, handler] of pairs) {
+    row.appendChild(el('button', { class: 'btn small', type: 'button', text: label, onclick: handler }));
+  }
+  return row;
+}
+
 function section(title) {
   const s = el('div', { class: 'insp-section' }, [el('h4', { text: title, title: 'Click to collapse/expand' })]);
   s.firstElementChild.addEventListener('click', () => s.classList.toggle('folded'));
@@ -116,6 +125,25 @@ export class Inspector {
       project.settings.gridSize = Math.max(2, v); this.editor.onSettingsChanged();
     }, { min: 2 })));
     wrap.appendChild(s);
+
+    const prefabSection = section('Prefabs');
+    const prefabList = project.prefabs || [];
+    if (!prefabList.length) {
+      prefabSection.appendChild(el('p', { class: 'faint small', text: 'Select an object → Prefab → Save as prefab. Templates show up here, ready to place.' }));
+    }
+    for (const pf of prefabList) {
+      const count = project.objects.filter(o => o.prefabId === pf.id).length;
+      prefabSection.appendChild(el('div', { class: 'prefab-row' }, [
+        el('span', { class: 'prefab-name', text: pf.name }),
+        el('span', { class: 'faint small', text: count + (count === 1 ? ' instance' : ' instances') }),
+        el('div', { class: 'prefab-actions' }, [
+          el('button', { class: 'btn small', type: 'button', text: 'Place', onclick: () => this.editor.placePrefab(pf.id) }),
+          el('button', { class: 'btn small', type: 'button', text: 'Update all', title: 'Push this template onto every instance', onclick: () => this.editor.applyPrefab(pf.id) }),
+          el('button', { class: 'btn small', type: 'button', text: '×', title: 'Delete prefab (instances stay)', onclick: () => this.editor.deletePrefab(pf.id) }),
+        ]),
+      ]));
+    }
+    wrap.appendChild(prefabSection);
 
     const stats = section('Project');
     stats.appendChild(el('div', {
@@ -621,6 +649,31 @@ export class Inspector {
       default:
         break;
     }
+    // Prefabs (v3.6): save this object as a template, re-sync instances from it
+    const prefs = section('Prefab');
+    const prefabs = project.prefabs || [];
+    const linked = prefabs.find(pf => pf.id === obj.prefabId);
+    if (linked) {
+      prefs.appendChild(el('div', { class: 'insp-row' }, [
+        el('span', { class: 'faint', text: 'Instance of' }),
+        el('b', { text: linked.name }),
+      ]));
+      prefs.appendChild(buttonRow([
+        ['Update from prefab', () => { this.editor.applyPrefab(linked.id); }],
+        ['Detach', () => this.editor.detachPrefab(obj)],
+      ]));
+    }
+    prefs.appendChild(buttonRow([
+      ['Save as prefab…', async () => {
+        const name = await promptDialog('Prefab name', obj.name);
+        if (name) this.editor.savePrefab(obj, name);
+      }],
+    ]));
+    if (!prefabs.length) {
+      prefs.appendChild(el('p', { class: 'faint small', text: 'A prefab is a template: place copies, edit the template once, then Update from prefab.' }));
+    }
+    wrap.appendChild(prefs);
+
     return wrap;
   }
 

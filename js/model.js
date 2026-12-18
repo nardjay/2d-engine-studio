@@ -221,6 +221,7 @@ export function createProject(name = 'Untitled Game') {
     objects: [],
     events: [],
     assets: [],
+    prefabs: [],
   };
 }
 
@@ -348,6 +349,16 @@ export function normalizeProject(raw) {
   project.favorite = project.favorite === true;
   project.folder = typeof project.folder === 'string' ? project.folder.slice(0, 40) : '';
   project.color = /^#[0-9a-f]{6}$/i.test(project.color || '') ? project.color : '';
+
+  // prefabs (v3.6): named object templates that instances can be re-synced from
+  project.prefabs = Array.isArray(project.prefabs)
+    ? project.prefabs.filter(pf => pf && typeof pf === 'object' && pf.template && typeof pf.template === 'object')
+        .map(pf => ({
+          id: pf.id || uid('pref'),
+          name: String(pf.name || 'Prefab'),
+          template: deepClone(pf.template),
+        }))
+    : [];
 
   // groups (editor folders)
   project.groups = Array.isArray(project.groups)

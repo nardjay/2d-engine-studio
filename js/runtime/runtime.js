@@ -1514,7 +1514,7 @@ const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, t
   timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching, hitbox, pointIn, setHitbox,
   setFrame, nextFrame, prevFrame, playAnim, stopAnim, frameOf, frameCount,
-  on, off, fire, pushApart, resolveCollisions, setSolid,
+  on, off, fire, pushApart, resolveCollisions, setSolid, spawnPrefab,
   pauseGame, resumeGame, isPaused, dragging, pointerCount, pointer, objectAt,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
   self, other, dt, time, cancel, cam, emit, view } = api;
@@ -1615,6 +1615,30 @@ ${body}
         runtime._renderOrderStale = true;
         runtime._hoverObjects = project.objects.filter(o =>
           o.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim()));
+        markDirty();
+        return live(obj);
+      },
+      /** Create an instance of a prefab by name (templates live in project.prefabs). */
+      spawnPrefab: (name, opts = {}) => {
+        const prefabs = project.prefabs || [];
+        const prefab = prefabs.find(pf => pf.name === name) || prefabs.find(pf => pf.id === name);
+        if (!prefab) throw new Error(`Unknown prefab: ${name}`);
+        const obj = createObject(prefab.template.type, project, {});
+        const keepId = obj.id;
+        Object.assign(obj, deepClone(prefab.template));
+        obj.id = keepId; // every instance needs its own identity
+        obj.prefabId = prefab.id;
+        obj.codeScripts = (obj.codeScripts || []).map(sc => ({ ...sc, id: uid('scr'), _broken: false }));
+        if (opts.x !== undefined) obj.x = toNumber(opts.x, obj.x);
+        if (opts.y !== undefined) obj.y = toNumber(opts.y, obj.y);
+        if (opts.name) obj.name = String(opts.name);
+        if (opts.tags) obj.tags = String(opts.tags).split(',').map(t => t.trim()).filter(Boolean);
+        if (obj.scene === 'main' && !opts.scene && runtime._scene) obj.scene = runtime._scene;
+        project.objects.push(obj);
+        runtime._objMapStale = true;
+        runtime._renderOrderStale = true;
+        runtime._hoverObjects = project.objects.filter(o =>
+          o.codeScripts?.some(sc => (sc.hook === 'hover' || sc.hook === 'unhover') && sc.code?.trim()));
         markDirty();
         return live(obj);
       },
