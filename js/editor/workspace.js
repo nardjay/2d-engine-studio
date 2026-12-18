@@ -1,4 +1,7 @@
 import { el, iconBtn } from '../ui.js';
+import { getPref } from './prefs.js';
+import { PRESETS } from './presets.js';
+import { toast } from '../ui.js';
 import { buildObjectElement, createRenderContext, objTransform } from '../render.js';
 import { clamp, toNumber } from '../util.js';
 import { icon } from '../icons.js';
@@ -52,16 +55,31 @@ export class Workspace {
     this.toolbar = el('div', { class: 'ws-toolbar' });
     this.zoomOutBtn = iconBtn('zoomOut', 'Zoom out', () => this.stepZoom(-1));
     this.zoomInBtn = iconBtn('zoomIn', 'Zoom in', () => this.stepZoom(1));
-    this.zoomSelect = el('select', { class: 'zoom-select', title: 'Zoom level' });
-    for (const p of ZOOM_PRESETS) this.zoomSelect.appendChild(el('option', { value: String(p), text: p + '%' }));
-    this.zoomSelect.addEventListener('change', () => {
-      const r = this.viewport.getBoundingClientRect();
-      this.setZoom(Number(this.zoomSelect.value) / 100, { x: r.left + r.width / 2, y: r.top + r.height / 2 }, true);
+    /**
+     * Typed zoom. It used to be a <select> of fixed presets, so "137%" was simply
+     * not expressible. It is a number input now: type any percentage, press Enter
+     * (or leave the field) and the canvas eases to exactly that. The presets live
+     * on as a datalist suggestion, not as a limit.
+     */
+    this.zoomInput = el('input', {
+      class: 'zoom-select', type: 'number', min: String(Math.round(ZOOM_MIN * 100)),
+      max: String(Math.round(ZOOM_MAX * 100)), step: '1', list: 'zoom-presets',
+      title: 'Zoom — type any percentage and press Enter',
+    });
+    this.zoomInput.value = '100';
+    const zoomList = el('datalist', { id: 'zoom-presets' });
+    for (const preset of ZOOM_PRESETS) zoomList.appendChild(el('option', { value: String(preset) }));
+    this.zoomSelect = this.zoomInput; // older call sites/tests use this name
+    this.zoomInput.addEventListener('change', () => this.applyTypedZoom());
+    this.zoomInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); this.applyTypedZoom(); this.zoomInput.blur(); }
+      if (e.key === 'Escape') { this.syncZoomInput(); this.zoomInput.blur(); }
+      e.stopPropagation(); // typing a number must not trigger editor shortcuts
     });
     this.zoomLabel = el('span', { class: 'muted', style: { fontSize: '11px', minWidth: '40px', textAlign: 'center', display: 'none' } });
     this.gridToggle = iconBtn('grid', 'Toggle grid', () => this.editor.toggleGrid());
     this.toolbar.append(
-      this.zoomOutBtn, this.zoomSelect, this.zoomInBtn,
+      this.zoomOutBtn, this.zoomInput, zoomList, this.zoomInBtn,
       el('div', { class: 'tb-sep' }),
       this.gridToggle,
       el('div', { class: 'spacer' }),
@@ -102,7 +120,7 @@ export class Workspace {
       this.editor.showCanvasMenu(e.clientX, e.clientY);
     });
     this.viewport.addEventListener('dragover', e => {
-      if (e.dataTransfer.types.includes('text/clicker-type') || e.dataTransfer.types.includes('text/clicker-asset')) {
+      if (e.dataTransfer.types.includes('text/clicker-type') || e.dataTransfer.types.includes('text/clicker-asset') || e.dataTransfer.types.includes('text/clicker-preset')) {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
         this.stage.classList.add('drop-hot');
@@ -110,13 +128,19 @@ export class Workspace {
     });
     this.viewport.addEventListener('dragleave', () => this.stage.classList.remove('drop-hot'));
     this.viewport.addEventListener('drop', e => {
+      const presetId = e.dataTransfer.getData('text/clicker-preset');
       const assetId = e.dataTransfer.getData('text/clicker-asset');
       const type = e.dataTransfer.getData('text/clicker-type');
       this.stage.classList.remove('drop-hot');
-      if (!type && !assetId) return;
+      if (!type && !assetId && !presetId) return;
       e.preventDefault();
-      if (assetId) this.editor.addObject('image', this.clientToStage(e.clientX, e.clientY), { assetId, w: 160, h: 160 });
-      else this.editor.addObject(type, this.clientToStage(e.clientX, e.clientY));
+      const point = this.clientToStage(e.clientX, e.clientY);
+      if (presetId) {
+        const preset = PRESETS.find(item => item.id === presetId);
+        if (preset) this.editor.addPreset(preset, point);
+        else toast('That ready-made object no longer exists', 'error');
+      } else if (assetId) this.editor.addObject('image', point, { assetId, w: 160, h: 160 });
+      else this.editor.addObject(type, point);
     });
     // B1 fix: named handlers so destroy() can detach them; previously each
     // Workspace construction leaked a permanent window pointer pair.
@@ -325,25 +349,42 @@ export class Workspace {
   /* ---------------- view transform ---------------- */
   applyTransform() {
     this.wrap.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
-    const pct = Math.round(this.zoom * 100);
-    // keep the select synced; add a temporary option for off-preset values
-    const want = pct + '%';
-    if (this.zoomSelect.value !== String(pct)) {
-      if (![...this.zoomSelect.options].some(o => o.value === String(pct))) {
-        const opt = el('option', { value: String(pct), text: want });
-        const idx = ZOOM_PRESETS.findIndex(p => p > pct);
-        const ref = idx === -1 ? null : this.zoomSelect.options[ZOOM_PRESETS.filter(p => p <= pct).length];
-        this.zoomSelect.add(opt, ref);
-      }
-      this.zoomSelect.value = String(pct);
-    }
-    this.zoomLabel.textContent = want;
+    this.syncZoomInput();
     this.editor.updateStatus?.();
   }
 
-  /** Smooth multiplicative step (dir = ±1), animated over ~140 ms, anchored at viewport center. */
+  /** The input always shows the real, rounded zoom — unless you are typing in it. */
+  syncZoomInput() {
+    const pct = String(Math.round(this.zoom * 100));
+    if (this.zoomInput && document.activeElement !== this.zoomInput && this.zoomInput.value !== pct) {
+      this.zoomInput.value = pct;
+    }
+    if (this.zoomLabel) this.zoomLabel.textContent = pct + '%';
+  }
+
+  /**
+   * Commit whatever is typed in the zoom field. Out-of-range values clamp to
+   * ZOOM_MIN/ZOOM_MAX instead of being rejected, and junk falls back to the
+   * current zoom, so the field can never desync from the canvas.
+   */
+  applyTypedZoom() {
+    const typed = Number(this.zoomInput.value);
+    const rect = this.viewport.getBoundingClientRect();
+    const focus = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    if (!Number.isFinite(typed) || typed <= 0) {
+      this.syncZoomInput();
+      return;
+    }
+    const next = clamp(typed / 100, ZOOM_MIN, ZOOM_MAX);
+    this.setZoom(next, focus, true);
+    this.editor.log(`Zoom ${Math.round(next * 100)}%`);
+  }
+
+  /** Step zoom by the user's step size (Preferences → Zoom step), anchored at the centre. */
   stepZoom(dir, focusClient) {
-    const target = clamp(this.zoom * Math.pow(1.25, dir), ZOOM_MIN, ZOOM_MAX);
+    const step = Math.max(0.05, Number(getPref('zoomStep') || 25) / 100);
+    const factor = 1 + (dir > 0 ? step : -step);
+    const target = clamp(this.zoom * factor, ZOOM_MIN, ZOOM_MAX);
     const focus = focusClient || (() => {
       const r = this.viewport.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -368,9 +409,15 @@ export class Workspace {
     };
     if (!animate) { apply(clamped); return; }
     if (this._zoomAnim) cancelAnimationFrame(this._zoomAnim);
-    const from = this.zoom, to = clamped, t0 = performance.now(), dur = 140;
+    const from = this.zoom, to = clamped, dur = 140;
+    // t0 comes from the first frame's own timestamp, never from performance.now():
+    // the two clocks do not share an origin in every environment (jsdom's rAF
+    // starts at 0), where mixing them produced a negative t and an inverted,
+    // wildly wrong zoom.
+    let t0 = null;
     const tick = (now) => {
-      const t = Math.min(1, (now - t0) / dur);
+      if (t0 === null) t0 = now;
+      const t = Math.max(0, Math.min(1, (now - t0) / dur));
       const e = 1 - Math.pow(1 - t, 3); // ease-out cubic
       apply(from + (to - from) * e);
       if (t < 1) this._zoomAnim = requestAnimationFrame(tick);
@@ -394,6 +441,12 @@ export class Workspace {
     if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
       // shift + wheel = horizontal pan
       this.panX -= (e.deltaY || e.deltaX);
+      this.applyTransform();
+      return;
+    }
+    // Preferences → "Mouse wheel zooms": off means the wheel scrolls instead.
+    if (getPref('wheelZoom') === false) {
+      this.panY -= e.deltaY || 0;
       this.applyTransform();
       return;
     }

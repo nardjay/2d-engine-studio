@@ -1,5 +1,6 @@
-import { el, contextMenu, toast, confirmDialog } from '../ui.js';
+import { el, clear, contextMenu, toast, confirmDialog } from '../ui.js';
 import { BLOCKS_HEADER } from './blocks.js';
+import { SNIPPET_CATEGORIES, searchSnippets } from './snippets.js';
 
 const HOOKS = [
   ['update', 'Every frame'],
@@ -167,6 +168,11 @@ export class ScriptEditor {
         });
         return el('div', { class: 'blk-mode-switch' }, [mk('blocks', 'Blocks'), mk('code', 'Code')]);
       })(),
+      el('button', {
+        class: 'btn ghost tiny se-snip-btn', text: 'Snippets',
+        title: 'Ready-made code — click one to insert it at the cursor',
+        onclick: () => this.toggleSnippets(),
+      }),
       el('div', { class: 'spacer' }),
       el('span', { class: 'faint', style: { fontSize: '10px' }, text: 'Ctrl+S to save · autosaves' }),
     );
@@ -191,6 +197,32 @@ export class ScriptEditor {
       ['log', 'log(vars())'], ['cancel', 'cancel()'],
     ]) chips.appendChild(chip(label, snippet));
     wrap.appendChild(chips);
+
+    /**
+     * Ready-made snippets. The old editor only had a row of one-line chips, so
+     * anything longer than `get("Score")` had to be remembered or copy-pasted.
+     * This is a searchable, categorised panel: pick a category (or type in the
+     * search box), click a snippet and it lands at the caret — the panel stays
+     * open so you can insert several in a row.
+     */
+    this.snipPanel = el('div', { class: 'se-snippets hidden' });
+    const snipHead = el('div', { class: 'se-snip-head' });
+    const snipSearch = el('input', {
+      class: 'input', type: 'search', placeholder: 'Search snippets — “jump”, “timer”, “key”…',
+    });
+    snipSearch.addEventListener('input', () => this.renderSnippetList(snipSearch.value));
+    snipSearch.addEventListener('keydown', e => e.stopPropagation());
+    snipHead.append(
+      el('span', { class: 'se-snip-title', text: 'Ready-made code' }),
+      snipSearch,
+      el('button', { class: 'btn ghost tiny', text: 'Close', onclick: () => this.toggleSnippets(false) }),
+    );
+    this.snipCats = el('div', { class: 'se-snip-cats' });
+    this.snipList = el('div', { class: 'se-snip-list' });
+    this.snipPanel.append(snipHead, this.snipCats, this.snipList);
+    this.snipSearch = snipSearch;
+    wrap.appendChild(this.snipPanel);
+    this.renderSnippetList('');
 
     // code area with syntax-highlight backdrop
     const seWrap = el('div', { class: 'se-wrap' });
@@ -410,6 +442,55 @@ export class ScriptEditor {
     }
     if (!items.length) items.push({ label: 'no objects/variables yet', onClick: () => {} });
     contextMenu(items, x, y);
+  }
+
+  /** Show/hide the snippet panel (button in the header). */
+  toggleSnippets(force) {
+    if (!this.snipPanel) return;
+    const show = force === undefined ? this.snipPanel.classList.contains('hidden') : !!force;
+    this.snipPanel.classList.toggle('hidden', !show);
+    if (show) {
+      this.snipSearch.value = '';
+      this.renderSnippetList('');
+      this.snipSearch.focus();
+    }
+  }
+
+  /** Category filter buttons + the matching snippet rows. */
+  renderSnippetList(query) {
+    if (!this.snipList) return;
+    const matches = searchSnippets(query || '');
+    const activeQuery = (query || '').trim();
+    const cats = activeQuery
+      ? SNIPPET_CATEGORIES.filter(cat => matches.some(m => m.cat === cat))
+      : SNIPPET_CATEGORIES;
+    clear(this.snipCats);
+    const mkCat = (label, value) => el('button', {
+      class: 'se-snip-cat' + ((this.snipCat || '') === value ? ' active' : ''),
+      text: label,
+      onclick: () => { this.snipCat = value; this.renderSnippetList(this.snipSearch.value); },
+    });
+    this.snipCats.append(mkCat('All', ''), ...cats.map(cat => mkCat(cat, cat)));
+    if (this.snipCat && !cats.includes(this.snipCat)) this.snipCat = '';
+
+    const visible = matches.filter(m => !this.snipCat || m.cat === this.snipCat);
+    clear(this.snipList);
+    if (!visible.length) {
+      this.snipList.appendChild(el('div', { class: 'se-snip-empty', text: 'No snippet matches that search.' }));
+      return;
+    }
+    for (const snippet of visible) {
+      const row = el('button', { class: 'se-snip-row', title: 'Click to insert at the cursor' });
+      row.append(
+        el('span', { class: 'se-snip-name', text: snippet.name }),
+        el('code', { class: 'se-snip-code', text: snippet.code.length > 90 ? snippet.code.slice(0, 88) + '…' : snippet.code }),
+      );
+      row.addEventListener('click', () => {
+        this.insert(snippet.code);
+        toast(`Inserted “${snippet.name}”`, 'success');
+      });
+      this.snipList.appendChild(row);
+    }
   }
 
   insert(snippet) {

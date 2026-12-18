@@ -69,9 +69,37 @@ function buttonRow(pairs) {
   return row;
 }
 
+/**
+ * Sections remember whether you collapsed them. Before v3.12 the folded class was
+ * dropped on every render, so any panel you tidied up re-opened the moment you
+ * clicked another object. The set is stored per browser, not per project.
+ */
+const FOLD_KEY = '2dengine-studio:inspector-folds';
+let foldStore = new Set();
+let foldPersist = () => {};
+
+function loadFolds() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FOLD_KEY) || '[]');
+    return new Set(Array.isArray(raw) ? raw.filter(x => typeof x === 'string') : []);
+  } catch { return new Set(); }
+}
+
+function saveFolds() {
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...foldStore])); } catch { /* optional */ }
+}
+
 function section(title) {
-  const s = el('div', { class: 'insp-section' }, [el('h4', { text: title, title: 'Click to collapse/expand' })]);
-  s.firstElementChild.addEventListener('click', () => s.classList.toggle('folded'));
+  const key = 'sec:' + title;
+  const s = el('div', { class: 'insp-section' + (foldStore.has(key) ? ' folded' : '') }, [
+    el('h4', { text: title, title: 'Click to collapse/expand' }),
+  ]);
+  s.firstElementChild.addEventListener('click', () => {
+    s.classList.toggle('folded');
+    if (s.classList.contains('folded')) foldStore.add(key);
+    else foldStore.delete(key);
+    foldPersist();
+  });
   return s;
 }
 
@@ -79,13 +107,41 @@ export class Inspector {
   constructor(host, editor) {
     this.host = host;
     this.editor = editor;
+    this.query = '';
   }
 
   render() {
     clear(this.host);
     const project = this.editor.project;
     const ids = this.editor.selection;
+    foldStore = loadFolds();
+    foldPersist = saveFolds;
     const body = el('div', { class: 'inspector-body' });
+
+    // A filter over the property names: with 40+ controls on a tilemap the panel
+    // is a long scroll, and "where is opacity" should not be a hunt.
+    const filterInput = el('input', {
+      class: 'input insp-filter', type: 'search',
+      placeholder: 'Filter properties…', value: this.query || '',
+    });
+    filterInput.addEventListener('input', () => {
+      this.query = filterInput.value;
+      this.applyFilter(body);
+    });
+    filterInput.addEventListener('keydown', e => e.stopPropagation());
+    const filterRow = el('div', { class: 'insp-filter-row' }, [
+      filterInput,
+      el('button', {
+        class: 'btn tiny', text: 'Collapse all', title: 'Collapse every section',
+        onclick: () => {
+          for (const sec of body.querySelectorAll('.insp-section')) {
+            sec.classList.add('folded');
+            foldStore.add('sec:' + (sec.querySelector('h4')?.textContent || ''));
+          }
+          saveFolds();
+        },
+      }),
+    ]);
 
     if (ids.length === 0) {
       body.appendChild(this.renderProjectSettings());
@@ -96,7 +152,36 @@ export class Inspector {
       body.appendChild(this.renderMulti(ids));
     }
 
-    this.host.appendChild(body);
+    this.host.append(filterRow, body);
+    if (this.query) this.applyFilter(body);
+  }
+
+  /**
+   * Hide every field that does not match the filter, and hide a section when
+   * none of its fields survive. Empty sections are never left behind.
+   */
+  applyFilter(body) {
+    const q = (this.query || '').trim().toLowerCase();
+    for (const sec of body.querySelectorAll('.insp-section')) {
+      let anyField = false, anyMatch = false;
+      for (const f of sec.querySelectorAll('.field, .cond-row, .mini-field, .insp-script-row')) {
+        // skip fields nested inside another matched field
+        if (f.parentElement?.closest('.field, .cond-row')) continue;
+        anyField = true;
+        const label = (f.querySelector('.field-label')?.textContent || f.textContent || '').toLowerCase();
+        const hit = !q || label.includes(q);
+        f.classList.toggle('insp-hidden', !hit);
+        if (hit) anyMatch = true;
+      }
+      sec.classList.toggle('insp-hidden', q && anyField && !anyMatch);
+    }
+    if (q && !body.querySelector('.insp-section:not(.insp-hidden)')) {
+      if (!body.querySelector('.insp-no-match')) {
+        body.appendChild(el('div', { class: 'insp-no-match', text: `No property matches “${this.query}”.` }));
+      }
+    } else {
+      body.querySelector('.insp-no-match')?.remove();
+    }
   }
 
   /* ------------ project settings ------------ */
@@ -227,8 +312,22 @@ export class Inspector {
     const project = this.editor.project;
     const update = (patch) => this.editor.updateObject(obj.id, patch);
 
-    // Header
+    // Header: name, type badge and the actions you reach for most
     const head = section(TYPE_DEFS[obj.type]?.label || 'Object');
+    head.appendChild(el('div', { class: 'insp-obj-head' }, [
+      el('span', { class: 'insp-type-badge', text: obj.type }),
+      el('span', {
+        class: 'insp-flags',
+        text: [obj.locked ? 'locked' : '', obj.visible === false ? 'hidden' : ''].filter(Boolean).join(' · ') || 'editable',
+      }),
+    ]));
+    head.appendChild(el('div', { class: 'insp-quick' }, [
+      el('button', { class: 'btn tiny', text: 'Duplicate', onclick: () => { this.editor.setSelection([obj.id]); this.editor.duplicateSelection(); } }),
+      el('button', { class: 'btn tiny', text: obj.locked ? 'Unlock' : 'Lock', onclick: () => this.editor.toggleLock([obj.id]) }),
+      el('button', { class: 'btn tiny', text: obj.visible === false ? 'Show' : 'Hide', onclick: () => { update({ visible: obj.visible === false }); this.editor.hierarchy.render(); } }),
+      el('button', { class: 'btn tiny', text: 'Focus', onclick: () => this.editor.focusObject(obj.id) }),
+      el('button', { class: 'btn tiny danger', text: 'Delete', onclick: async () => { this.editor.setSelection([obj.id]); await this.editor.requestDeleteSelection(); } }),
+    ]));
     head.appendChild(field('Name', textInput(obj.name, v => {
       update({ name: v });
       this.editor.hierarchy.render();

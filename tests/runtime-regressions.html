@@ -1530,6 +1530,103 @@
       }
     });
 
+    await test('every ready-made snippet compiles against the real runtime API', async () => {
+      const { SNIPPETS, calledNames } = await import('../js/editor/snippets.js');
+      assert(SNIPPETS.length >= 100, `only ${SNIPPETS.length} snippets`);
+      // the API surface is read out of the runtime's own compiler, so this test
+      // cannot drift from what scripts actually receive
+      const runtime = new GameRuntime(normalizeProject(createProject('api probe')));
+      const source = String(runtime.compile('', 'js'));
+      const apiBlock = source.slice(source.indexOf('const {') + 7, source.indexOf('} = api;'));
+      const API = new Set(apiBlock.split(',').map(name => name.trim()).filter(Boolean));
+      assert(API.has('setText') && API.has('timerReset') && API.size > 40, `API probe found ${API.size} names`);
+      const extra = new Set(['self', 'other', 'dt', 'time', 'Math', 'JSON', 'Number', 'String', 'Array', 'Object', 'Boolean', 'Promise', 'window', 'document', 'console', 'performance']);
+      const problems = [];
+      for (const snippet of SNIPPETS) {
+        try {
+          // same wrapping the runtime uses: a statement fragment inside an async body
+          new Function('api', `"use strict"; return (async () => {\n${snippet.code}\n})();`);
+        } catch (error) {
+          problems.push(`${snippet.id} does not compile: ${error.message}`);
+          continue;
+        }
+        for (const name of calledNames(snippet.code)) {
+          if (!API.has(name) && !extra.has(name)) problems.push(`${snippet.id} calls unknown "${name}"`);
+        }
+      }
+      assert(!problems.length, problems.slice(0, 5).join('; '));
+    });
+
+    await test('ready-made objects run clean in a real runtime', async () => {
+      const { PRESETS, createFromPreset } = await import('../js/editor/presets.js');
+      const failures = [];
+      for (const preset of PRESETS) {
+        const project = createProject('preset probe');
+        createFromPreset(preset, project, { x: 40, y: 40, scene: 'main' });
+        const errors = [];
+        const el = host();
+        const runtime = new GameRuntime(normalizeProject(project), { onError: error => errors.push(String(error && error.message || error)) });
+        try {
+          runtime.mount(el);
+          await new Promise(resolve => setTimeout(resolve, 60));
+          if (errors.length) failures.push(`${preset.id}: ${errors[0]}`);
+        } finally {
+          runtime.destroy();
+          el.remove();
+        }
+      }
+      assert(!failures.length, failures.slice(0, 4).join('; '));
+    });
+
+    await test('runtime settings change the loop: fps badge, physics switch, game speed', async () => {
+      const project = createProject('runtime settings');
+      project.settings.showFps = true;
+      project.settings.timeScale = 0.1;
+      project.objects.push({ id: 'faller', type: 'shape', name: 'Faller', scene: 'main', x: 10, y: 10, w: 30, h: 30, gravity: 600, vy: 0 });
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        assert(el.querySelector('.rt-fps'), 'Show FPS did not add the badge');
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const badge = el.querySelector('.rt-fps').textContent;
+        assert(/fps/.test(badge), `the badge shows "${badge}"`);
+        // game speed 0.1: the simulation clock must advance far slower than the wall clock
+        assert(runtime.time < 0.12, `0.1× speed advanced the clock ${runtime.time.toFixed(3)}s in ~0.3s`);
+        runtime.destroy();
+        el.remove();
+
+        // physics off: the same object must not fall
+        const still = createProject('physics off');
+        still.settings.physicsEnabled = false;
+        still.objects.push({ id: 'faller', type: 'shape', name: 'Faller', scene: 'main', x: 10, y: 10, w: 30, h: 30, gravity: 600, vy: 0 });
+        const el2 = host();
+        const rt2 = new GameRuntime(normalizeProject(still));
+        try {
+          rt2.mount(el2);
+          await new Promise(resolve => setTimeout(resolve, 150));
+          const y = rt2.project.objects[0].y;
+          assert(y === 10, `physics off still moved the object to y=${y}`);
+        } finally { rt2.destroy(); el2.remove(); }
+      } finally { try { runtime.destroy(); } catch { /* already */ } el.remove(); }
+    });
+
+    await test('normalizeProject clamps every new runtime setting to a sane range', async () => {
+      const project = normalizeProject({
+        name: 'clamp', objects: [],
+        settings: { frameCap: -99, timeScale: 99, maxDt: 9, showFps: 'yes', physicsEnabled: 0, autoPauseOnBlur: null },
+      });
+      assert(project.settings.frameCap === 0, `frameCap ${project.settings.frameCap}`);
+      assert(project.settings.timeScale === 4, `timeScale ${project.settings.timeScale}`);
+      assert(project.settings.maxDt === 0.5, `maxDt ${project.settings.maxDt}`);
+      assert(project.settings.showFps === false, 'showFps must be a strict boolean');
+      assert(project.settings.physicsEnabled === true, 'only an explicit false turns physics off');
+      assert(project.settings.autoPauseOnBlur === true, 'auto-pause defaults to on');
+      const legacy = normalizeProject({ name: 'legacy', objects: [] });
+      assert(legacy.settings.timeScale === 1 && legacy.settings.maxDt === 0.1,
+        'old projects did not receive the new defaults');
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';

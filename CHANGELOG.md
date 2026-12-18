@@ -4,6 +4,67 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.12] — 2026-12-18
+
+The "fewer blank pages" release: a ready-made object library, 134 code snippets,
+a typed zoom field, an inspector and Explorer that stay out of the way, and six
+new runtime settings that are read by the loop rather than merely stored. Part 1
+of 2 — signals, `require()` modules, code suggestions and the debugger upgrade
+land in 3.13.
+
+### Added
+
+- **43 ready-made objects** (`js/editor/presets.js`) in six categories — Player,
+  Enemies, World, UI, Effects, Logic. Each one is an ordinary object of an existing
+  type with useful defaults and a working script: a platformer hero that jumps,
+  a chaser, a turret, a moving platform, a coin, a locked door (with the `HasKey`
+  variable it reads), a health bar, a mute button, a burst emitter, a victory
+  check. `createFromPreset()` also creates the variables the script reads, because
+  `get("Score")` on an undeclared variable used to disable the whole script.
+- **134 code snippets** (`js/editor/snippets.js`) in 14 categories, reachable from
+  a new **Snippets** panel inside the script editor: search, filter by category,
+  click to insert at the caret. Every snippet is compiled and API-checked by the
+  runtime suite on every push.
+- **A Create panel with two libraries** — *Ready-made* and *Objects*, with search,
+  category headings and drag-to-canvas. The same library opens as a searchable
+  "Add to the scene" dialog from the top bar (＋ Add, `Ctrl+Shift+A`) and from the
+  Explorer's ＋ button.
+- **A typed zoom field** — type `137` and press Enter. Out-of-range values clamp to
+  10–600 %, junk snaps back to the real zoom, and the old presets survive as
+  suggestions. The zoom step size is a preference now.
+- **Six runtime settings, wired into the loop** — Show FPS counter, frame cap
+  (0/30/60/120/144/240), physics on/off, pause when the tab is hidden, game speed
+  (0.25×–2×) and the largest time step (a hitch can no longer teleport objects
+  through walls).
+- **Eight editor preferences** (`js/editor/prefs.js`) stored per browser and
+  separate from the project, because a preference must never travel into the
+  exported game: autosave interval, undo depth, zoom step, zoom on open, duplicate
+  offset, confirm-delete, hitboxes on open, and wheel-zooms-canvas.
+
+### Changed
+
+- **The Inspector remembers.** Collapsed sections stay collapsed across renders and
+  selections, a filter box hides every property that does not match, "Collapse all"
+  tidies the whole panel, and a selected object finally shows its type plus
+  Duplicate / Lock / Hide / Focus / Delete without a right-click.
+- **The Explorer's ＋ is a real menu** — "Add anything…" opens the full library,
+  with the raw types below it.
+- **`autoPauseOnBlur` is on by default**: a background tab no longer keeps the game
+  running.
+
+### Fixed
+
+- **Zoom animation could invert.** The easing mixed `performance.now()` with the
+  animation-frame timestamp; in any environment where those clocks do not share
+  an origin, the eased value went negative and the canvas zoomed to a nonsense
+  value. The animation now derives its own start time from the first frame.
+- **The FPS badge vanished on any full rebuild**, because `render()` emptied the
+  stage — it is now restored with it.
+- **The Delete key ignored the confirm preference** and threw when pressed after
+  the editor had closed; both paths now go through one guarded `requestDeleteSelection()`.
+- **Preset scripts that read a variable could disable themselves at frame one**
+  (`Unknown variable: Score`); presets now declare the variables they read.
+
 ## [3.11] — 2026-12-18
 
 The "show it, don't describe it" release: playable examples, one-click links, and

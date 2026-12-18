@@ -1,6 +1,6 @@
 # Limitations, guarantees & lessons
 
-*Applies to v3.11 (December 2026).* This page is the honest boundary of the
+*Applies to v3.12 (December 2026).* This page is the honest boundary of the
 engine: hard numbers, what it deliberately cannot do, the scripting checklist
 that drove development, and the mistakes that shaped the codebase.
 
@@ -18,7 +18,7 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 | Limit | Value | Where it comes from |
 |---|---|---|
 | Projects per browser profile | **100** | `js/dashboard.js` (`MAX_PROJECTS`) |
-| Undo history | **60 snapshots** | `js/history.js` (`limit = 60`) |
+| Undo history | **60 snapshots** by default, 10–500 as a preference | `js/history.js`, `js/editor/prefs.js` (`undoDepth`) |
 | Scene size | **160×120 → 8192×8192** px | `js/model.js` (`normalizeProject`) |
 | Particle cap (all emitters + bursts) | **260** | `js/runtime/runtime.js` (`spawnParticle`) |
 | Image / sound import | **8 MB** each | `js/editor/assets.js` |
@@ -29,6 +29,11 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 | Tile brush palette | **64** tiles shown at once | `js/editor/inspector.js` |
 | Collision solver budget | **600** pair checks per frame, AABB broad phase | `js/runtime/runtime.js` (`resolveAllCollisions`) |
 | Animation frames per object | no cap, but each frame is an image asset (8 MB each on import) | `js/model.js`, `js/editor/assets.js` |
+| Canvas zoom | **10 % – 600 %**, any whole percent (typed) | `js/editor/workspace.js` (`ZOOM_MIN`/`ZOOM_MAX`) |
+| Game speed | **0.25× – 2×** in the dialog, clamped to 0.05–4 on load | `js/editor/editor.js`, `js/model.js` |
+| Largest time step | **0.004 s – 0.5 s** (default 0.1 s) | `js/model.js` (`maxDt`) |
+| Frame cap | **0 (uncapped) – 240 fps** | `js/runtime/runtime.js` (`startLoop`) |
+| Ready-made objects / snippets | **43** presets in 6 categories, **134** snippets in 14 | `js/editor/presets.js`, `js/editor/snippets.js` |
 
 ## Measured performance (not claimed)
 

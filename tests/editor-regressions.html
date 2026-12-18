@@ -406,6 +406,199 @@
       } finally { cleanup(editor); }
     });
 
+    await test('typing a zoom percentage sets exactly that zoom and clamps out-of-range values', async () => {
+      const editor = openEditor();
+      try {
+        const ws = editor.workspace;
+        assert(ws.zoomInput instanceof HTMLInputElement && ws.zoomInput.type === 'number',
+          'the zoom control is not a typed number input');
+        ws.zoomInput.value = '137';
+        ws.applyTypedZoom();
+        // setZoom animates; the final value is what matters, so pump the animation
+        await new Promise(r => setTimeout(r, 260));
+        assert(Math.abs(ws.zoom - 1.37) < 0.005, `137% produced zoom ${ws.zoom}`);
+        assert(ws.zoomInput.value === '137', `input desynced to ${ws.zoomInput.value}`);
+        ws.zoomInput.value = '9999';
+        ws.applyTypedZoom();
+        await new Promise(r => setTimeout(r, 260));
+        assert(Math.abs(ws.zoom - 6) < 0.01, `9999% should clamp to 600%, got ${Math.round(ws.zoom * 100)}%`);
+        ws.zoomInput.value = 'abc';
+        const before = ws.zoom;
+        ws.applyTypedZoom();
+        assert(ws.zoom === before, 'junk in the zoom field changed the zoom');
+        assert(ws.zoomInput.value === String(Math.round(before * 100)), 'junk did not snap back to the real zoom');
+      } finally { cleanup(editor); }
+    });
+
+    await test('the zoom step comes from preferences, not a hardcoded 1.25', async () => {
+      const { setPref, resetPrefs } = await import('../js/editor/prefs.js');
+      const editor = openEditor();
+      try {
+        setPref('zoomStep', 100); // +100% per press
+        editor.workspace.setZoom(1, null, false);
+        editor.workspace.stepZoom(1);
+        await new Promise(r => setTimeout(r, 240));
+        assert(Math.abs(editor.workspace.zoom - 2) < 0.02, `100% step gave zoom ${editor.workspace.zoom}`);
+      } finally { resetPrefs(); cleanup(editor); }
+    });
+
+    await test('ready-made presets can all be added, and the organiser folder never runs', async () => {
+      const { PRESETS, createFromPreset } = await import('../js/editor/presets.js');
+      const editor = openEditor();
+      try {
+        assert(PRESETS.length >= 40, `only ${PRESETS.length} ready-made objects`);
+        const before = editor.project.objects.length;
+        for (const preset of PRESETS) editor.addPreset(preset);
+        assert(editor.project.objects.length === before + PRESETS.length,
+          `added ${editor.project.objects.length - before} objects for ${PRESETS.length} presets`);
+        const folder = editor.project.objects.find(o => o.type === 'folder');
+        assert(folder, 'the organiser folder preset did not create a folder');
+        assert(!(folder.codeScripts || []).length, 'the folder preset must not carry scripts');
+        const victory = editor.project.objects.find(o => o.name === 'Victory check' || (o.codeScripts || []).some(s => /You win/.test(s.code)));
+        assert(victory, 'the victory-check preset is missing');
+        assert(editor.project.variables.some(v => v.name === 'Score'), 'the victory preset did not declare its Score variable');
+        assert(editor.project.variables.some(v => v.name === 'HasKey'), 'the locked-door preset did not declare HasKey');
+        assert(editor.project.objects.filter(o => o.name === 'HasKey' ).length === 0, 'variables leaked as objects');
+      } finally { cleanup(editor); }
+    });
+
+    await test('the Create panel groups ready-made objects and the palette adds anything', async () => {
+      const editor = openEditor();
+      try {
+        const panel = editor.leftSidebar;
+        assert(panel.querySelectorAll('.create-tab').length === 2, 'the Create panel lost its two tabs');
+        assert(editor.createTab === 'presets', 'ready-made must be the tab the panel opens on');
+        const cats = [...panel.querySelectorAll('.create-cat')].map(n => n.textContent);
+        assert(cats.length >= 6, `only ${cats.length} categories rendered: ${cats.join(', ')}`);
+        assert(cats.includes('Player') && cats.includes('Enemies'), `unexpected categories: ${cats.join(', ')}`);
+        const buttons = panel.querySelectorAll('.create-body button, .obj-create button');
+        assert(buttons.length >= 40, `the ready-made tab lists only ${buttons.length} buttons`);
+        const before = editor.project.objects.length;
+        buttons[0].click();
+        assert(editor.project.objects.length === before + 1, 'clicking a ready-made button added nothing');
+        // search narrows both tabs
+        const search = panel.querySelector('.create-search');
+        search.value = 'turret';
+        search.dispatchEvent(new window.Event('input'));
+        const narrowed = panel.querySelectorAll('.obj-create button');
+        assert(narrowed.length >= 1 && narrowed.length < buttons.length, `search kept ${narrowed.length} rows`);
+        const objectsTab = [...panel.querySelectorAll('.create-tab')].find(b => b.textContent === 'Objects');
+        objectsTab.click();
+        assert(editor.createTab === 'types', 'the Objects tab did not activate');
+        assert(panel.querySelectorAll('.obj-create button').length >= 10, 'the Objects tab is empty');
+        // the modal palette lists types and presets together and can add either
+        editor.openCreatePalette();
+        const modal = document.querySelector('#modal-root .modal');
+        assert(modal, 'the create palette did not open');
+        const items = modal.querySelectorAll('.palette-item');
+        assert(items.length > 50, `the palette lists ${items.length} entries`);
+        const count = editor.project.objects.length;
+        items[items.length - 1].click();
+        assert(editor.project.objects.length === count + 1, 'clicking a palette entry added nothing');
+        [...modal.querySelectorAll('.modal-foot .btn')].forEach(b => b.click());
+      } finally { cleanup(editor); }
+    });
+
+    await test('the snippet panel filters, groups and inserts at the caret', async () => {
+      const editor = openEditor();
+      try {
+        const se = editor.scriptEditor;
+        const obj = editor.project.objects[0];
+        editor.setSelection([obj.id]);
+        const script = { id: 'se-1', name: 'Test', hook: 'update', code: '' };
+        obj.codeScripts = [...(obj.codeScripts || []), script];
+        editor.openScript(obj, script);
+        se.toggleSnippets(true);
+        assert(!se.snipPanel.classList.contains('hidden'), 'the snippet panel did not open');
+        const rows = se.snipList.querySelectorAll('.se-snip-row');
+        assert(rows.length > 100, `the panel lists only ${rows.length} snippets`);
+        assert(se.snipCats.querySelectorAll('.se-snip-cat').length > 10, 'categories are not grouped');
+        se.snipSearch.value = 'timer';
+        se.renderSnippetList('timer');
+        const filtered = se.snipList.querySelectorAll('.se-snip-row');
+        assert(filtered.length > 0 && filtered.length < rows.length, `search did not narrow: ${filtered.length}`);
+        se.snipSearch.value = 'zzzz-no-such-thing';
+        se.renderSnippetList('zzzz-no-such-thing');
+        assert(se.snipList.querySelector('.se-snip-empty'), 'an empty search result shows no message');
+        se.snipSearch.value = '';
+        se.snipCat = 'Timers';
+        se.renderSnippetList('');
+        const timerRows = se.snipList.querySelectorAll('.se-snip-row');
+        assert(timerRows.length > 0 && timerRows.length < rows.length, 'the category filter does nothing');
+        editor.scriptEditor.area.value = '';
+        editor.scriptEditor.area.selectionStart = editor.scriptEditor.area.selectionEnd = 0;
+        se.snipCat = '';
+        se.renderSnippetList('');
+        const first = se.snipList.querySelector('.se-snip-row');
+        first.click();
+        assert(editor.scriptEditor.area.value.length > 0, 'clicking a snippet inserted nothing');
+      } finally { cleanup(editor); }
+    });
+
+    await test('the inspector filter hides non-matching fields and remembers folded sections', async () => {
+      const editor = openEditor();
+      try {
+        editor.setSelection(['a-id']);
+        editor.inspector.render();
+        const body = editor.host || document.getElementById('editor');
+        const sections = body.querySelectorAll('.insp-section');
+        assert(sections.length >= 4, `expected several sections, got ${sections.length}`);
+        editor.inspector.query = 'opacity';
+        editor.inspector.applyFilter(body.querySelector('.inspector-body'));
+        const visible = [...body.querySelectorAll('.insp-section')].filter(sec => !sec.classList.contains('insp-hidden'));
+        assert(visible.length > 0 && visible.length < sections.length, 'filtering did not hide any section');
+        assert([...body.querySelectorAll('.insp-section:not(.insp-hidden) .field:not(.insp-hidden)')]
+          .some(f => /opacity/i.test(f.textContent)), 'the matching field is not visible');
+        editor.inspector.query = '';
+        editor.inspector.applyFilter(body.querySelector('.inspector-body'));
+        assert([...body.querySelectorAll('.insp-section')].every(sec => !sec.classList.contains('insp-hidden')),
+          'clearing the filter left sections hidden');
+        // folding survives a re-render (it used to reset on every selection change)
+        const firstSec = body.querySelector('.insp-section');
+        firstSec.querySelector('h4').click();
+        assert(firstSec.classList.contains('folded'), 'clicking the heading did not fold the section');
+        editor.inspector.render();
+        const again = document.querySelectorAll('#editor .insp-section')[0];
+        assert(again.classList.contains('folded'), 'the folded state was forgotten on re-render');
+        again.querySelector('h4').click(); // leave storage clean for the next test
+        editor.inspector.render();
+      } finally { cleanup(editor); }
+    });
+
+    await test('the settings dialog applies runtime settings and preferences', async () => {
+      const { getPref, resetPrefs } = await import('../js/editor/prefs.js');
+      const editor = openEditor();
+      try {
+        editor.openSettingsModal();
+        const modal = document.querySelector('#modal-root .modal');
+        assert(modal, 'the settings dialog did not open');
+        const byLabel = label => [...modal.querySelectorAll('.cond-row')]
+          .find(row => row.querySelector('.field-label')?.textContent.startsWith(label));
+        const set = (label, value) => {
+          const row = byLabel(label);
+          assert(row, `no row labelled “${label}”`);
+          const input = row.querySelector('input,select');
+          if (input.type === 'checkbox') input.checked = value;
+          else input.value = String(value);
+        };
+        set('Show FPS counter', true);
+        set('Physics', false);
+        set('Pause when the tab is hidden', false);
+        set('Largest time step', 0.05);
+        set('Autosave every', 9);
+        set('Undo steps kept', 120);
+        [...modal.querySelectorAll('.modal-foot .btn')].find(b => b.textContent === 'Apply').click();
+        await new Promise(r => setTimeout(r, 30));
+        assert(editor.project.settings.showFps === true, 'Show FPS was not saved');
+        assert(editor.project.settings.physicsEnabled === false, 'physics toggle was not saved');
+        assert(editor.project.settings.autoPauseOnBlur === false, 'auto-pause toggle was not saved');
+        assert(Math.abs(editor.project.settings.maxDt - 0.05) < 1e-6, 'max time step was not saved');
+        assert(getPref('autosaveSeconds') === 9, `autosave pref is ${getPref('autosaveSeconds')}`);
+        assert(getPref('undoDepth') === 120, `undo pref is ${getPref('undoDepth')}`);
+        assert(editor.history.limit === 120, 'the history limit was not refreshed from preferences');
+      } finally { resetPrefs(); cleanup(editor); }
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';
