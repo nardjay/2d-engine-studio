@@ -1,6 +1,6 @@
 # Limitations, guarantees & lessons
 
-*Applies to v3.15 (December 2026).* This page is the honest boundary of the
+*Applies to v3.16 (December 2026).* This page is the honest boundary of the
 engine: hard numbers, what it deliberately cannot do, the scripting checklist
 that drove development, and the mistakes that shaped the codebase.
 
@@ -145,6 +145,10 @@ node tools/page-check.mjs     # proves that page still works
   hides the UI, it does not stop the runtime from recording errors in the console.
 - **A debug panel that is switched off cannot be opened mid-run.** Re-enable it in
   Settings and press Play again — there is no in-game hotkey for it.
+- **The real-browser record is one headless Chromium run** (`tools/smoke.mjs`,
+  2026-12-18: 8/8 checks, the tab-switch check skipped because headless keeps every
+  page visible). The five-device matrix in `docs/CROSS-BROWSER.md` is still open —
+  nothing here claims Firefox, Safari or phone hardware has been exercised.
 
 ## The 55-point scripting checklist
 

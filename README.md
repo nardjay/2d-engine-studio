@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.15" src="https://img.shields.io/badge/version-3.15-7ad0ff?style=flat-square">
+  <img alt="version 3.16" src="https://img.shields.io/badge/version-3.16-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
@@ -226,7 +226,8 @@ node tools/export-check.mjs      # builds a standalone export and boots it
 node tools/bench.mjs             # ms/frame for physics, the solver and particles
 node tools/make-demo-gif.mjs     # regenerate docs/demo.gif (needs ImageMagick, not a browser)
 node tools/page-check.mjs        # clicks through benchmark.html and fails if it goes blank
-node tools/smoke.mjs             # real Chromium: touch, tab switch, export, offline open (+ tools/record-demo.mjs)
+node tools/smoke.mjs             # real Chromium: boot, touch, tab switch, export, offline open
+node tools/smoke.mjs --all       # the same run with Chromium bundled by @sparticuz/chromium (npm)
 ```
 
 `benchmark.html` measures the other half — real FPS with real DOM nodes — in a
@@ -276,6 +277,11 @@ likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
 
+## 🆕 What's new in 3.16
+
+- **The real-browser smoke test has now actually run.** `tools/smoke.mjs` was written for browsers and never executed — its first run (Chromium 158 headless, 2026-12-18) passed 8/8 checks with one honest skip and, along the way, caught three bugs in the *test*: the export check asserted before the exported game's "click to start" gesture, `PUPPETEER_PATH` pointed at puppeteer-core's pre-v23 file layout, and the documented `--all` flag was never read. All fixed; `smoke.mjs` now reports `SKIP` for checks a headless environment physically cannot express (tab switching keeps every page visible).
+- **`docs/CROSS-BROWSER.md` no longer miscounts itself** (it said "the five below" over a 9-row table and "these six" over 11 steps) and its **Recorded results** table has its first real row, with the exact recipe used to get a Chromium from npm on a system without one. The five-device matrix stays open and the table says so.
+
 ## 🆕 What's new in 3.15
 
 - **Turn the Play-mode helpers off.** Five new switches in **Settings → Editor → Preferences**, so nothing is permanently bolted onto Play any more: the **live HUD** (fps / objects / time), the **Debug panel** (breakpoints, watch, signals), **click & event logging** in the console, the **on-screen error bar** (errors still reach the console either way) and **hitboxes visible when Play starts**. Each one is read where it is used, they default to exactly the old behaviour, and they live in this browser — a preference can never change the game a player exports.
@@ -315,7 +321,7 @@ each shell revision.
 - **One-click deep links** — `index.html?example=sky-hop` opens that project, `&play=1` starts it, `&embed=1` mounts only the runtime (what the gallery preview uses).
 - **Every example is tested** — `tools/verify.mjs` validates each project file and every `?example=` link, and the runtime suite plays all four on every push, so a broken example fails the build instead of the visitor.
 - **Audible on iOS and Safari** — the shared `AudioContext` is resumed on the first gesture, so sounds no longer stay silent until you tap something.
-- **A real-browser smoke test and a cross-browser matrix** — `tools/smoke.mjs` drives Chromium through touch input, a tab switch, export and an offline open; [`docs/CROSS-BROWSER.md`](docs/CROSS-BROWSER.md) lists the manual steps for Firefox, Safari and real phones, with a results table that starts empty because nobody has run it yet.
+- **A real-browser smoke test and a cross-browser matrix** — `tools/smoke.mjs` drives Chromium through touch input, a tab switch, export and an offline open; [`docs/CROSS-BROWSER.md`](docs/CROSS-BROWSER.md) lists the manual steps for Firefox, Safari and real phones; its results table records exactly what has been run — so far one headless Chromium pass (8/8, tab-switch check skipped), and the five-device matrix is still open.
 
 ## 🆕 What's new in 3.10
 

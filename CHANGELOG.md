@@ -4,6 +4,48 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.16] — 2026-12-18
+
+The first run of the real-browser smoke test, and everything it flushed out.
+
+### Fixed
+
+`tools/smoke.mjs` was written for browsers and never executed. Its first run
+(Chromium 158 headless, `@sparticuz/chromium` on Linux) passed 8/8 checks — and
+found three bugs in the test itself, now fixed:
+
+- The export check asserted "boots from file://" **before** the exported game's
+  "click to start" gesture. The splash is the user gesture browsers demand before
+  audio; the exported game was fine. The check now clicks first and reports the
+  game's own text as proof (`10 object nodes — "Collect 3 stars, then reach the
+  flag"`).
+- `PUPPETEER_PATH` pointed at puppeteer-core's pre-v23 ESM layout
+  (`lib/esm/…`); v23+ moved it to `lib/…`. Both layouts are tried now.
+- The documented `--all` flag ("use the Chromium bundled by @sparticuz/chromium")
+  was never read — the bundled path only ran as a silent fallback. `--all` now
+  means what it says.
+
+### Added
+
+- `smoke.mjs` reports **`SKIP`** — never a silent pass, never a false failure — for
+  checks the environment physically cannot express. Currently one: tab switching
+  under headless, where every page stays visible (`document.hidden` is `false`) and
+  `visibilitychange`/`blur` never fire. That check needs a headed window.
+- `docs/CROSS-BROWSER.md` **Recorded results** now has its first honest row
+  (Chromium 158 headless, 2026-12-18: 8/8, 1 skipped) plus the exact reproduction
+  recipe: `@sparticuz/chromium` only extracts its shared-library bundle on AWS
+  Lambda; elsewhere inflate `bin/al2023.tar.br` and put it on `LD_LIBRARY_PATH`.
+
+### Changed
+
+- `docs/CROSS-BROWSER.md` stopped miscounting itself: "the five below" stood over a
+  9-row table and "Do these six" over an 11-step matrix. The counts are gone from
+  the prose — the tables are the counts now.
+
+The five-device manual matrix (Chrome/Firefox/Safari desktop, Safari iOS, Chrome
+Android) remains unrun, and the recorded-results table says so. jsdom suites and
+verify are unchanged: 140 tests.
+
 ## [3.15] — 2026-12-18
 
 Play mode used to come with three helpers bolted on and no way to remove them. They

@@ -8,7 +8,7 @@ tester knows what "wrong" looks like.
 
 The engine is plain ES modules, DOM nodes and CSS 3D — there is no canvas API, no
 WebGL and no framework between your game and the browser. That means the places
-real browsers break are predictable, and they are exactly the five below.
+real browsers break are predictable — every row of the table below is one of them.
 
 This page is the **procedure**. It is also the honest status: a run counts as a
 result only if a human or a script actually did it on that engine, so nothing in
@@ -44,12 +44,34 @@ CHROME_PATH=/usr/bin/google-chrome node tools/smoke.mjs
 4. **Export** downloads a standalone `.html` that boots from `file://` with the
    server switched off, logging no page errors
 
-Status: **not run in this repository's CI** — CI has no browser, and a jsdom pass is
-not a browser pass. Run it before a release.
+Status: **run outside CI on 2026-12-18** — Chromium 158 headless
+(`@sparticuz/chromium` 158.0.1 on Linux x64): **8/8 checks passed, 1 skipped**.
+The skip is the tab-switch check — headless keeps every page visible
+(`document.hidden` stays `false`), so the browser never fires `visibilitychange` /
+`blur` and the engine has nothing to react to. That one check needs a headed
+window. CI still has no browser, and a jsdom pass is still not a browser pass.
+
+To reproduce without a system Chrome (this is exactly how that run was made):
+
+```bash
+mkdir -p /tmp/smoke && cd /tmp/smoke && npm init -y
+npm install puppeteer-core @sparticuz/chromium
+node -e "import('@sparticuz/chromium').then(m => m.default.executablePath().then(console.log))"
+node -e "import('@sparticuz/chromium').then(m => m.inflate('node_modules/@sparticuz/chromium/bin/al2023.tar.br'))"
+cd /path/to/2d-engine-studio
+LD_LIBRARY_PATH=/tmp/al2023/lib:/tmp FONTCONFIG_PATH=/tmp/fonts \
+  CHROME_PATH=/tmp/chromium PUPPETEER_PATH=/tmp/smoke/node_modules/puppeteer-core \
+  node tools/smoke.mjs
+```
+
+`@sparticuz/chromium` only extracts its shared-library bundle when it detects AWS
+Lambda. On any other Linux, inflate `bin/al2023.tar.br` yourself and put
+`/tmp/al2023/lib` on `LD_LIBRARY_PATH` — that bundle carries `libnspr4`, `libnss3`
+and friends that minimal systems lack.
 
 ## Manual matrix (the part a script cannot do)
 
-Do these six, in this order, on each engine. Ten minutes per device.
+Do every row below, in order, on each engine. Ten minutes per device.
 
 | # | Step | Expected |
 |---|---|---|
@@ -72,11 +94,13 @@ Engines to cover: **Chrome desktop**, **Firefox desktop**, **Safari desktop**,
 
 | Engine | Version | Date | Result | Notes |
 |---|---|---|---|---|
+| Chromium headless (Linux x64) | 158 (`@sparticuz/chromium` 158.0.1) | 2026-12-18 | `smoke.mjs` **8/8, 1 skipped** | dev sandbox, not CI; tab-switch check skipped (headless keeps every page visible); the automated half only |
 | — | — | — | *not run yet* | fill a row per engine when you run the matrix |
 
-Nobody has run the manual matrix on real hardware yet, so this table is empty on
-purpose. When you do, add a row — the review that asked for this file was right
-that a claim without a run is just a sentence.
+The five-device manual matrix is still unrun. The row above is one headless
+Chromium on a Linux sandbox — it is not Firefox, not Safari, and not a phone. When
+you run the matrix on real hardware, add a row per engine — a claim without a run
+is just a sentence.
 
 ## The README demo GIF
 
