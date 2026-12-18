@@ -871,6 +871,69 @@ export class Editor {
     this.scheduleAutosave();
   }
 
+  /* ================= tilemap painting (v3.6) ================= */
+
+  /** Arm the tile brush. `tile` is a sheet index, or -1 to erase. */
+  setTileBrush(tile, tilesetId = null) {
+    this.tileBrush = tile === null || tile === undefined ? null : Math.round(tile);
+    if (tilesetId) this.tileBrushSheet = tilesetId;
+    if (this.tileBrush === null) this.commitHistory('Tile brush off');
+    this.workspace?.viewport?.classList.toggle('paint-mode', this.tileBrush !== null);
+    this.workspace?.render();
+  }
+
+  /** Cell under a stage point for a tilemap object, or null when outside it. */
+  tilemapCellAt(obj, point) {
+    if (!obj || obj.type !== 'tilemap') return null;
+    const tw = Math.max(1, obj.tileW || 32), th = Math.max(1, obj.tileH || 32);
+    const cols = Math.max(1, obj.cols || 1), rows = Math.max(1, obj.rows || 1);
+    const cx = Math.floor((point.x - obj.x) / tw);
+    const cy = Math.floor((point.y - obj.y) / th);
+    if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return null;
+    return { col: cx, row: cy, index: cy * cols + cx, tw, th };
+  }
+
+  /** Paint (or erase with tile = -1) one cell. Returns true when something changed. */
+  paintTile(obj, col, row, tile) {
+    if (!obj || obj.type !== 'tilemap') return false;
+    const cols = Math.max(1, obj.cols || 1), rows = Math.max(1, obj.rows || 1);
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return false;
+    const index = row * cols + col;
+    if (!Array.isArray(obj.tiles)) obj.tiles = [];
+    while (obj.tiles.length < cols * rows) obj.tiles.push('');
+    const next = tile === -1 || tile === null || tile === undefined ? '' : String(Math.round(tile));
+    if (obj.tiles[index] === next) return false;
+    obj.tiles[index] = next;
+    obj._painted = (obj._painted || 0) + 1;
+    this.workspace.render();
+    this.scheduleAutosave();
+    return true;
+  }
+
+  resizeTilemap(obj, cols, rows) {
+    if (!obj || obj.type !== 'tilemap') return;
+    const oldCols = Math.max(1, obj.cols || 1);
+    const oldTiles = Array.isArray(obj.tiles) ? obj.tiles : [];
+    const nextCols = Math.min(128, Math.max(1, Math.round(cols)));
+    const nextRows = Math.min(128, Math.max(1, Math.round(rows)));
+    const tiles = new Array(nextCols * nextRows).fill('');
+    // copy the overlap so resizing never scrambles a painted map
+    for (let y = 0; y < Math.min(nextRows, Math.max(1, obj.rows || 1)); y++) {
+      for (let x = 0; x < Math.min(nextCols, oldCols); x++) {
+        tiles[y * nextCols + x] = oldTiles[y * oldCols + x] || '';
+      }
+    }
+    obj.cols = nextCols;
+    obj.rows = nextRows;
+    obj.tiles = tiles;
+    obj.w = nextCols * Math.max(1, obj.tileW || 32);
+    obj.h = nextRows * Math.max(1, obj.tileH || 32);
+    this.workspace.render();
+    this.inspector.render();
+    this.commitHistory('Resize tilemap');
+    this.scheduleAutosave();
+  }
+
   /* ================= prefabs (v3.6) ================= */
 
   /** Snapshot an object into the project's prefab list and link the original. */

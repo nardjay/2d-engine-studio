@@ -183,6 +183,43 @@ function renderContent(node, obj, ctx, options = {}) {
       }
       break;
     }
+    case 'tilemap': {
+      node.style.overflow = 'hidden';
+      const sheet = ctx.getAssetById(obj.tilesetId);
+      const tw = Math.max(1, Math.round(obj.tileW || 32));
+      const th = Math.max(1, Math.round(obj.tileH || 32));
+      const cols = Math.max(1, Math.round(obj.cols || 1));
+      const sheetCols = Math.max(1, Math.round(obj.sheetCols || 8));
+      const tiles = Array.isArray(obj.tiles) ? obj.tiles : [];
+      if (!sheet) {
+        const ph = document.createElement('div');
+        ph.className = 'img-missing';
+        ph.textContent = 'No tileset';
+        node.appendChild(ph);
+        break;
+      }
+      node.style.imageRendering = 'pixelated';
+      // One div per painted cell. Background-position picks the cell out of the
+      // sheet, so no canvas, no image decoding and no sheet-size guesswork.
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < tiles.length; i++) {
+        const raw = tiles[i];
+        if (raw === '' || raw === null || raw === undefined) continue;
+        const index = Math.max(0, Math.round(Number(raw)) || 0);
+        const cell = document.createElement('div');
+        cell.className = 'tilemap-cell';
+        const cx = i % cols, cy = Math.floor(i / cols);
+        cell.style.cssText = 'position:absolute;'
+          + `left:${cx * tw}px;top:${cy * th}px;width:${tw}px;height:${th}px;`
+          + `background-image:url("${sheet.dataUrl}");background-repeat:no-repeat;`
+          + `background-position:${-((index % sheetCols) * tw)}px ${-(Math.floor(index / sheetCols) * th)}px;`
+          + 'background-size:auto;';
+        cell.dataset.tile = String(index);
+        frag.appendChild(cell);
+      }
+      node.appendChild(frag);
+      break;
+    }
     case 'panel':
       break;
     case 'progressbar': {

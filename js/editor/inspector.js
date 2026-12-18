@@ -646,6 +646,63 @@ export class Inspector {
         wrap.appendChild(s);
         break;
       }
+      case 'tilemap': {
+        const tm = section('Tiles');
+        const imageAssets = project.assets.filter(a => a.kind === 'image' || /^data:image\//.test(a.dataUrl || ''));
+        tm.appendChild(field('Tileset', selectInput([['', '— none —'], ...imageAssets.map(a => [a.id, a.name])],
+          obj.tilesetId || '', v => update({ tilesetId: v || null, tiles: new Array((obj.cols || 1) * (obj.rows || 1)).fill('') }))));
+        const sizeRow = el('div', { class: 'grid2' });
+        sizeRow.append(
+          el('div', { class: 'mini-field' }, [el('span', { text: 'Tile W' }), numberInput(obj.tileW || 32, v => update({ tileW: Math.max(4, Math.round(v)) }), { min: 4, max: 256 })]),
+          el('div', { class: 'mini-field' }, [el('span', { text: 'Tile H' }), numberInput(obj.tileH || 32, v => update({ tileH: Math.max(4, Math.round(v)) }), { min: 4, max: 256 })]),
+        );
+        tm.appendChild(sizeRow);
+        const gridRow = el('div', { class: 'grid2' });
+        gridRow.append(
+          el('div', { class: 'mini-field' }, [el('span', { text: 'Columns' }), numberInput(obj.cols || 10, v => this.editor.resizeTilemap(obj, v, obj.rows || 8), { min: 1, max: 128 })]),
+          el('div', { class: 'mini-field' }, [el('span', { text: 'Rows' }), numberInput(obj.rows || 8, v => this.editor.resizeTilemap(obj, obj.cols || 10, v), { min: 1, max: 128 })]),
+        );
+        tm.appendChild(gridRow);
+        tm.appendChild(field('Sheet columns', numberInput(obj.sheetCols || 8, v => update({ sheetCols: Math.max(1, Math.round(v)) }), { min: 1, max: 128 })));
+        tm.appendChild(el('p', { class: 'faint small', text: 'Sheet columns = how many tiles across the tileset image. Tile index counts left to right, top to bottom.' }));
+
+        const painting = this.editor.tileBrush !== null && this.editor.tileBrush !== undefined;
+        tm.appendChild(el('p', { class: 'faint small',
+          text: painting
+            ? 'Painting tile ' + this.editor.tileBrush + ' — click or drag on the canvas. Shift-click erases.'
+            : 'Pick a tile below to start painting on the canvas. Shift-click erases.' }));
+        const palette = el('div', { class: 'tile-palette' });
+        const sheet = project.assets.find(a => a.id === obj.tilesetId);
+        for (let i = 0; i < 64; i++) {
+          const selected = this.editor.tileBrush === i;
+          const swatch = el('button', {
+            class: 'tile-swatch' + (selected ? ' active' : ''),
+            type: 'button',
+            title: 'Tile ' + i,
+            onclick: () => { this.editor.setTileBrush(selected ? null : i); this.render(); },
+          });
+          if (sheet) {
+            const sheetCols = Math.max(1, Math.round(obj.sheetCols || 8));
+            swatch.style.backgroundImage = 'url("' + sheet.dataUrl + '")';
+            swatch.style.backgroundPosition = (-((i % sheetCols) * (obj.tileW || 32))) + 'px ' + (-Math.floor(i / sheetCols) * (obj.tileH || 32)) + 'px';
+          }
+          palette.appendChild(swatch);
+        }
+        tm.appendChild(palette);
+        const erase = el('button', { class: 'btn small', type: 'button', text: 'Stop painting',
+          onclick: () => { this.editor.setTileBrush(null); this.render(); } });
+        const clearBtn = el('button', { class: 'btn small', type: 'button', text: 'Clear map',
+          onclick: () => {
+            update({ tiles: new Array((obj.cols || 1) * (obj.rows || 1)).fill('') });
+            this.editor.commitHistory('Clear tilemap');
+          } });
+        tm.appendChild(el('div', { class: 'insp-btn-row' }, [erase, clearBtn]));
+        tm.appendChild(el('p', { class: 'faint small',
+          text: (obj.tiles || []).filter(t => t !== '').length + ' of ' + (obj.cols || 0) * (obj.rows || 0)
+            + ' cells painted. Tilemaps are visuals — give one a Hitbox if it should block movement.' }));
+        wrap.appendChild(tm);
+        break;
+      }
       default:
         break;
     }

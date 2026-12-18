@@ -545,6 +545,8 @@ export class GameRuntime {
         obj.running, obj.seconds, obj.value, obj.assetId, obj.fit, obj.fillColor, obj.maxValue,
         obj.min, obj.max, obj.step, obj.placeholder, obj.on, obj.url, obj.videoSrc,
         obj.loop, obj.autoplay, obj.muted, obj.blend, obj.shadow, obj.cursor,
+        obj.tilesetId, obj.tileW, obj.tileH, obj.cols, obj.rows, obj.sheetCols,
+        Array.isArray(obj.tiles) ? obj.tiles.length + ':' + obj.tiles.join('|') : '',
         obj.costAmount, obj.prefix, obj.suffix, // cost readout / counter affixes are rendered too
         this.textOverrides.get(obj.id) || '', varVal, obj.variableId, ...extraVal,
       ]);
@@ -1514,7 +1516,7 @@ const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, t
   timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching, hitbox, pointIn, setHitbox,
   setFrame, nextFrame, prevFrame, playAnim, stopAnim, frameOf, frameCount,
-  on, off, fire, pushApart, resolveCollisions, setSolid, spawnPrefab,
+  on, off, fire, pushApart, resolveCollisions, setSolid, spawnPrefab, setTile, tileAt,
   pauseGame, resumeGame, isPaused, dragging, pointerCount, pointer, objectAt,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
   self, other, dt, time, cancel, cam, emit, view } = api;
@@ -1787,6 +1789,32 @@ ${body}
       /** Current frame index / frame count — reporters for scripts and tests. */
       frameOf: sel => { const o = api.obj(sel); return o ? Math.max(0, Math.round(o.frameIndex || 0)) : 0; },
       frameCount: sel => { const o = api.obj(sel); return o && Array.isArray(o.frames) ? o.frames.length : 0; },
+      /* --- tilemaps (v3.6) --- */
+      /** Paint one cell at runtime (doors, switches, crumbling floors). -1 clears it. */
+      setTile: (sel, col, row, tile) => {
+        const o = api.obj(sel);
+        if (!o || o.type !== 'tilemap') return false;
+        const cols = Math.max(1, o.cols || 1), rows = Math.max(1, o.rows || 1);
+        const cx = Math.round(toNumber(col, 0)), cy = Math.round(toNumber(row, 0));
+        if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return false;
+        const index = cy * cols + cx;
+        if (!Array.isArray(o.tiles)) o.tiles = new Array(cols * rows).fill('');
+        const next = tile === -1 || tile === null || tile === undefined ? '' : String(Math.round(toNumber(tile, 0)));
+        if (o.tiles[index] === next) return false;
+        o.tiles[index] = next;
+        markDirty();
+        return true;
+      },
+      /** Tile index at a cell ('' when empty, null when out of bounds). */
+      tileAt: (sel, col, row) => {
+        const o = api.obj(sel);
+        if (!o || o.type !== 'tilemap') return null;
+        const cols = Math.max(1, o.cols || 1), rows = Math.max(1, o.rows || 1);
+        const cx = Math.round(toNumber(col, 0)), cy = Math.round(toNumber(row, 0));
+        if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return null;
+        const value = (o.tiles || [])[cy * cols + cx];
+        return value === undefined || value === null ? '' : value;
+      },
       /* --- collision resolution (v3.5) --- */
       /**
        * Push two overlapping objects apart along the axis of least penetration.

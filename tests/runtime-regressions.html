@@ -17,7 +17,7 @@
   <div id="toast-root"></div>
   <div id="modal-root"></div>
   <script type="module">
-    import { createProject, normalizeProject } from '../js/model.js?test=runtime-regressions-v3';
+    import { createProject, normalizeProject, createObject } from '../js/model.js?test=runtime-regressions-v3';
     import { Workspace } from '../js/editor/workspace.js?test=runtime-regressions-v3';
     import { GameRuntime } from '../js/runtime/runtime.js?test=runtime-regressions-v3';
     import { AssetsPanel } from '../js/editor/assets.js?test=runtime-regressions-v3';
@@ -426,6 +426,39 @@
         runtime.resume();
         await new Promise(r => setTimeout(r, 120));
         assert(runtime.values.get('hp-id') < frozen, 'resume should continue the run');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('tilemaps keep grid size, paint cells and render one node per tile', async () => {
+      const project = createProject('tilemap regression');
+      project.assets = [{ id: 'sheet', name: 'sheet', kind: 'image', dataUrl: 'data:image/png;base64,AA==' }];
+      const tilemap = createObject('tilemap', project, {
+        x: 0, y: 0, tilesetId: 'sheet', cols: 4, rows: 3, tileW: 16, tileH: 16,
+      });
+      project.objects.push(tilemap);
+      assert(tilemap.w === 64 && tilemap.h === 48, `a tilemap must size itself from its grid, got ${tilemap.w}x${tilemap.h}`);
+      assert(tilemap.tiles.length === 12, `expected 12 cells, got ${tilemap.tiles.length}`);
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        const tm = runtime.project.objects.find(o => o.type === 'tilemap');
+        assert(el.querySelectorAll('.tilemap-cell').length === 0, 'an empty map should draw nothing');
+        const api = runtime.scriptApi(tm);
+        api.setTile('Tilemap', 1, 1, 5);
+        api.setTile('Tilemap', 0, 0, 2);
+        await new Promise(r => setTimeout(r, 40));
+        assert(api.tileAt('Tilemap', 1, 1) === '5', 'setTile did not write the cell');
+        assert(api.tileAt('Tilemap', 1, 1) === '5', 'tileAt did not read it back');
+        assert(api.tileAt('Tilemap', 9, 9) === null, 'out-of-bounds reads must be null, not a crash');
+        assert(el.querySelectorAll('.tilemap-cell').length === 2, `expected 2 painted cells, saw ${el.querySelectorAll('.tilemap-cell').length}`);
+        const first = el.querySelector('.tilemap-cell');
+        assert(/background-image/.test(first.getAttribute('style')), 'a tile should draw the sheet as its background');
+        api.setTile('Tilemap', 1, 1, -1);
+        assert(api.tileAt('Tilemap', 1, 1) === '', 'erasing writes an empty cell');
       } finally {
         runtime.destroy();
         el.remove();

@@ -432,6 +432,17 @@ const DEFS = {
     snippet: f => `Boolean(dragging(${osel(f.obj)}))` },
   sensing_fingers: { cat: 'sensing', shape: 'reporter', reporter: true, label: ['number of fingers down'], fields: [],
     snippet: () => 'Number(pointerCount())' },
+  looks_set_tile: { cat: 'looks', shape: 'stack',
+    label: ['set tile of', { f: 'obj' }, 'at column', { f: 'col' }, 'row', { f: 'row' }, 'to', { f: 'tile' }],
+    fields: [F('obj', 'obj', ''), F('col', 'num', '0'), F('row', 'num', '0'), F('tile', 'num', '1')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `setTile(${osel(f.obj)}, ${num(f.col, 0)}, ${num(f.row, 0)}, ${num(f.tile, 1)});`)];
+    } },
+  looks_tile_at: { cat: 'sensing', shape: 'reporter', reporter: true,
+    label: ['tile at column', { f: 'col' }, 'row', { f: 'row' }, 'of', { f: 'obj' }],
+    fields: [F('col', 'num', '0'), F('row', 'num', '0'), F('obj', 'obj', '')],
+    snippet: f => `String(tileAt(${osel(f.obj)}, ${num(f.col, 0)}, ${num(f.row, 0)}) ?? '')` },
   looks_frame_set: { cat: 'looks', shape: 'stack', label: ['set frame of', { f: 'obj' }, 'to', { f: 'n' }],
     fields: [F('obj', 'obj', '', { preferImage: true }), F('n', 'value', '0')],
     gen(b, d) {

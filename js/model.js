@@ -95,6 +95,15 @@ export const TYPE_DEFS = {
       colors: '#ffd76e,#ff9e6b', running: true,
     },
   },
+  tilemap: {
+    label: 'Tilemap', icon: 'grid',
+    defaults: {
+      w: 320, h: 256, bg: 'transparent', borderColor: '#000000', borderWidth: 0, radius: 0,
+      // v3.6: tiles[i] is the tile index in the sheet, '' = empty.
+      // index -> sheet column = i % sheetCols, row = floor(i / sheetCols)
+      tileW: 32, tileH: 32, cols: 10, rows: 8, sheetCols: 8, tilesetId: null, tiles: [],
+    },
+  },
   folder: {
     // Editor-only organizer: never renders, never exports, never runs physics.
     label: 'Folder', icon: 'folder',
@@ -136,6 +145,14 @@ export function createObject(type, project, overrides = {}) {
     ...overrides,
   };
   object.name = overrides.name || uniqueName(project, def.label);
+  if (type === 'tilemap') {
+    // a tilemap's size is its grid, not a free-floating w/h
+    object.cols = Math.max(1, Math.round(toNumber(object.cols, 10)));
+    object.rows = Math.max(1, Math.round(toNumber(object.rows, 8)));
+    object.w = object.cols * Math.max(1, Math.round(toNumber(object.tileW, 32)));
+    object.h = object.rows * Math.max(1, Math.round(toNumber(object.tileH, 32)));
+    object.tiles = new Array(object.cols * object.rows).fill('');
+  }
   return object;
 }
 
@@ -226,7 +243,7 @@ export function createProject(name = 'Untitled Game') {
 }
 
 const OBJECT_NUMBER_FIELDS = ['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'min', 'max', 'step', 'seconds', 'rotation', 'gravity', 'vx', 'vy', 'letterSpacing', 'lineSpacing', 'strokeWidth', 'z', 'rotX', 'rotY', 'rate', 'life', 'speed', 'spread', 'angle', 'size',
-  'hitW', 'hitH', 'hitOffsetX', 'hitOffsetY'];
+  'hitW', 'hitH', 'hitOffsetX', 'hitOffsetY', 'tileW', 'tileH', 'cols', 'rows', 'sheetCols'];
 
 /** Block trees (Scratch-style): light validation, unknown fields pass through untouched. */
 function normalizeBlocks(raw) {
@@ -270,6 +287,20 @@ function normalizeObject(raw) {
   // Sprite animation fields are additive too: no frames = the plain image.
   object.frames = Array.isArray(object.frames) ? object.frames.filter(f => typeof f === 'string' && f) : [];
   object.frameIndex = Math.max(0, Math.round(toNumber(object.frameIndex, 0)));
+  if (type === 'tilemap') {
+    object.tileW = Math.min(256, Math.max(4, Math.round(toNumber(object.tileW, 32))));
+    object.tileH = Math.min(256, Math.max(4, Math.round(toNumber(object.tileH, 32))));
+    object.cols = Math.min(128, Math.max(1, Math.round(toNumber(object.cols, 10))));
+    object.rows = Math.min(128, Math.max(1, Math.round(toNumber(object.rows, 8))));
+    object.sheetCols = Math.min(128, Math.max(1, Math.round(toNumber(object.sheetCols, 8))));
+    const size = object.cols * object.rows;
+    const raw = Array.isArray(object.tiles) ? object.tiles : [];
+    // keep exactly cols*rows entries so a resized map never shifts its art
+    object.tiles = Array.from({ length: size }, (_, i) =>
+      raw[i] === undefined || raw[i] === null ? '' : String(raw[i]));
+    object.w = object.cols * object.tileW;
+    object.h = object.rows * object.tileH;
+  }
   object.frameFps = Math.min(60, Math.max(1, toNumber(object.frameFps, 8)));
   object.frameLoop = object.frameLoop !== false;
   object.animPlaying = object.animPlaying === true;

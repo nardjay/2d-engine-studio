@@ -411,6 +411,21 @@ export class Workspace {
   }
 
   /* ---------------- pointer interaction ---------------- */
+  /** Paint the cell under the event if it lands on the selected tilemap. */
+  tryPaint(e, erase = false) {
+    const sel = this.editor.selection;
+    if (sel.length !== 1) return false;
+    const obj = this.objectsById.get(sel[0]);
+    if (!obj || obj.type !== 'tilemap') return false;
+    const point = this.clientToStage(e.clientX, e.clientY);
+    const cell = this.editor.tilemapCellAt(obj, point);
+    if (!cell) return false;
+    const tile = erase || e.shiftKey ? -1 : this.editor.tileBrush;
+    this.editor.paintTile(obj, cell.col, cell.row, tile);
+    this.drag = { mode: 'paint', objId: obj.id, erase: erase || e.shiftKey };
+    return true;
+  }
+
   onPointerDown(e) {
     if (e.button === 1) {
       this.drag = { mode: 'pan', startX: e.clientX, startY: e.clientY, panX: this.panX, panY: this.panY };
@@ -418,6 +433,13 @@ export class Workspace {
       return;
     }
     if (e.button !== 0) return;
+
+    // Tile painting (v3.6): an armed brush on the selected tilemap paints the
+    // cell under the pointer instead of starting a move. Shift = erase.
+    if (this.editor.tileBrush !== null && this.editor.tileBrush !== undefined && this.tryPaint(e)) {
+      e.preventDefault();
+      return;
+    }
 
     const handle = e.target.closest('.sel-handle');
     if (handle && this.selection.size === 1) {
@@ -482,6 +504,15 @@ export class Workspace {
       this.panX = drag.panX + (e.clientX - drag.startX);
       this.panY = drag.panY + (e.clientY - drag.startY);
       this.applyTransform();
+      return;
+    }
+
+    // Dragging with a brush down keeps painting (that is what a painter is for)
+    if (drag.mode === 'paint') {
+      const obj = this.objectsById.get(drag.objId);
+      const point = this.clientToStage(e.clientX, e.clientY);
+      const cell = this.editor.tilemapCellAt(obj, point);
+      if (cell) this.editor.paintTile(obj, cell.col, cell.row, drag.erase ? -1 : this.editor.tileBrush);
       return;
     }
 
@@ -600,6 +631,8 @@ export class Workspace {
     }
     if (drag.mode === 'move' && drag.moved) this.editor.commitHistory('Move object');
     if (drag.mode === 'resize') this.editor.commitHistory('Resize object');
+    // one history entry per stroke, not per painted cell
+    if (drag.mode === 'paint') this.editor.commitHistory('Paint tiles');
     if (drag.mode !== 'pan') this.editor.scheduleAutosave();
   }
 
