@@ -1,0 +1,212 @@
+# Changelog
+
+Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
+rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
+what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
+
+## [3.0] — 2026-12-18
+
+A bug-fix release: one hunt through the runtime and the editor, no new surface
+area except the fixes themselves.
+
+### Fixed — runtime
+
+- Camera no longer forgets its follow target when that object is destroyed.
+- Spawned objects keep their draw order (spawn order now matches DOM order).
+- Variables created by `set()` resolve immediately in `{{labels}}` and counters.
+- Counter repaints when `costAmount`, `prefix` or `suffix` changes.
+- Unhover fires when the pointer leaves the stage, not just the object.
+- `setVideo()` is now actually in script scope — it existed in the API object,
+  autocomplete, block generator and docs, but was missing from the wrapper's
+  destructuring list, so every call threw `ReferenceError`.
+
+### Fixed — editor
+
+- Ungrouping from the group menu no longer throws.
+- Renaming the active scene keeps it active and rewrites `startScene`, object and
+  group references.
+- Duplicating a scene no longer adds its objects twice; ids stay unique and
+  `groupId` is cleared.
+- Inspector edits (radius, border, shadow, cursor, …) repaint the canvas instantly.
+- Marquee selection skips locked objects.
+- Editor shortcuts are inert while a game is running — no nudging, deleting or
+  autosaving behind Play.
+- **Events → Script** emits runnable, named code.
+
+### Changed — docs
+
+- README rebuilt as a front page; `docs/banner.svg` added.
+- New: [docs/architecture.md](docs/architecture.md), [docs/CHEATSHEET.md](docs/CHEATSHEET.md),
+  [docs/README.md](docs/README.md), [CONTRIBUTING.md](CONTRIBUTING.md), this file.
+- Scripting API reorganized by task and completed against the runtime source.
+- Object reference corrected to 8 shape kinds and the full property set.
+- Limits, undo depth (60) and version markers corrected everywhere.
+
+## [2.9] — 2026-12
+
+### Fixed — Lua compiler
+
+- Anonymous functions (`local f = function(x) … end`) compile correctly.
+- Nested tables (`{ {1,2}, {3,4} }`) convert recursively.
+
+## [2.5 – 2.8] — 2026-12
+
+Incremental builds released together; listed as one band.
+
+### Added
+
+- **On hover / On unhover** script hooks, hit-tested from the stage so they survive
+  physics rebuilds; `changed()` for variable-change edges.
+- **Save system:** `save`, `load`, `hasSave`, `clearSave` (per project, in
+  `localStorage`).
+- **`clone()`** — deep copy including scripts.
+- **Autocomplete** in the script editor (`Ctrl+Space`): API, keywords, your
+  variables and object names.
+- **Sound assets** — import mp3/wav and play by name; `beep()` stays for synth tones.
+- **`touching()`** with circle math for ellipses, plus gravity / velocity / bounce
+  fields integrated by the runtime.
+- **Self-serve scenes** — per-scene size and background, scene chips, persist
+  objects, `gotoScene` / `nextScene` / `previousScene`.
+- **Touch input** mapped onto `mouse.x/y/down`.
+- `tagged()`, `setVideo()`, `timerReset()`, `timerChange()`, `len()`, exported
+  Code tab, Events → Script.
+
+### Fixed
+
+- Camera releases a destroyed target; spawn order matches draw order.
+- Runtime console dedupe (`×N`) and throttled re-render.
+- Explorer windowing for very large projects (300 rows, then "Show all").
+
+## [2.4] — 2026-11-26
+
+### Changed
+
+- **Documentation rebuilt as The Handbook**, 22 chapters in 9 parts, generated from
+  the real API instead of memory. Every field, hook payload and limit re-verified.
+- Credit to Jaynard (@nardjay) in the docs header, footer, license chapter, README
+  and `LICENSE`.
+- Publishing chapter added: itch.io, GitHub Pages, file distribution.
+
+### Fixed
+
+- Documented functions that did not exist (`collide`, `hits`, `onGround`, `vel`,
+  JS `print`) were removed; the real names (`touching`, `log`) documented.
+
+## [2.3] — 2026-11-26
+
+### Added
+
+- 3D easter egg restored: Konami code spins a CSS-3D cube and documents the real
+  `rotX`/`rotY`/`z` object fields.
+
+### Fixed
+
+- `serve.ps1` rejects drive-letter/colon paths and NUL bytes, blocks encoded
+  traversal — tested against nine attack patterns.
+- Runtime error-spam guard: threshold can no longer be skipped, and `resetState()`
+  clears broken-script flags so "press Reset" really re-arms scripts.
+- Prototype-pollution audit of project import documented (no global vector found).
+
+## [2.2] — 2026-11-24
+
+### Added
+
+- `serve.ps1` — dependency-free PowerShell static server (PowerShell first, Python
+  fallback in `start.bat`), no-store caching, traversal and `.git` blocking.
+- Dashboard **Data** menu: download all projects, import a JSON backup (fresh ids,
+  never clobbers), delete all.
+- **Download Game** on every project card.
+
+## [2.1] — 2026-11-24
+
+### Added
+
+- MIT `LICENSE`, `.gitignore`, first commit.
+
+### Fixed
+
+- Number-bound toggles flip `0 ⇄ 1` instead of erroring.
+- Explorer windowing for projects with more than 300 loose objects.
+
+## [2.0] — 2026-11-24
+
+### Removed
+
+- All 26 built-in game templates and the hidden Warp Zone. The editor is the
+  deliverable; docs re-aimed at building your own games.
+
+### Fixed
+
+- Group rotation no longer poisons members with `NaN` on fresh objects.
+- `rotation` / `z` / `rotX` / `rotY` default to 0 on creation.
+- Scene boot filter, scene-entry depenetration and spawn-into-scene verified.
+
+## [1.9] — 2026-11
+
+### Added
+
+- Game-level scripts: On start, On update, On click, On key, On scene.
+- Object extras: Tags, blend mode, shadow, cursor.
+- Editable scene backgrounds; scenes up to 8192×8192.
+- Explorer search, resizable divider, group folders, layer badges.
+- Console dedupe; Events → Script.
+
+## [1.8] — 2026-11
+
+### Added
+
+- Real scenes with their own name, size and background; scene chips.
+- Groups (`Ctrl+G` / `Ctrl+Shift+G`) and folder view.
+- Layer buttons and badges.
+- Touch events feeding the mouse API.
+
+### Fixed
+
+- Multi-delete from the Explorer row and the context menu honors the whole selection.
+
+## [1.7] — 2026-11
+
+### Added
+
+- Camera follow/unfollow/moveTo/shake, world larger than the view, viewport culling.
+- Trigger zones with On enter / On exit and the `other` handle.
+- Emitters and `emit()` particle bursts, pooled, capped at 260.
+- `view()`.
+
+## [1.6] — 2026-11
+
+### Changed
+
+- `obj()` is O(1) via a rebuild-on-change name/id index (0.12 ms per 20k lookups).
+- Inspector shows "Editing: Canvas" context; bottom dock 216 → 150 px; status bar
+  trimmed to selection + mode.
+- Docs: perf caching, shadowing warning, JS vs Lua examples, async `wait()`,
+  live `spawn()` handles, `pcall`.
+
+## [1.5] — 2026-11
+
+### Added
+
+- Save slots, standalone export, asset drag-and-drop, text styling (7 font
+  families, outline, shadow, spacing, line height).
+
+### Fixed
+
+- Grid disappearing after `render()` (background shorthand wiped `backgroundImage`).
+- Refresh returning to the dashboard; unsaved edits lost on refresh.
+- Export stripped from ~130 KB to ~90 KB and verified booting in an iframe.
+- Runtime incremental refresh: 400 objects 2.7 → 1.8 ms/frame, DOM nodes == objects.
+
+## [1.4] — 2026-11
+
+### Added
+
+- 8 shape kinds (rect, ellipse, triangle, diamond, pentagon, hexagon, star, arrow).
+- Circle-accurate collision for ellipse pairs.
+
+### Fixed
+
+- Triangle existed in the model but never rendered.
+- Lua `math.random(a, b)` compiles to `randInt(a, b)`; positional
+  `table.insert` / `table.remove` work.
+- Dashboard hero layout on narrow screens.

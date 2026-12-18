@@ -4,6 +4,8 @@ Every item below was **reproduced live in the browser or with executed test
 cases** (ESM-parse fuzz, runtime fixtures, DOM inspection), not by eyeballing.
 Status ticks update as each fix lands and is verified.
 
+**See also:** [CHANGELOG.md](../CHANGELOG.md) for release history, [limitations.md](limitations.md) for current limits, [roadmap.md](roadmap.md) for what is next.
+
 ## Red — confirmed bugs (live-repro'd)
 
 - [x] **B1. One Ctrl+Z can wipe many edits (duplicated key handlers)**
@@ -226,3 +228,153 @@ issues the earlier fixtures missed.
 - [x] **Narrow editor panes**: the Blocks layout switches to category tabs,
   palette, and canvas based on the script-editor container width. The canvas
   scrolls independently and short stacks keep the full drop area.
+
+## V6 — Bug hunt (December 2026)
+
+Same method as V1–V5: every item below was **reproduced before the fix and
+re-run after it** (jsdom + the two browser suites) rather than spotted by eye.
+
+### Runtime
+
+- [x] **B14. The camera kept following a destroyed object**
+  `runtime.destroy()` removed the object from `project.objects` but never set
+  the `__gone` flag that `tickCamera()` reads, and never released
+  `camera._target`. Proof: `cam.follow("Runner")` + `destroy("Runner")` left
+  `camera._target` pointing at the detached copy forever, so the camera froze at
+  the death position and a respawn was never followed. `destroy()` now marks the
+  object gone, hides it, clears the camera target and any hover id, and
+  `tickCamera()` releases targets that are no longer in the object index.
+
+- [x] **B15. Several spawns in one frame rendered in reverse order**
+  `refreshDynamic()` inserted every brand-new node before the same
+  `world.lastElementChild`, so three spawns produced DOM order `C,B,A` against
+  draw order `A,B,C` (wrong paint order for equal layers). The pass now tracks
+  the next node in draw order and inserts before it (or appends for the last
+  one). Verified: DOM order equals `orderedObjects()`.
+
+- [x] **B16. Variables created at runtime never resolved**
+  The render context (`createRenderContext`) snapshots name → variable maps when
+  the runtime resets. `set("Fresh", 7)` created the variable but `{{Fresh}}` in a
+  text label stayed a literal token and `ctx().getVarByName("Fresh")` was
+  `undefined` until Play was restarted. `set()` now rebuilds the context when it
+  creates a variable. Verified: label renders "Hi 7" and counters follow.
+
+- [x] **B17. Cost readout and counter affixes stayed stale during Play**
+  The repaint signature `_dsig` omitted `costAmount`, `prefix`, and `suffix`, so
+  a button kept showing `Cost: 5` after the amount changed to 9 and a counter
+  ignored new affixes. All three are part of the signature now. Verified: the
+  cost label and counter text update in place.
+
+- [x] **B18. "On unhover" never fired when the pointer left the stage**
+  `mouseleave` only cleared `mouse.down`; the hover id survived, so the object
+  stayed "hovered" for the rest of the session. Leaving the stage now sets a
+  pointer-outside flag and re-runs the hover hit test (also cleared on Play /
+  Reset). Verified: hover then leave fires the unhover hook.
+
+### Editor
+
+- [x] **B19. Ungrouping from a group menu threw `ReferenceError: Ungroup is not defined`**
+  `editor.ungroupGroup()` called `commitHistory(Ungroup)` — an undefined
+  identifier. The members were already released when it threw, so the panels,
+  history, and autosave were never updated (the UI looked untouched). Fixed to
+  `commitHistory('Ungroup')`. Verified: no throw, history/Undo update.
+
+- [x] **B20. Renaming the *active* scene jumped the canvas to another scene**
+  `sceneMenu()` renamed `sc` first and then checked `if (this._activeScene ===
+  sc.name)` — always false, so `_activeScene` kept the old name and
+  `activeScene()` fell back to the first scene. Rename is now a real
+  `Editor.renameScene()` that captures the active state first and also rewrites
+  objects, groups, and `settings.startScene`. Verified.
+
+- [x] **B21. Duplicating a scene added every object twice**
+  `cloneObject()` already appends the copy to `project.objects`; the menu pushed
+  it again, leaving two references under one id (double painting, broken
+  selection). Extracted to `Editor.duplicateScene()`: one entry per clone, fresh
+  ids, `groupId` cleared (groups belong to the source scene). Verified: 2 → 4
+  objects, all ids unique.
+
+- [x] **B22. Inspector style edits did not repaint the canvas**
+  `workspace.updateNode()` compared a narrow signature (`type/text/bg/color/
+  fontSize/bold/italic/kind/visible/opacity/rotation`), so corner radius, border
+  width/colour, font family, spacing, outline, alignment, fill colour, shadow,
+  blend, and cursor changes stayed invisible until an unrelated edit forced a
+  full render. The signature now covers every visual property and only excludes
+  the ones the fast path writes (plus non-visual data). Verified for radius,
+  border, shadow, and cursor.
+
+- [x] **B23. Marquee selection grabbed locked objects**
+  Locked objects are supposed to be click-through on the canvas, but dragging a
+  selection box over them added them to the selection (and to group moves).
+  The marquee now skips locked objects and editor-only folders.
+
+- [x] **B24. Editor shortcuts edited the project while the game was running**
+  Both the runtime and the editor listen on `document`, so pressing an arrow key
+  during Play nudged (and committed + autosaved) the selected object, and
+  `Delete` deleted it. The editor key handler now stops after Ctrl+S while
+  `this.runtime` is set. Verified: arrows/Delete are inert during Play and resume
+  after Stop.
+
+- [x] **B25. "Event → Script" produced non-working code**
+  `EventsPanel.toScriptCode()` emitted `add(undefined, 2)`, `show("")`, and raw
+  `// type: {…}` comments because it used ids where the API needs names and read
+  fields (`variable`, `target`, `value`) the action model does not have.
+  It now resolves ids to names and mirrors `runtime.applyAction` per variable
+  type (numeric math, text concat/replace, boolean set). Verified by running the
+  generated code in a live runtime and comparing the effects.
+
+### Smaller items
+
+- [x] **S10. Dead code**: `variables.deleteVariable()` contained
+  `s.code = s.code` in a loop (no-op, and it implied a rename pass that does not
+  exist); removed.
+- [x] **S11. Scene size was ignored in three places**: snapping, the inspector's
+  "Center H/V" buttons, and the settings dialog's start-scene list all used
+  `project.settings` (or object scenes) instead of the real scene list/size, so
+  multi-scene projects snapped and centred against the wrong canvas and could
+  not pick an empty scene as the start scene.
+- [x] **S12. Lint sweep** (`eslint no-undef/no-self-assign/no-dupe-*` over
+  `js/`) is clean apart from `ClipboardItem`, a real browser global.
+
+### Verification
+
+- `tests/runtime-regressions.html` — 5 new tests (destroyed camera target,
+  spawn order, runtime variables, cost/affix repaint, hover leave). Run under a
+  local server (`start.bat`) for all 23; the two Catch-the-Star fixtures
+  `fetch()` `examples/catch-the-star.json` and therefore need HTTP, not
+  `file://`. All existing tests still pass.
+- `tests/editor-regressions.html` — new suite, 7 tests (ungroup, scene rename,
+  scene duplicate, canvas repaint, marquee lock, Play-mode shortcuts, event →
+  script round trip). 7/7 pass.
+- No errors or unhandled rejections were logged by either suite.
+
+## V7 — Documentation audit (December 2026)
+
+Rewriting every `.md` against the source turned up one real engine bug and three
+documentation errors.
+
+- [x] **B26. `setVideo()` was never in script scope.** The function existed in the
+  runtime's `api` object, in the editor's autocomplete list, in the **Looks → set
+  video** block generator and in the docs — but `setVideo` was missing from the
+  destructuring list inside the `new Function` wrapper in `runScript`. Every call
+  threw `ReferenceError: setVideo is not defined`, including scripts generated by
+  the block, so the entire video-from-code path was dead. Fixed by adding the name
+  to the wrapper's destructure list. Added to `docs/scripting-api.md` and the A–Z
+  index so it cannot quietly disappear again.
+- [x] **Docs: undo depth.** Every page said "50 snapshots"; `js/history.js`
+  defaults to `limit = 60` and the editor never overrides it. Corrected in README,
+  roadmap, limitations and the cheat sheet.
+- [x] **Docs: shape kinds.** `docs/objects.md` listed `rect / ellipse / triangle`;
+  the inspector and renderer support eight kinds. Corrected, with collision notes.
+- [x] **Docs: version drift.** `limitations.md` stopped at v2.4 while `lua.md`
+  cited v2.9. Release history moved to a single `CHANGELOG.md`; limitations now
+  points at it instead of duplicating dates.
+- [x] **Docs: stale roadmap.** The "next candidates" list in `limitations.md` still
+  asked for scenes, camera and touch input — all shipped. Replaced by the
+  prioritised roadmap in `roadmap.md`.
+
+### Verification
+
+- `tests/runtime-regressions.html` 21/23 and `tests/editor-regressions.html` 7/7
+  after the `setVideo` change (the two Catch-the-Star fixtures need HTTP).
+- Direct runtime check: a script calling `setVideo("TV", "clip")` now sets
+  `videoSrc` and repaints instead of throwing.

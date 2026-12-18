@@ -84,14 +84,20 @@ export class GameRuntime {
     this._triggerIn = new Map();
     this.stage.addEventListener('click', e => this.onStageClick(e));
     this.mouse = { x: 0, y: 0, down: false }; // {x, y, down} in stage coords — ALWAYS an object, scripts can read it on frame 1
+    this._pointerOutside = false; // hover must start clean on every Play/Reset
+    this._hoverId = null;
     this._onStageMove = e => {
+      this._pointerOutside = false;
       const r = this.stage.getBoundingClientRect();
       const sc = r.width / this.dims().width || 1;
       this.mouse.x = (e.clientX - r.left) / sc;
       this.mouse.y = (e.clientY - r.top) / sc;
       this.updateHover();
     };
-    this._onStageLeave = () => { this.mouse.down = false; };
+    // Leaving the stage ends the hover too: the pointer is no longer over any
+    // object, so "On unhover" must fire (it used to stay stuck forever because
+    // only mouse.down was cleared).
+    this._onStageLeave = () => { this.mouse.down = false; this._pointerOutside = true; this.updateHover(); };
     this._onStageUp = () => { this.mouse.down = false; };
     this.stage.addEventListener('mousemove', this._onStageMove);
     this.stage.addEventListener('mouseup', this._onStageUp);
@@ -235,7 +241,7 @@ export class GameRuntime {
     const cam = this._camVisual || { x: 0, y: 0 };
     const x = this.mouse.x + cam.x, y = this.mouse.y + cam.y; // stage → world space
     let top = null;
-    for (const o of this._hoverObjects) {
+    for (const o of this._pointerOutside ? [] : this._hoverObjects) {
       if (o.visible === false) continue;
       if (x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h) {
         if (o.kind === 'ellipse') { // round shapes: hover only inside the circle
@@ -355,7 +361,11 @@ export class GameRuntime {
     const ids = this._renderIds;
     // remove nodes whose objects are gone
     for (const [id, node] of this.nodes) if (!ids.has(id)) { node.remove(); this.nodes.delete(id); }
-    let ref = this.world.lastElementChild || null;
+    // Insert new nodes before the next object in draw order. Iterating last →
+    // first keeps the DOM matching orderedObjects(), so several spawns in one
+    // frame no longer land in reverse order (the old code always inserted
+    // before the same `ref`, flipping them).
+    let nextSibling = null;
     for (let i = objs.length - 1; i >= 0; i--) {
       const obj = objs[i];
       let node = this.nodes.get(obj.id);
@@ -376,6 +386,7 @@ export class GameRuntime {
         obj.running, obj.seconds, obj.value, obj.assetId, obj.fit, obj.fillColor, obj.maxValue,
         obj.min, obj.max, obj.step, obj.placeholder, obj.on, obj.url, obj.videoSrc,
         obj.loop, obj.autoplay, obj.muted, obj.blend, obj.shadow, obj.cursor,
+        obj.costAmount, obj.prefix, obj.suffix, // cost readout / counter affixes are rendered too
         this.textOverrides.get(obj.id) || '', varVal, obj.variableId, ...extraVal,
       ]);
       if (!node || node._dsig !== sig) {
@@ -385,13 +396,14 @@ export class GameRuntime {
           node.style.width = obj.w + 'px';
           node.style.height = obj.h + 'px';
           node.style.zIndex = String(1 + (obj.layer || 0));
-          ref = node;
+          nextSibling = node;
           continue;
         }
         const fresh = this.materialize(obj, ctx);
         fresh._dsig = sig;
         if (node) node.replaceWith(fresh);            // in-place: keeps DOM order, no ref issues
-        else this.world.insertBefore(fresh, ref);     // brand-new object
+        else if (nextSibling) this.world.insertBefore(fresh, nextSibling); // brand-new object, correct draw order
+        else this.world.appendChild(fresh);
         node = fresh;
         this.nodes.set(obj.id, node);
       } else if (node !== activeNode) {
@@ -403,6 +415,7 @@ export class GameRuntime {
         node.style.transform = objTransform(obj);
         node._cv = undefined; // let the camera culler re-decide visibility
       }
+      nextSibling = node;
     }
     this.dirty = false;
   }
@@ -524,7 +537,12 @@ export class GameRuntime {
     if (!cam) return;
     if (cam._target) {
       const t = typeof cam._target === 'object' ? cam._target : this.objIndex().get(cam._target);
-      if (t && !t.__gone) {
+      // A destroyed object is gone from project.objects but the camera used to
+      // keep following the detached copy forever (the `__gone` flag was read
+      // here but never set). Release it instead of staring at a ghost.
+      if (!t || t.__gone || !this.objIndex().has(t.id)) {
+        cam._target = null;
+      } else {
         const dv = this.dims();
         const vw = dv.width, vh = dv.height;
         const tx = t.x + t.w / 2 - vw / 2, ty = t.y + t.h / 2 - vh / 2;
@@ -1109,7 +1127,7 @@ export class GameRuntime {
       fn = new Function('api', `"use strict";
 const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, tagged, objects,
   hide, show, toggleVisible, setText, moveTo, moveBy, setSize, setProperty,
-  setColor, setTextColor, setOpacity, bring, spawn, destroy,
+  setColor, setTextColor, setOpacity, setVideo, bring, spawn, destroy,
   timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
@@ -1160,6 +1178,9 @@ ${body}
         if (!v) { // code-first flow: set() creates the variable on the fly
           v = { id: uid('var'), name: String(key), type: typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : 'text', value: null };
           project.variables.push(v);
+          // the render context caches name → variable maps; without a rebuild
+          // {{NewVar}} in any label stayed a literal token and vars() missed it
+          runtime._renderContext = createRenderContext(runtime.project, { values: runtime.values });
         }
         runtime.values.set(v.id, coerceVarValue(value, v.type));
         markDirty();
@@ -1214,6 +1235,10 @@ ${body}
       destroy: sel => {
         const o = typeof sel === 'object' && sel.id ? project.objects.find(x => x.id === sel.id) : api.obj(sel);
         if (!o) return;
+        o.__gone = true; // live handles (camera target, `other`) can tell it is gone
+        o.visible = false;
+        if (runtime.camera?._target && runtime.camera._target.id === o.id) runtime.camera._target = null;
+        if (runtime._hoverId === o.id) runtime._hoverId = null;
         project.objects = project.objects.filter(x => x.id !== o.id);
         runtime._objMapStale = true;
         runtime._renderOrderStale = true;

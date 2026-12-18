@@ -1,27 +1,37 @@
 # Lua in 2D Engine Studio
 
-**Yes — you can write scripts in Lua now.** Flip the language dropdown in any
-script tab from `JavaScript` to `Lua`. The engine compiles your Lua to JS at
-Play time (`js/runtime/luac.js`, ~200 lines you can read and edit).
+Flip the language dropdown at the top of any script tab from `JavaScript` to
+`Lua`. The engine compiles your Lua to JavaScript when you press Play
+(`js/runtime/luac.js`, under 200 readable lines you can edit yourself), and the
+compiler ships inside every exported game — so Lua games work offline, in a
+single `.html`, with no extra download.
 
-## Why not a *full* Lua VM?
-Browsers only run JavaScript. A real Lua interpreter would be a ~600 KB
-dependency inside the engine, and this project is deliberately zero-dependency.
-A compiler for a practical Lua subset is tiny, fast, debuggable — and every
-Lua script still exports to the standalone .html file (the compiler ships inside it).
+**Contents:** [Why a compiler](#why-a-compiler-not-a-lua-vm) ·
+[Language](#the-language) · [Engine API](#the-engine-api-works-unchanged) ·
+[Quick reference](#quick-reference) · [Differences](#differences-from-real-lua) ·
+[Dot vs colon](#dot-vs-colon) · [wait()](#wait-is-async-not-blocking) ·
+[Limits](#honest-limits)
 
-## Supported language
+## Why a compiler, not a Lua VM?
+
+Browsers only run JavaScript. A real Lua interpreter is a ~600 KB dependency
+inside the engine, and this project has **zero dependencies** on purpose. A
+compiler for a practical Lua subset is tiny, fast and debuggable — and it means
+Lua scripts get exactly the same API, the same speed and the same export path as
+JavaScript ones.
+
+## The language
 
 ```lua
--- comments start with two dashes. --[[ block ]] comments too.
+-- comments start with two dashes. --[[ block ]] comments also work.
 
-local coins = 0            -- variables (local) — or none (globals just work)
+local coins = 0            -- variables (local) — or none, for globals
 local power = 2            -- numbers
-local name = "miner"       -- strings, 'or " quotes
+local name = "miner"       -- strings, 'single' or "double" quotes
 local alive = true         -- booleans (nil = nothing/null)
 
-local names = {"a", "b", "c"}          -- array table → JS array
-local data  = { hp = 10, ["max hp"] = 99 } -- hash table → JS object
+local names = {"a", "b", "c"}                 -- array table → JS array
+local data  = { hp = 10, ["max hp"] = 99 }    -- hash table → JS object
 
 -- operators: + - * / == ~= < <= > >= and or not .. (concat) # (length)
 log(coins .. " coins, " .. #names .. " names")
@@ -44,7 +54,7 @@ local n = 0
 repeat n = n + 1 until n >= 3
 while n < 6 do n = n + 1 end
 
--- functions with return values
+-- named and anonymous functions
 function earn(times)
   local total = 0
   for i = 1, times do total = total + power end
@@ -52,7 +62,9 @@ function earn(times)
 end
 coins = coins + earn(3)
 
--- math + tables libraries (subset)
+local double = function(x) return x * 2 end   -- supported since v2.9
+
+-- math + table libraries (subset)
 local c = math.ceil(coins * 1.5)
 table.insert(names, "d")
 
@@ -61,7 +73,16 @@ local result = pcall(function() error("boom") end)
 if not result[0] then warn("caught: " .. result[1]) end
 ```
 
-## The engine API works identically in Lua
+## The engine API works unchanged
+
+Every function in [scripting-api.md](scripting-api.md) is available with the same
+name and arguments — `get set add subtract multiply increase decrease toggleVar
+obj tagged objects hide show toggleVisible setText moveTo moveBy setSize
+setProperty setColor setTextColor setOpacity setVideo bring spawn destroy clone
+timerStart timerStop timerSet timerReset timerChange beep play wait vars rand
+randInt chance pick clamp key pressed changed touching gotoScene currentScene
+nextScene previousScene restart save load hasSave clearSave emit view log warn
+error pcall len cancel` and the values `self other dt time mouse cam`.
 
 ```lua
 -- On click on "Mine"
@@ -76,82 +97,101 @@ end
 if key("arrowleft") then self.x = self.x - 300 * dt end
 if pressed("space") then add("Jumps", 1) end
 
--- wait blocks only this script, the game keeps running:
+-- wait pauses only this script; the game keeps running
 wait(1)
 moveTo("Ball", randInt(40, 900), randInt(40, 520))
+
+-- string concat uses .. (not +)
+setText("Label", "Score: " .. get("Score"))
 ```
 
-All JS API names are available: `get set add subtract multiply increase
-decrease toggleVar obj objects hide show toggleVisible setText moveTo moveBy
-setSize setProperty setColor setTextColor setOpacity bring spawn destroy
-timerStart timerStop timerSet beep wait pick clamp rand randInt chance key
-pressed log warn error pcall vars cancel self dt time`.
+## Quick reference
 
-## Differences from real Lua (honest list)
+| Lua | JavaScript it becomes |
+|---|---|
+| `local x = 5` | `let x = 5` |
+| `x == 1 and y > 2` | `x === 1 && y > 2` |
+| `if a then … elseif b then … else … end` | `if (a) { … } else if (b) { … } else { … }` |
+| `for i = 1, 10 do … end` | `for (let i = 1; i <= 10; i++) { … }` |
+| `for v in ipairs(t) do … end` | `for (const v of t) { … }` |
+| `{"a", "b"}` | `["a", "b"]` |
+| `{ hp = 10 }` | `{ hp: 10 }` |
+| `#t` | `t.length` |
+| `a .. b` | `a + b` |
+| `print(x)` | `log(x)` |
+| `nil` | `null` |
+| `wait(1)` | `await wait(1)` |
+
+## Differences from real Lua
 
 | Not supported | Use instead |
 |---|---|
-| `math.random(a, b)` (different semantics) | `rand(a, b)` / `randInt(a, b)` |
-| `goto`, coroutines, metatables, `setmetatable` | plain code; engine objects already behave like tables |
-| `obj:method()` colon calls | `obj.method(...)` |
+| `math.random(a, b)` — different semantics | `rand(a, b)` / `randInt(a, b)` (the compiler maps `math.random` to `randInt`) |
+| `goto`, labels, coroutines, metatables, `setmetatable` | plain code; engine objects already behave like tables |
+| `obj:method()` colon calls | `obj.method(...)` — see below |
 | multi-return `a, b = f()` | return a table `{a, b}` |
-| **1-based table indexing** | lists compile to plain JS arrays: **`t[0]` is the first item**. `t[1]` is the SECOND (real Lua would call it the first). Iterate with `ipairs` or start counting at 0 |
-| Lua truthiness (`0`/`""` are truthy in Lua) | `and`/`or` follow JS: `0`, `""`, `null` are falsy |
-| `string.format` etc. | string concatenation `..` |
-| one-line `if x then y end` | put body on its own lines |
-| `..` between two numbers adds them (JS quirk) | `.. "a"` at least one side string, or use `tostring()` |
+| varargs `...` | pass an array |
+| **1-based table indexing** | lists become plain JS arrays: **`t[0]` is the first item**. `t[1]` is the second. Iterate with `ipairs`, or count from 0. |
+| Lua truthiness (`0` and `""` are truthy in Lua) | `and`/`or` follow JS: `0`, `""`, `null` are falsy |
+| `string.format`, `gsub`, `gmatch`, `sub`, `tonumber`, `tostring`, `os.*`, `require` | string concatenation `..`, `len()`, and plain arithmetic |
+| mixed tables (list + hash in one `{}`) | use two tables |
+| one-line `if x then y end` | put the body on its own line |
+| `a .. b` where both sides are numbers | `1 .. 2` gives `3` — at least one side must be a string, or the result is arithmetic |
+| `#t` on a hash table | count the keys yourself |
 
-## Learning by building
-Make a clicker in Lua: a Button with an `On click` script
-(`add("Coins", 1)`), a Counter on `Coins`, and an Upgrade button with a cost
-check. Every command in this guide works from a Lua script tab — set the
-language dropdown at the top of the editor.
+## Dot vs colon
 
+Engine objects are **JavaScript objects under the hood**, so properties and
+methods use plain dots in Lua too:
 
-## Honest Lua limitations
+```lua
+self.x = 100
+obj("Ball").visible = false
+brain.setup()            -- not brain:setup()
+```
 
-Lua here is a **compiler to JavaScript** (141 lines, regex-based), not a real Lua VM.
-
-**Speed:** zero runtime cost — compiled once per edit (cached), then runs as native JS.
-Same speed as JavaScript scripts, always.
-
-**Fixed bugs:**
-- `math.random(1, 10)` used to compile to `Math.random` (0–1!) — now `randInt(1,10)`
-- `table.insert(t, 3, v)` (insert at position) and `table.remove(t, i)` now work
-- v2.9 (2026-12): **anonymous functions** (`local f = function(x) … end`) now compile
-  correctly, and **nested tables** (`{ {1,2}, {3,4} }`) convert recursively
-  (both used to produce broken JS).
-
-**Still unsupported — the compiler will produce broken JS, so avoid these:**
-- metatables, `setmetatable`, `__index` / operator overloading
-- coroutines, `yield`, `resume`
-- multiple return values (`local a, b = f()`) and varargs (`...`)
-- `goto`/`label`, one-line semicolons in odd places
-- `string.format/gsub/gmatch/sub`, `tonumber`, `tostring`, `os.*`, `require`
-- mixed tables (list + hash in one `{}`)
-- `#t` on hash tables (returns undefined — use `len(t)`… actually count keys yourself)
-- `a .. b` compiles to `a + b`: fine when at least one side is a string;
-  `1 .. 2` gives 3, not "12" — write `"1" .. 2` if you need text
-
-**Compiler errors:** if a Lua script fails to compile, the Console shows
-`Lua compile error: ...` and the script is skipped — other scripts keep running.
-
-
-## Dot vs colon (why `obj("Ball").x` and not `obj("Ball"):x()`)
-
-Engine objects are **JS objects under the hood**, so property access and method calls use
-plain **dot notation** in Lua too: `self.x`, `obj("Ball").visible = false`,
-`brain.setup()`. Standard Lua colon syntax (`t:method()`) is not required and not
-translated — dots give you exact parity with the JavaScript API.
+Colon syntax is not translated. Dots give exact parity with the JavaScript API,
+which is what the docs, the Blocks code preview and the Console all show.
 
 ## wait() is async, not blocking
 
-`wait(1)` compiles to `await wait(1)`: it pauses **only that one script** while the game
-loop keeps running at 60fps. Other objects, physics, and other scripts are unaffected.
+`wait(1)` compiles to `await wait(1)`. It pauses **only that script**; the game
+loop keeps running at 60 fps and every other script, timer and physics body is
+unaffected.
 
-## pcall debugging example
+## pcall debugging
 
 ```lua
 local result = pcall(function() error("boom") end)
 if not result[0] then log("Script Error: " .. result[1]) end
 ```
+
+`pcall` returns a two-item array: index `0` is the success flag, index `1` holds
+either the return value or the error.
+
+## Honest limits
+
+**Speed:** zero runtime cost. Lua is compiled once per edit and cached; after
+that it runs as native JavaScript at the same speed as a JS script (measured
+0.03 ms compile, 0.006 ms/frame run).
+
+**Fixed bugs worth knowing about:**
+
+- `math.random(1, 10)` used to compile to `Math.random` (0–1!) — now `randInt(1, 10)`
+- `table.insert(t, 3, v)` and `table.remove(t, i)` produced broken JS — now positional, 1-based
+- v2.9 (2026-12): **anonymous functions** (`local f = function(x) … end`) and
+  **nested tables** (`{ {1,2}, {3,4} }`) compile correctly
+
+**Compiler errors are visible:** a script that fails to compile logs
+`Lua compile error: …` in the Console and is skipped — every other script keeps
+running, and the game does not die.
+
+**Still unsupported** (the compiler will emit broken code — avoid): metatables,
+coroutines, multi-return, varargs, `goto`, `string.*` helpers, `require`,
+mixed tables, and the 1-based indexing assumption described above.
+
+## Learning by building
+
+Make a clicker in Lua: a Button with `add("Coins", 1)` in **On click**, a Counter
+bound to `Coins`, and an upgrade button with a cost check. Every command in this
+guide works from a Lua script tab — no setup, no imports.

@@ -2,7 +2,7 @@
  * luac.js — a small Lua → JavaScript compiler.
  *
  * Why not a full Lua VM? Browsers only run JS. A real Lua interpreter would be
- * a ~600 KB dependency; this compiler is ~300 lines of readable code that
+ * a ~600 KB dependency; this compiler is under 200 lines of readable code that
  * turns a practical Lua subset into the same JS the engine already runs.
  * You learn/write Lua; the browser gets JS. Nothing to install.
  *

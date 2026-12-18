@@ -1,0 +1,118 @@
+# Contributing
+
+Thanks for helping. This project is deliberately small and dependency-free, so
+the rules are short.
+
+## Ground rules
+
+1. **No dependencies.** No npm packages, no bundler, no transpiler, no CDN
+   scripts. Plain ES modules the browser can load directly.
+2. **No build step.** If a change requires a build, it is not going in.
+3. **Three paths or it doesn't ship.** Anything you add must work in the editor
+   canvas, in live Play, *and* in the exported `.html`.
+4. **Docs are part of the feature.** A change that alters behaviour updates
+   `docs.html`, the matching `docs/*.md` page, and `CHANGELOG.md`.
+5. **Be honest in prose.** No "coming soon", no documented functions that do not
+   exist. If something is rough, say it is rough.
+
+## Run it
+
+```bash
+start.bat                          # Windows
+python3 -m http.server 8000        # macOS / Linux
+```
+
+Open <http://127.0.0.1:8000>. Never test from `file://` — ES modules are blocked.
+
+## Test it
+
+Open both suites through the local server and check that every test is green:
+
+- <http://127.0.0.1:8000/tests/runtime-regressions.html> — 23 tests
+- <http://127.0.0.1:8000/tests/editor-regressions.html> — 7 tests
+
+Two Catch-the-Star runtime tests fetch `examples/catch-the-star.json` and only
+pass over HTTP.
+
+Before opening a PR, also do this manual pass:
+
+1. Create a project, add a shape, drag/resize/rotate it, undo and redo.
+2. Add an **Every frame** script, press Play, move with the arrow keys, stop.
+3. Break a script on purpose: the Console should explain it, the game should keep
+   running, and Reset should re-arm it.
+4. Export, open the `.html` directly from disk, confirm it plays.
+5. Check the Console is free of errors on a fresh load.
+
+## Code conventions
+
+- ES modules with named exports; no default exports except where a single class is
+  the whole file.
+- DOM via `el(tag, props, children)` from `js/ui.js` — no HTML strings for user
+  data, no `innerHTML` with untrusted content.
+- Numbers from storage or input go through `toNumber(value, fallback)`.
+- Mutations to the project go through a history commit point, or undo breaks.
+- Keep modules under ~600 lines; each editor panel owns its own DOM.
+- Comment the *why* (ordering, browser quirks, workarounds), not the *what*.
+
+## Recipes
+
+### Add a scripting API function
+
+1. Add it to the `api` object in `js/runtime/runtime.js`.
+2. **Add it to the destructuring list in `runScript`'s `new Function` wrapper** —
+   a missing name there throws `ReferenceError` at runtime while everything else
+   (autocomplete, blocks, docs) appears fine. This has bitten the project before.
+3. Add it to the autocomplete list in `js/editor/scriptEditor.js`.
+4. Document it in `docs/scripting-api.md` and `docs/CHEATSHEET.md`.
+5. Add a regression test.
+
+### Add an object type
+
+`js/model.js` (`TYPE_DEFS`) → `js/editor/inspector.js` (section) →
+`js/render.js` (`buildObjectElement`) → `js/runtime/runtime.js` (click/hover/
+physics) → palette icon in `js/icons.js` → `docs/objects.md`.
+
+### Add a block
+
+`js/editor/blocks.js`: define the block and its generator. The generator is the
+only source of truth — the Code tab, Play and export all use it. Add the category
+if it is a new one, and update the category list in the docs.
+
+### Fix a bug
+
+1. Reproduce it in a browser (not only in a harness).
+2. Write the failing test first if it is API-level.
+3. Fix it, then re-run **both** suites.
+4. Add an entry to `docs/BUGFIX-LOG.md` with the symptom, the cause and the test
+   that now covers it.
+
+## Documentation rules
+
+- Every API name must exist in `js/runtime/runtime.js`. Verify, do not remember.
+- Every number (caps, sizes, counts) comes from source — `model.js`,
+  `history.js`, `assets.js`, `dashboard.js`, `runtime.js`.
+- Prefer rewriting a stale section over appending "update: …" beneath it.
+- Version markers (`v3.0`) belong where behaviour changed, not on every page.
+- No quizzes, no filler, no marketing claims the code does not back up.
+
+## Pull request checklist
+
+- [ ] Works in editor, Play and export
+- [ ] Both test suites green
+- [ ] No console errors on load
+- [ ] `CHANGELOG.md` updated
+- [ ] Matching docs updated (`docs.html` + `docs/*.md`)
+- [ ] No new dependencies, no build step
+- [ ] Diff is scoped — one concern per PR
+
+## Reporting a bug
+
+Include: what you did, what happened, what you expected, browser and version,
+and whether it reproduces after a refresh. If you can, attach the exported
+`.html` or a project JSON — both reproduce the problem far faster than prose.
+Do not attach projects containing media you do not have the right to share.
+
+## License
+
+By contributing you agree that your work is licensed under the project's MIT
+license.

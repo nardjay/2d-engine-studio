@@ -4,6 +4,24 @@ import { clamp, toNumber } from '../util.js';
 import { icon } from '../icons.js';
 
 const SNAP_THRESHOLD = 6; // in stage px
+
+/**
+ * Properties that never change how an object looks on the canvas. Everything
+ * else goes into the rebuild signature so style edits repaint immediately.
+ * x/y/w/h/opacity/rotation are excluded because the fast path writes them.
+ */
+const NON_VISUAL_FIELDS = new Set([
+  'id', 'name', 'x', 'y', 'w', 'h', 'opacity', 'rotation',
+  'locked', 'folderId', 'groupId', 'persist', 'tags', 'codeScripts', 'scene',
+  'gravity', 'vx', 'vy', 'bounce',
+]);
+
+function renderSignature(obj) {
+  return JSON.stringify(Object.keys(obj)
+    .filter(key => !NON_VISUAL_FIELDS.has(key))
+    .sort()
+    .map(key => [key, obj[key]]));
+}
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const ZOOM_MIN = 0.1, ZOOM_MAX = 6;
 const ZOOM_PRESETS = [10, 25, 50, 75, 100, 125, 150, 200, 300, 400, 500, 600];
@@ -176,8 +194,11 @@ export class Workspace {
     if (!obj || !node) { this.render(); return; }
     // FAST PATH: transform/visibility-only changes are plain style writes —
     // no DOM rebuild. This is what makes dragging stay smooth on huge scenes.
+    // Everything else (radius, border, fonts, align, fill, asset…) MUST differ
+    // in the signature or the canvas kept showing the old look until an
+    // unrelated edit forced a full render.
     if (node._sig === undefined) node._sig = '';
-    const sig = JSON.stringify([obj.type, obj.text, obj.bg, obj.color, obj.fontSize, obj.bold, obj.italic, obj.kind, obj.visible, obj.opacity, obj.rotation]);
+    const sig = renderSignature(obj);
     if (sig === node._sig) {
       node.style.left = obj.x + 'px';
       node.style.top = obj.y + 'px';
@@ -507,6 +528,7 @@ export class Workspace {
       Object.assign(this.marqueeNode.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
       this.selection = new Set(
         this.editor.project.objects
+          .filter(o => !o.locked && o.type !== 'folder') // a locked object is never selectable by dragging a box over it
           .filter(o => { const as = this.editor.activeScene ? this.editor.activeScene().name : null; return !as || (o.scene || 'main') === as; })
           .filter(o => o.x < x + w && o.x + o.w > x && o.y < y + h && o.y + o.h > y)
           .map(o => o.id)
@@ -536,8 +558,13 @@ export class Workspace {
   computeSnap(box, excludeIds) {
     const project = this.editor.project;
     const threshold = SNAP_THRESHOLD / this.zoom;
-    const targetsX = [0, project.settings.width / 2, project.settings.width];
-    const targetsY = [0, project.settings.height / 2, project.settings.height];
+    // snap to the ACTIVE scene's edges/centre — settings.width is only the
+    // fallback for projects whose scenes have their own sizes
+    const scene = this.editor.activeScene ? this.editor.activeScene() : null;
+    const snapW = scene ? scene.width : project.settings.width;
+    const snapH = scene ? scene.height : project.settings.height;
+    const targetsX = [0, snapW / 2, snapW];
+    const targetsY = [0, snapH / 2, snapH];
     for (const obj of project.objects) {
       if (excludeIds.has(obj.id)) continue;
       targetsX.push(obj.x, obj.x + obj.w / 2, obj.x + obj.w);

@@ -566,6 +566,140 @@
       }
     });
 
+    await test('camera releases a destroyed follow target', async () => {
+      const project = createProject('camera ghost regression');
+      project.settings.worldWidth = 2400;
+      project.settings.worldHeight = 1600;
+      project.objects.push({ id: 'runner-id', type: 'shape', name: 'Runner', scene: 'main', x: 1200, y: 700, w: 20, h: 20, layer: 1 });
+      project.variables.push({ id: 'ended-id', name: 'Ended', type: 'number', value: 0 });
+      project.scripts.onStart = 'cam.follow("Runner", 50);';
+      project.scripts.onUpdate = 'if (time > 0.05 && get("Ended") === 0) { set("Ended", 1); destroy("Runner"); }';
+      const errors = [];
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 220));
+        assert(runtime.values.get('ended-id') === 1, 'update script never destroyed the runner');
+        assert(!runtime.project.objects.some(object => object.id === 'runner-id'), 'runner survived destroy()');
+        assert(runtime.camera._target === null, 'camera still follows an object that no longer exists');
+        assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('several objects spawned in one frame keep their draw order', async () => {
+      const project = createProject('spawn order regression');
+      project.scripts.onStart = `
+        spawn("shape", { name: "First", x: 10, y: 10, layer: 5 });
+        spawn("shape", { name: "Second", x: 40, y: 10, layer: 5 });
+        spawn("shape", { name: "Third", x: 70, y: 10, layer: 5 });
+      `;
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 80));
+        const domOrder = [...runtime.world.querySelectorAll('.ui-object')]
+          .filter(node => node._gameObject).map(node => node._gameObject.name);
+        const drawOrder = runtime.orderedObjects().map(object => object.name);
+        assert(drawOrder.length === 3, `expected 3 spawned objects, got ${drawOrder.length}`);
+        assert(domOrder.join(',') === drawOrder.join(','), `DOM order ${domOrder.join(',')} does not match draw order ${drawOrder.join(',')}`);
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('variables created by set() resolve in labels and widgets', async () => {
+      const project = createProject('runtime variable regression');
+      project.variables.push({ id: 'score-id', name: 'Score', type: 'number', value: 0 });
+      project.objects.push(
+        { id: 'label-id', type: 'text', name: 'Label', scene: 'main', x: 10, y: 10, w: 200, h: 30, text: 'Hi {{Fresh}}', layer: 1 },
+        { id: 'readout-id', type: 'counter', name: 'Readout', scene: 'main', x: 10, y: 60, w: 200, h: 30, variableId: 'score-id', layer: 2 },
+      );
+      project.scripts.onStart = 'set("Fresh", 7); set("Score", 3);';
+      const errors = [];
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project), { onError: error => errors.push(String(error)) });
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 80));
+        const label = runtime.nodes.get('label-id');
+        assert(runtime.ctx().getVarByName('Fresh') === 7, 'render context did not learn the runtime variable');
+        assert(label.textContent === 'Hi 7', `label still shows "${label.textContent}" instead of the resolved value`);
+        assert(runtime.nodes.get('readout-id').textContent === '3', 'counter did not show the live value');
+        assert(errors.length === 0, errors.join('; '));
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('cost readout and counter affixes repaint after script changes', async () => {
+      const project = createProject('repaint signature regression');
+      project.variables.push({ id: 'coins-id', name: 'Coins', type: 'number', value: 0 });
+      project.objects.push(
+        { id: 'shop-id', type: 'button', name: 'Shop', scene: 'main', x: 10, y: 10, w: 120, h: 50, costVariableId: 'coins-id', costAmount: 5, layer: 1 },
+        { id: 'score-id', type: 'counter', name: 'Score', scene: 'main', x: 10, y: 80, w: 200, h: 30, variableId: 'coins-id', prefix: '', suffix: '', layer: 2 },
+      );
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 40));
+        runtime.scriptApi().setProperty('Shop', 'costAmount', 9);
+        runtime.scriptApi().setProperty('Score', 'prefix', 'Coins: ');
+        runtime.scriptApi().setProperty('Score', 'suffix', '!');
+        await new Promise(resolve => setTimeout(resolve, 60));
+        assert(runtime.nodes.get('shop-id').textContent.includes('Cost: 9'), 'button cost label stayed stale');
+        const counter = runtime.nodes.get('score-id').textContent;
+        assert(counter === 'Coins: 0!', `counter affixes stayed stale (showed "${counter}")`);
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('leaving the stage fires on unhover', async () => {
+      const project = createProject('hover leave regression');
+      project.variables.push(
+        { id: 'hovered-id', name: 'Hovered', type: 'number', value: 0 },
+        { id: 'unhovered-id', name: 'Unhovered', type: 'number', value: 0 },
+      );
+      project.objects.push({
+        id: 'pad-id', type: 'shape', name: 'Pad', scene: 'main', x: 100, y: 100, w: 100, h: 100, layer: 1,
+        codeScripts: [
+          { id: 'hover-script', name: 'Hover', hook: 'hover', code: 'set("Hovered", 1);' },
+          { id: 'unhover-script', name: 'Unhover', hook: 'unhover', code: 'set("Unhovered", 1);' },
+        ],
+      });
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        runtime.mount(el);
+        await new Promise(resolve => setTimeout(resolve, 40));
+        // convert stage coordinates to client coordinates through the stage rect
+        // (the off-screen test host may be scaled or offset)
+        const rect = runtime.stage.getBoundingClientRect();
+        const scale = rect.width / runtime.dims().width || 1;
+        runtime.stage.dispatchEvent(new window.MouseEvent('mousemove', {
+          clientX: rect.left + 150 * scale,
+          clientY: rect.top + 150 * scale,
+          bubbles: true,
+        }));
+        assert(runtime.values.get('hovered-id') === 1, 'hover hook did not fire');
+        runtime.stage.dispatchEvent(new window.MouseEvent('mouseleave'));
+        await new Promise(resolve => setTimeout(resolve, 40));
+        assert(runtime.values.get('unhovered-id') === 1, 'unhover hook did not fire when the pointer left the stage');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';
