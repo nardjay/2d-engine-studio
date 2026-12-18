@@ -7,7 +7,7 @@
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
-  <img alt="37 regression tests" src="https://img.shields.io/badge/regression%20tests-37-ffd76e?style=flat-square">
+  <img alt="52 regression tests" src="https://img.shields.io/badge/regression%20tests-52-ffd76e?style=flat-square">
 </p>
 
 <h3 align="center">A game engine that is just a folder of JavaScript.</h3>
@@ -43,7 +43,7 @@ Lua compiler and the exporter. Open any file, read it, change the engine itself.
 | ⚡ **Three ways to script** — Blocks, JavaScript and Lua, swappable per script tab | 🎥 **Camera, worlds, particles** — follow-cam with shake, worlds up to 8192×8192, pooled particles, 3D perspective |
 | 💾 **Projects that survive refresh** — IndexedDB autosave, 100 projects, JSON backup import/export | 📦 **One-file export** — the project, runtime and assets inline into a single offline `.html` |
 | 🖱️ **Mouse and touch** — the same `mouse.x/y/down` API reads fingers and pointers | 🎯 **Shape-accurate collision** — ellipses collide as circles, stars as their outline; shrink, offset or rotate any hitbox, `F2` to see them |
-| 🛠️ **Honest engineering** — 37 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
+| 🛠️ **Honest engineering** — 52 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
 | 🔍 **Nothing hidden** — no `node_modules`, no build step; open `runtime.js` and change the engine | ⌨️ **Keyboard-first** — every command has a menu entry, and the everyday ones have shortcuts (`Space`, `F2`, `Ctrl+Z`, `Ctrl+G`) |
 
 ---
@@ -154,16 +154,17 @@ pieces fit together and what a new feature touches.
 
 ## 🧪 Testing
 
-Two self-contained browser suites — no test runner, no install:
+Three self-contained browser suites — no test runner, no install:
 
 | Suite | What it covers | Run it |
 |---|---|---|
-| Runtime | Game loop, API, blocks, events, physics, camera, scenes | open [`tests/runtime-regressions.html`](tests/runtime-regressions.html) |
+| Runtime | Game loop, API, blocks, events, physics, camera, scenes, hitboxes | open [`tests/runtime-regressions.html`](tests/runtime-regressions.html) |
 | Editor | Groups, scenes, canvas repaint, Play-mode shortcuts, Events → Script | open [`tests/editor-regressions.html`](tests/editor-regressions.html) |
+| Blocks | All 135 block definitions: valid code, run in the runtime, reporters return values, palette completeness | open [`tests/blocks-regressions.html`](tests/blocks-regressions.html) |
 
 Open them through the local server (`http://127.0.0.1:8000/tests/…`): two
 Catch-the-Star tests `fetch()` a fixture and cannot run from `file://`.
-Expected result: **37 passing**.
+Expected result: **52 passing**.
 
 ---
 
@@ -195,6 +196,13 @@ The long version — including the 55-point scripting checklist — is in
 - Found a vulnerability? See [SECURITY.md](SECURITY.md) — please report privately, not in a public issue.
 
 ---
+
+## 🆕 What's new in 3.2
+
+- **Blocks grew from 103 to 135** — rotation, gravity, bounce, point-towards, spawning tagged shapes, delete-by-tag, hitbox control, "stop this script", console logging, and a generic property writer.
+- **Sharper operators** — smaller/larger of, powers, square root, sin/cos in degrees, chance %, pick random from two values, clamp.
+- **Smarter sensing** — property of an object, distance between objects, object and tag counts, mouse-over (hitbox accurate), camera x/y — plus mouse-over and chance-% conditions inside `if`.
+- **Every block is tested** — a new suite runs each statement block in the real runtime and each reporter against real objects, so a broken generator fails the tests instead of your game.
 
 ## 🆕 What's new in 3.1
 

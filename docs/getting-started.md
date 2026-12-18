@@ -90,8 +90,18 @@ to reorder, and nest blocks inside **if** / **repeat**. The **Code** tab shows t
 JavaScript your blocks generated — so Blocks teaches the real API rather than
 hiding it.
 
-Twelve categories ship: Motion, Looks, Sound, Events, Control, Operators,
-Sensing, Variables, Timer, Scene, Data, Camera. In a narrow pane the category
+Twelve categories ship — Motion, Looks, Sound, Events, Control, Operators,
+Sensing, Variables, Timer, Scene, Data, Camera — holding **135 blocks**. Recent
+additions cover rotation, gravity and bounce, "point towards", spawning shapes
+with a tag, deleting by tag, setting a hitbox, "stop this script", console
+logging, property/distance/count reporters, and mouse-over or chance-% conditions
+inside **if**.
+
+Reporters (operators and sensing) are dragged into white value fields rather than
+onto the stack; the little ▾ button next to a value field offers the same list.
+If a block stops doing what its label says, `tests/blocks-regressions.html`
+checks every definition — it runs each statement block in the real runtime and
+each reporter against real objects. In a narrow pane the category
 tabs scroll horizontally and the block canvas scrolls on its own.
 
 An empty **Every frame** script offers **Add arrow-key example** — press Play and

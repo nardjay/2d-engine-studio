@@ -70,7 +70,7 @@ Ordered by "how many games does this unblock per week of work".
 - **Everything must survive three paths**: the editor canvas, live Play, and the
   standalone export. A property wired into only one of them is a bug factory.
 - **Honest limits beat optimistic ones.** Every number on this page was measured
-  or copied from source, and each shipped release gets a browser regression suite (37 tests today).
+  or copied from source, and each shipped release gets a browser regression suite (52 tests today).
 
 The benefit of all that friction: you can open any file and change any part of the
 engine. That is not possible in a closed engine.

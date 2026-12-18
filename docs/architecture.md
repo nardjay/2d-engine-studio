@@ -171,6 +171,22 @@ so the Code tab, Play and export can never disagree. `EventsPanel.toScriptCode()
 does the same for visual events; its output is ordinary named code that can be
 copied into a script tab.
 
+The palette, the generator and the tests all read one table, `DEFS` in
+`js/editor/blocks.js`. Two read-only exports keep that honest:
+
+- `listBlocks()` — every definition with its category, shape, label, hooks and
+  field descriptors. `tests/blocks-regressions.html` walks it to prove every
+  block generates valid JavaScript, every statement block runs in the real
+  runtime, and every reporter returns a value.
+- `sampleBlock(type, project)` — a block with the same default field values the
+  palette would produce, so tests exercise the real defaults, not hand-written
+  ones.
+
+Rendered blocks carry `data-blk="<type>"`, which is how the palette test maps DOM
+back to definitions. Generated code never calls anything the runtime does not
+provide: a block's `gen()`/`snippet()` is just API text, and the suite executes
+all of it.
+
 ## Scenes, groups, folders
 
 - Scenes are records with their own size and background. At boot and on
@@ -211,7 +227,7 @@ the output uses `new Function` — a strict CSP needs `unsafe-eval`.
 | New collision shape | `hitbox.js` (`SHAPE_POINTS` + `resolveHitShape`) → `render.js` paints it automatically → `inspector.js` kind list → tests |
 | New object type | `model.js` `TYPE_DEFS` → `inspector.js` section → `render.js` builder → `runtime.js` interaction (click/hover/physics) → palette icon in `icons.js` → docs |
 | New API function | `runtime.js` `api` object **and** the destructuring list → autocomplete list in `scriptEditor.js` → `scripting-api.md` + `CHEATSHEET.md` → a regression test |
-| New block | `blocks.js` block definition + generator → category list → code editor chips |
+| New block | `blocks.js` `DEFS` entry (label + fields + `gen`/`snippet`) → `CATEGORIES` if it needs a new one → a test in `tests/blocks-regressions.html` |
 | New editor tool | the owning panel + `editor.js` wiring + a keyboard shortcut if needed |
 | New asset kind | `assets.js` import/validate → `render.js` consumer → export path |
 | Anything stored | `normalizeProject` migration, or old projects break |
@@ -225,6 +241,7 @@ render, runtime, exporter* is probably only half-wired.
 |---|---|
 | `tests/runtime-regressions.html` | API surface, blocks, events, physics, camera, scenes, hover, hitboxes, timers (29 tests) |
 | `tests/editor-regressions.html` | Groups, scene rename/duplicate, canvas repaint, Play-mode shortcuts, Events → Script, hitbox overlay (8 tests) |
+| `tests/blocks-regressions.html` | Every block definition: valid code, runs in the runtime, reporters return values, palette completeness, plus behaviour of the newest blocks (15 tests) |
 
 Suites are plain HTML files with no runner: they import the modules, mount the
 real runtime/editor into a container, and print pass/fail. Serve them over HTTP so

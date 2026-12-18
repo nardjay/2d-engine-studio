@@ -155,7 +155,19 @@ log(...)   warn(...)   error("msg")   pcall(fn)   await wait(1.5)   restart()
 ## Blocks categories
 
 Motion · Looks · Sound · Events · Control · Operators · Sensing · Variables ·
-Timer · Scene · Data · Camera.
+Timer · Scene · Data · Camera — **135 blocks** in total.
+
+Newest picks (all generate plain API calls):
+
+| Category | Blocks |
+|---|---|
+| Motion | `set rotation of … to …°` · `turn … by …°` · `move by x/y` · `set gravity` · `set bounce` · `make … point towards …` · `set <property> of … to …` |
+| Looks | `toggle visibility` · `set text color` · `send to back` · `create a <shape> … tag …` · `delete every object tagged` · `set hitbox to …` |
+| Control | `stop this script` · `log … to the console` |
+| Variables | `multiply … by …` |
+| Operators | `smaller/larger of` · `to the power` · `square root` · `sin` · `cos` (degrees) · `chance N%` · `pick random from A or B` · `keep between min and max` |
+| Sensing | `<prop> of <object>` · `distance from A to B` · `number of objects` · `number of objects tagged` · `mouse over …?` · `camera x/y` |
+| If-conditions | `mouse over <object>` · `chance N%` |
 
 Every block script shows its generated JavaScript in the **Code** tab.
 
