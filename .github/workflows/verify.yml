@@ -1,0 +1,23 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # No install step on purpose: the app has no dependencies and neither does
+      # this check. It catches syntax errors, dead import paths, missing assets
+      # and stale cache-busters — the class of bug that blanked the deployment.
+      - name: Static health check
+        run: node tools/verify.mjs
+      - name: Summary
+        run: echo "Static checks passed — open the test pages to run the browser suites."

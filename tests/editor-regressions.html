@@ -62,6 +62,56 @@
       editor.close();
     };
 
+    await test('the inspector animation filmstrip ticks frames in order', () => {
+      const editor = openEditor(project => {
+        project.assets = [
+          { id: 'run0', name: 'run0', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+          { id: 'run1', name: 'run1', kind: 'image', dataUrl: 'data:image/png;base64,AA==' },
+        ];
+        project.objects.push({ id: 'sprite-id', type: 'image', name: 'Hero', scene: 'main', x: 0, y: 0, w: 40, h: 40,
+          assetId: 'run0', frames: [], frameIndex: 0, frameFps: 8, frameLoop: true });
+      });
+      try {
+        editor.setSelection(['sprite-id']);
+        editor.inspector.render();
+        const host = editor.inspector.host;
+        const rows = [...host.querySelectorAll('.frame-row')];
+        assert(rows.length === 2, `expected two frame rows, got ${rows.length}`);
+        const sprite = editor.project.objects.find(o => o.id === 'sprite-id');
+        rows[0].querySelector('input').checked = true;
+        rows[0].querySelector('input').dispatchEvent(new Event('change'));
+        rows[1].querySelector('input').checked = true;
+        rows[1].querySelector('input').dispatchEvent(new Event('change'));
+        assert(sprite.frames.length === 2, `frames were not recorded: ${JSON.stringify(sprite.frames)}`);
+        assert(sprite.frames[0] === 'run0' && sprite.frames[1] === 'run1', 'frames must keep tick order');
+        assert(sprite.frameIndex === 0, 'changing frames should rewind to the first frame');
+      } finally {
+        cleanup(editor);
+      }
+    });
+
+    await test('pause, step and the HUD work from the play controls', async () => {
+      const editor = openEditor();
+      try {
+        editor.play(false);
+        await new Promise(r => setTimeout(r, 120));
+        assert(editor.runtime, 'play() did not start a runtime');
+        assert(editor._hud, 'the debugger HUD was not created');
+        editor.togglePauseRuntime();
+        assert(editor.runtime.paused === true, 'the pause button did not pause the runtime');
+        const before = editor.runtime.time;
+        editor.stepRuntime();
+        await new Promise(r => setTimeout(r, 120));
+        assert(editor.runtime.time > before, 'a step should advance simulated time');
+        editor.togglePauseRuntime();
+        assert(editor.runtime.paused === false, 'the pause button did not resume the runtime');
+        editor.stopRuntime();
+        assert(!editor._hud, 'the HUD should be removed when the runtime stops');
+      } finally {
+        cleanup(editor);
+      }
+    });
+
     await test('ungrouping from the group menu does not throw and keeps panels in sync', () => {
       const editor = openEditor();
       try {

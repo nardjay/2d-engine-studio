@@ -182,8 +182,81 @@ Key names: `a`–`z`, `0`–`9`, `space enter escape tab shift control alt
 arrowup arrowdown arrowleft arrowright`. Keys typed into an input field while
 editing code never reach the game.
 
-Touch works through the same three names — one pointer at a time, no multi-touch
-gestures yet.
+### Drag & multitouch
+
+```js
+// one block or one line: the object centres on the pointer while it is held
+if (dragging(self)) { self.x = mouse.x - self.w / 2; self.y = mouse.y - self.h / 2; }
+
+dragging("Crate");     // is a finger/mouse holding this object right now?
+pointerCount();        // how many pointers are down (0–10)
+pointer(0);            // { x, y, down } for the first pointer, in press order
+objectAt(mouse.x, mouse.y);   // topmost object whose hitbox contains the point
+```
+
+A press **grabs** whatever hitbox is under it and keeps the grab until release, so
+`dragging()` stays true even when the pointer slides off the object — that is what
+makes drag-and-drop feel right instead of snapping away mid-drag. Mouse, pen and
+touch all feed the same three calls; `pointerCount()` is how you tell one finger
+from two.
+
+Touch works through the same names too — `mouse.x`/`mouse.y` follow the first
+finger, and every additional finger is visible through `pointerCount()`.
+
+---
+
+## Sprite animation
+
+```js
+playAnim("Hero", 12);   // loop every frame at 12 fps
+setFrame("Hero", 0);    // jump to a frame (clamped, never throws)
+nextFrame("Hero");      // step one frame, wrapping at the end
+frameOf("Hero");        // current index
+frameCount("Hero");     // how many frames this object has
+stopAnim("Hero");       // freeze on the current frame
+```
+
+Frames are the image assets ticked in the inspector's **Animation** section, in
+tick order. With `Loop` off, an animation holds its last frame and stops itself —
+that is how one-shot effects (explosions, flashes) are built. The runtime swaps
+the `<img>` source in place, so a moving, rotating, CSS-transitioned object keeps
+its node and never flickers.
+
+## Events
+
+```js
+const off = on("wave-cleared", wave => set("Score", get("Score") + wave));
+fire("wave-cleared", 5);      // returns how many listeners ran
+off();                        // unsubscribe (also: off("wave-cleared", fn))
+```
+
+Listeners live inside the running game: they are dropped on Reset, so a replay
+starts clean. A listener that throws is reported to the error bar and does not
+stop the others. The Blocks hat **when I receive** registers a listener, and
+**send event** fires one.
+
+## Collision resolution
+
+```js
+pushApart(self, "Wall");                    // split the overlap 50 / 50
+pushApart("Player", "Wall", { solidB: true }); // Wall stays put, Player takes it all
+```
+
+Detection always told you *that* two things touched; `pushApart` moves them apart
+along the axis of least penetration and returns the applied `{ dx, dy }`. Set
+`solid: true` on an object (or pass `solidA` / `solidB`) to pin it in place.
+
+## Debugger
+
+```js
+pauseGame();   // freeze simulation (rendering, HUD and input keep working)
+resumeGame();
+isPaused();
+```
+
+In the editor the same thing is the pause button, **Shift+P**, and **F10** to step
+one frame at a time; a HUD in the Game view shows fps (or *paused*), object count,
+script count, variable count and run time.
 
 ---
 
@@ -390,6 +463,9 @@ unaffordable*) if the player is short.
 `load` · `log` · `mouse` · `moveBy` · `moveTo` · `multiply` · `nextScene` · `obj` ·
 `objects` · `other` · `pcall` · `pick` · `play` · `pointIn` · `pressed` · `previousScene` ·
 `rand` · `randInt` · `restart` · `save` · `self` · `set` · `setColor` · `setHitbox` ·
+`dragging` · `fire` · `frameCount` · `frameOf` · `isPaused` · `nextFrame` · `objectAt` ·
+`off` · `on` · `pauseGame` · `playAnim` · `pointer` · `pointerCount` · `prevFrame` · `pushApart` ·
+`resumeGame` · `setFrame` · `stopAnim` ·
 `setOpacity` · `setProperty` · `setSize` · `setText` · `setTextColor` ·
 `setVideo` · `show` · `spawn` · `subtract` · `tagged` · `time` · `timerChange` ·
 `timerReset` · `timerSet` · `timerStart` · `timerStop` · `toggleVar` ·

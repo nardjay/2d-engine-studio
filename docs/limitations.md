@@ -88,12 +88,12 @@ The list that drove the scripting system, with today's honest status.
 | 24 | Game start events | ✅ | Game → On start |
 | 25 | Game update events | ✅ | Game → On update (`dt`, `time`) |
 | 26 | Value changed events | ✅ | `changed("Var")` edge check |
-| 27 | Custom events | ⚠️ | No `fire("name")` bus — shared variables + update polling works |
+| 27 | Custom events | ✅ | `on("name", fn)` / `fire("name", value)`; listeners drop on Reset |
 | 28 | Signals | ❌ | Same gap as 27; on the roadmap |
 | 29 | Timers | ✅ | Timer objects, `timerStart/Stop/Set/Reset/Change`, `seconds` |
 | 30 | Delays | ✅ | `wait(1.5)` / `await wait(1.5)` — pauses only that script |
 | 31 | Random numbers | ✅ | `rand`, `randInt`, `chance`, `pick` |
-| 32 | Animations | ⚠️ | Code-driven (lerp with `dt`); no sprite flipbooks yet |
+| 32 | Animations | ✅ | Frame lists with `playAnim`/`setFrame` + code-driven lerps; no strip slicing |
 | 33 | Sound playback | ✅ | `play("asset")` + `beep()` synth |
 | 34 | UI manipulation | ✅ | Every object is UI: `setText/setColor/move/hide/spawn` |
 | 35 | Text manipulation | ✅ | Full JS string methods |

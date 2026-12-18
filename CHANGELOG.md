@@ -4,6 +4,54 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.5] — 2026-12-18
+
+Sprite animation, a pause/step debugger, drag and multi-touch, an event bus,
+collision resolution, and a search box over 150 blocks.
+
+### Added
+
+- **Sprite animation.** Objects carry `frames` (asset ids), `frameIndex`,
+  `frameFps`, `frameLoop` and `animPlaying`. `tickAnimations()` advances them,
+  patches the `<img>` in place and holds the last frame for one-shot animations.
+  API: `setFrame`, `nextFrame`, `prevFrame`, `playAnim`, `stopAnim`, `frameOf`,
+  `frameCount`. Inspector gets an **Animation** filmstrip (tick assets, see their
+  order and loop duration).
+- **Debugger.** `pause()` / `resume()` / `step()` plus `stats()`; pause and step
+  buttons in the play controls, `Shift+P` and `F10`, and a live HUD (fps or
+  *paused*, objects, scripts, variables, run time) in the Game view and preview.
+- **Drag & multi-touch.** Per-pointer records for mouse, pen and touch; a press
+  grabs the topmost hitbox and holds it. API: `dragging`, `pointerCount`,
+  `pointer`, `objectAt`.
+- **Event bus.** `on(name, fn)`, `off`, `fire(name, ...args)`; listeners are
+  dropped on Reset and a throwing listener is reported without stopping dispatch.
+  Blocks: **send event** stack and **when I receive** hat.
+- **Collision resolution.** `pushApart(a, b, opts)` separates a pair along the
+  axis of least penetration and respects `solid` objects.
+- **Block palette search** across every category, results tagged by category.
+- **`tools/verify.mjs`** and a GitHub Actions workflow: parses every module,
+  resolves every relative import, checks every `<script src>`/`<link href>`, looks
+  for duplicate block types and enforces the `?v=` cache-buster. No dependencies.
+
+### Changed
+
+- Blocks 135 → 150 (six animation blocks, `pause the game`, `resume the game`,
+  `game is paused?`, `send event`, `when I receive`, `drag … with the pointer`,
+  `is … being dragged?`, `number of fingers down`, `push … out of …`).
+- Docs rewritten where 3.5 changed the truth: roadmap limits and the "next" list,
+  the scripting API (animation, events, collision resolution, debugger, drag),
+  limitations checklist rows 27/32, README limits table and badges.
+
+### Fixed
+
+- **The game loop used two clocks.** It mixed the `requestAnimationFrame`
+  timestamp with `performance.now()`, so `dt` could be negative — countdown
+  timers grew instead of ticking down and update scripts ran backwards for a
+  frame. The loop now trusts the rAF timestamp only and clamps `dt` at zero.
+- **`unmount()` crashed on a runtime that never mounted**, because it cleared
+  pointer maps that only existed after `mount()`. Runtime state now lives on the
+  object, not the mount.
+
 ## [3.4] — 2026-12-18
 
 The blank GitHub Pages deployment is fixed at the source: one module URL was

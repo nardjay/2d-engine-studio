@@ -91,11 +91,11 @@ JavaScript your blocks generated — so Blocks teaches the real API rather than
 hiding it.
 
 Twelve categories ship — Motion, Looks, Sound, Events, Control, Operators,
-Sensing, Variables, Timer, Scene, Data, Camera — holding **135 blocks**. Recent
-additions cover rotation, gravity and bounce, "point towards", spawning shapes
-with a tag, deleting by tag, setting a hitbox, "stop this script", console
-logging, property/distance/count reporters, and mouse-over or chance-% conditions
-inside **if**.
+Sensing, Variables, Timer, Scene, Data, Camera — holding **150 blocks**, and a
+search box that filters all of them at once. Recent additions cover sprite frames
+(`set frame`, `next frame`, `play frames at N fps`), `pause`/`resume`, `send event`
+with a **when I receive** hat, `drag … with the pointer`, `push … out of …`, plus
+the earlier rotation, gravity, bounce, "point towards", tag and hitbox blocks.
 
 Reporters (operators and sensing) are dragged into white value fields rather than
 onto the stack; the little ▾ button next to a value field offers the same list.
