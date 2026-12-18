@@ -4,6 +4,18 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.9] — 2026-12-18
+
+### Added
+
+- **The renderer ceiling is measured, not claimed.** `benchmark.html` was run in a
+  real browser: **2,000 moving sprites (2,003 DOM nodes) = 37.1 fps** over 118 frames
+  / 3.18 s, against 0.9 ms of logic per frame. `docs/limitations.md` now carries that
+  measurement, the arithmetic behind the ~1,200-node 60 fps estimate, and why the
+  runtime HUD read 41 fps in the same run (500 ms windows, lagging on a heavy scene).
+  The "a few hundred are comfortable" bullet in the same file is now quantified
+  instead of vague.
+
 ## [3.8] — 2026-12-18
 
 `benchmark.html` shipped in 3.7 and did not always work. It does now, and the page

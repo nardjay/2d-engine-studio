@@ -34,8 +34,8 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 
 Game logic is cheap; the DOM is the ceiling. Both halves are measured, not guessed.
 
-`node tools/bench.mjs` — milliseconds per frame, Node 22, this repo's synthetic
-scenes (1500 frames after a 300-frame warm-up):
+**Logic** — `node tools/bench.mjs`, Node 22, synthetic scenes, 1,500 frames after a
+300-frame warm-up:
 
 | Work per frame | 100 bodies | 500 bodies | 2,000 bodies |
 |---|---|---|---|
@@ -43,31 +43,48 @@ scenes (1500 frames after a 300-frame warm-up):
 | collision solver, AABB broad phase (`collision.js`) | 0.063 ms | 0.198 ms | 0.859 ms |
 | particles at the 260 cap (`particles.js`) | — | — | 0.004 ms |
 
-These move by roughly ±10% run to run, and they are a laptop-class Node process, not
-your browser — treat them as an order of magnitude, and re-run the command for your
-own number.
+These move ±10% run to run and they are a laptop-class Node process, not your
+browser — treat them as an order of magnitude, or re-run the command for your number.
 
-So 2,000 bodies of *logic* cost ≈0.8 ms — about 5% of a 16.7 ms frame. The solver
-is also capped at 600 pair checks, so its cost stops growing by design.
+**Rendering** — `benchmark.html`, real browser, three-second window, page's own frame
+counter, tab in the foreground:
 
-What that table deliberately leaves out is the renderer, because it cannot be
-measured without a browser: every object is a live DOM element, and layout/paint
-is the actual ceiling. `benchmark.html` measures it on your machine — pick a
-scene (250 / 500 / 1000 / 2000 sprites, or a 40×30 tilemap = 1,200 cells), and it
-reports the frame rate it measured over three seconds — it counts its own frames,
-so a throttled background tab is reported as "no frames, keep this tab visible"
-rather than a fake zero. Numbers in this file are only ever pasted from that page,
-never estimated. `node tools/page-check.mjs` clicks through the page and fails if it
-ever goes blank again.
+| Scene | DOM nodes | Measured | Verdict |
+|---|---|---|---|
+| 2,000 moving sprites | 2,003 | **37.1 fps** (118 frames / 3.18 s) | playable, visibly short of 60 |
 
-Node counts you can predict from the source: one element per object, one element
-per *painted* tile (a 40×30 map is 1,200), one pooled div per live particle (cap
-260, dropped beyond), plus one wrapper per scene and the stage.
+That pair of tables is the whole story of this engine's ceiling: **2,000 bodies of
+simulation cost ~0.9 ms per frame; drawing the same 2,000 costs ~27 ms.** The DOM is
+roughly thirty times more expensive than the physics and the solver, which is why
+effort goes into node count rather than into optimising the loop.
+
+Two honest details from that run:
+
+- The runtime's own HUD read **41 fps** while the page counted **37.1**. The HUD
+  averages 500 ms windows and lags on a scene this heavy; the page's whole-window
+  count is the number to trust, and the HUD is for a glance during play, not for
+  benchmarks.
+- 2,000 sprites ÷ 26.9 ms ≈ 13.5 µs per node, which puts a 60 fps budget at roughly
+  **1,200 DOM nodes**. That is arithmetic from one data point, not a promise — rows
+  for 500 / 1,000 sprites and the 1,200-cell tilemap get added when someone measures
+  them. This table only ever contains pasted results.
+
+Node counts you can predict from the source: one element per object, one element per
+*painted* tile (a 40×30 map is 1,200), one pooled div per live particle (capped at 260,
+dropped beyond), plus the stage and world wrappers.
+
+Reproduce any of this:
+
+```bash
+node tools/bench.mjs          # logic, no browser
+# rendering: open benchmark.html (or benchmark.html?scene=2000) in a browser
+node tools/page-check.mjs     # proves that page still works
+```
 
 ## Rendering & runtime limits
 
-- **DOM nodes, not canvas/WebGL.** Every object is an element. A few hundred
-  moving objects are comfortable; thousands are not. Static scenes are cheap
+- **DOM nodes, not canvas/WebGL.** Every object is an element. A few hundred moving
+  objects are comfortable; **2,000 measured 37 fps** (above). Static scenes are cheap
   because the renderer diffs instead of rebuilding.
 - **Blocks are one vertical stack per hook.** There are no custom blocks, no
   loops over object lists and no nested reporter editing — a reporter has to be
