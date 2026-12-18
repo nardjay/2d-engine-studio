@@ -5,33 +5,118 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>2D Engine Studio</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=1" />
-<link rel="stylesheet" href="css/styles.css?v=34" />
+<link rel="stylesheet" href="css/styles.css?v=35" />
 </head>
 <body>
   <div id="app">
+    <!-- Something is on screen before any module loads, so a failed download
+         reads as "still loading", never as a blank white page. -->
+    <div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
+      <span class="boot-spinner" aria-hidden="true"></span>
+      <p class="boot-title">Loading 2D Engine Studio…</p>
+      <p class="boot-hint">If this never clears, the module files did not load — open the browser console.</p>
+    </div>
     <section id="dashboard" class="screen"></section>
     <section id="editor" class="screen hidden"></section>
   </div>
   <div id="runtime-overlay" class="hidden"></div>
   <div id="modal-root"></div>
   <div id="toast-root"></div>
+  <noscript>
+    <div class="boot-error" style="display:block">
+      <h2>JavaScript is switched off</h2>
+      <p>2D Engine Studio is a JavaScript application — it cannot start until scripts are enabled for this site.</p>
+    </div>
+  </noscript>
   <script>
-    // L1 fix (2026-12): over file:// browsers block ES-module imports, so the
-    // app silently never boots. This classic inline script still runs there.
-    if (location.protocol === 'file:') {
-      document.getElementById('app').innerHTML =
-        '<div style="max-width:520px;margin:18vh auto;padding:28px;font-family:Segoe UI,sans-serif;' +
-        'color:#dde4f0;background:#171c27;border:1px solid #2a3243;border-radius:12px">' +
-        '<h2 style="margin:0 0 10px">Open with the server, not the file</h2>' +
-        '<p style="line-height:1.6;margin:0 0 12px">Browsers block the app\'s ' +
-        'JavaScript modules on <code>file://</code> pages, so a double-clicked ' +
-        'index.html cannot boot.</p>' +
-        '<p style="line-height:1.6;margin:0 0 12px"><b>Fix:</b> double-click ' +
-        '<code>start.bat</code> in this folder (built-in PowerShell server, ' +
-        'nothing to install), then visit <code>http://localhost:8000</code>.</p>' +
-        '<p style="opacity:.7;margin:0">Offline docs open fine from the file: docs.html</p></div>';
-    }
+    // Classic script: it runs even when the ES modules never do.
+    // Its only job is to turn a blank page into a readable diagnosis.
+    (function () {
+      var reported = false;
+      var app = document.getElementById('app');
+
+      function panel(title, detail, tips) {
+        if (!app) return null;
+        var box = document.getElementById('boot-error');
+        if (!box) {
+          box = document.createElement('div');
+          box.id = 'boot-error';
+          box.className = 'boot-error';
+          var splash = document.getElementById('boot-splash');
+          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+          app.insertBefore(box, app.firstChild);
+        }
+        var tipHtml = (tips || []).map(function (tip) { return '<li>' + tip + '</li>'; }).join('');
+        box.innerHTML =
+          '<h2>' + title + '</h2>' +
+          '<p class="boot-detail">' + (detail || 'No details were reported.') + '</p>' +
+          (tipHtml ? '<ul class="boot-tips">' + tipHtml + '</ul>' : '') +
+          '<p class="boot-url">Page: ' + location.href + '</p>' +
+          '<button type="button" class="btn" onclick="location.reload()">Reload</button>';
+        return box;
+      }
+
+      function fail(title, detail, tips) {
+        if (reported) return;
+        reported = true;
+        console.error('[2dengine-studio] ' + title + ' — ' + detail);
+        panel(title, detail, tips);
+      }
+
+      window.__bootFail = fail;
+      window.__bootOk = function () {
+        reported = true;
+        var splash = document.getElementById('boot-splash');
+        if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+        var box = document.getElementById('boot-error');
+        if (box && box.parentNode) box.parentNode.removeChild(box);
+      };
+
+      // 1) A <script>/<link> that never arrives (404, wrong MIME, blocked).
+      window.addEventListener('error', function (event) {
+        var target = event && event.target;
+        if (target && target !== window && target.tagName === 'SCRIPT') {
+          fail('A script file did not load',
+            (target.src || '(inline script)') + ' — the browser received no usable module.',
+            ['Check the Network tab for red 404s.',
+             'If this is github.io, the site is built from the repository root — .nojekyll keeps every file verbatim.']);
+          return;
+        }
+        if (target && target !== window && target.tagName === 'LINK') {
+          fail('The stylesheet did not load', target.href || '(unknown)');
+          return;
+        }
+        if (event && event.error) fail('The studio hit an error while starting', String(event.error.message || event.error));
+      }, true);
+
+      // 2) A failed dynamic import / rejected startup promise.
+      window.addEventListener('unhandledrejection', function (event) {
+        var reason = event && event.reason;
+        fail('Startup failed', String((reason && (reason.message || reason)) || 'a promise rejected'));
+      });
+
+      // 3) Nothing rendered after ten seconds: the modules silently went nowhere.
+      window.setTimeout(function () {
+        var dash = document.getElementById('dashboard');
+        if (!reported && dash && !dash.firstElementChild) {
+          fail('The studio did not finish loading',
+            'js/main.js was requested but the dashboard never rendered.',
+            ['Open the console: a module error is printed in red.',
+             'Served from file:// ? Run start.bat and use http://localhost:8000.',
+             'Hard-reload (Ctrl+Shift+R) if this page is a stale cached copy.']);
+        }
+      }, 10000);
+
+      // 4) file:// cannot host ES modules at all — say so immediately.
+      if (location.protocol === 'file:') {
+        fail('Open with the server, not the file',
+          'Browsers block ES modules on file:// pages, so a double-clicked index.html cannot boot.',
+          ['Double-click <code>start.bat</code> (built-in PowerShell server, nothing to install).',
+           'Then visit <code>http://localhost:8000</code>.',
+           'Offline docs are fine from the file: open <code>docs.html</code>.']);
+      }
+    })();
   </script>
-  <script type="module" src="js/main.js?v=34"></script>
+  <script type="module" src="js/main.js?v=35"></script>
 </body>
 </html>

@@ -57,7 +57,25 @@ class App {
 }
 
 const app = new App();
-app.start().catch(error => console.error('[2dengine-studio] startup failed', error));
+/** The splash lives in index.html; remove it even if that page's inline
+    supervisor never ran (belt and braces — a splash that hides a working app is
+    just another blank page). */
+function finishBoot() {
+  window.__bootOk?.();
+  document.getElementById('boot-splash')?.remove();
+}
+app.start()
+  .then(finishBoot)
+  .catch(error => {
+    console.error('[2dengine-studio] startup failed', error);
+    // A blank page is never an acceptable failure report — index.html renders it.
+    document.getElementById('boot-splash')?.remove();
+    window.__bootFail?.('The studio failed to start', String((error && error.message) || error));
+    if (!window.__bootFail) document.body.insertAdjacentHTML('afterbegin',
+      '<div class="boot-error"><h2>The studio failed to start</h2><p class="boot-detail">'
+      + String((error && error.message) || error).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))
+      + '</p></div>');
+  });
 
 // Surface unexpected errors in the console without killing the app.
 window.addEventListener('error', e => console.error('[2dengine-studio]', e.error || e.message));

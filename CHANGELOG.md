@@ -4,6 +4,38 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.3] — 2026-12-18
+
+A blank white page is now impossible: the app reports its own startup failures,
+and the GitHub Pages deployment stops running files through Jekyll.
+
+### Added
+
+- **Boot splash** in `index.html` — visible before a single module downloads, so
+  a slow or failed load never looks like an empty document.
+- **Boot failure panel** — a classic inline script (it runs even when the ES
+  modules don't) that catches a `<script>`/`<link>` that never arrives, an
+  uncaught error, an unhandled rejection, a `file://` launch, and a dashboard
+  that still hasn't rendered after ten seconds. It prints the failing URL, the
+  error text, likely causes and a Reload button instead of white nothing.
+- **`.nojekyll`** — GitHub Pages serves the repository verbatim; no Liquid pass,
+  no Jekyll exclusions in the middle of a static app.
+
+### Changed
+
+- `js/main.js` removes the splash itself when startup succeeds, and renders an
+  error card if `app.start()` rejects — previously a failure was only written to
+  the console, leaving the page blank.
+- Asset versions bumped (`?v=35`) so browsers holding a cached copy of the old
+  shell fetch the new one.
+
+### Fixed
+
+- **Blank page on the GitHub Pages deployment.** `https://nardjay.github.io/2d-engine-studio/`
+  served a document whose body stayed empty: the app is a JavaScript shell, so a
+  module that fails to arrive leaves nothing on screen and nothing to debug. The
+  page now always renders either the studio or the reason it could not.
+
 ## [3.2] — 2026-12-18
 
 The Blocks palette grows from 103 to 135 blocks, and every definition is now
