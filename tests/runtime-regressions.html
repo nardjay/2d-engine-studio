@@ -573,22 +573,25 @@
       }
     });
 
-    for (const showGrid of [false, true]) {
-      await test(`editor image background remains visible with grid ${showGrid ? 'on' : 'off'}`, () => {
-        const project = imageProject(showGrid);
-        const el = host();
-        const workspace = new Workspace(el, { project, selection: [], activeScene: () => null });
-        try {
-          workspace.render();
-          const image = workspace.stage.style.backgroundImage;
-          assert(image.includes('data:image/png;base64,AA=='), 'image data URL is missing from the background');
-          assert(image.includes('linear-gradient') === showGrid, 'grid layer does not match the setting');
-        } finally {
-          workspace.destroy();
-          el.remove();
-        }
-      });
-    }
+    // Two literal tests rather than a loop: tools/verify.mjs counts test
+    // registrations to prove the docs quote the real number, so a generated test
+    // would make the count a lie.
+    const imageBackgroundTest = showGrid => () => {
+      const project = imageProject(showGrid);
+      const el = host();
+      const workspace = new Workspace(el, { project, selection: [], activeScene: () => null });
+      try {
+        workspace.render();
+        const image = workspace.stage.style.backgroundImage;
+        assert(image.includes('data:image/png;base64,AA=='), 'image data URL is missing from the background');
+        assert(image.includes('linear-gradient') === showGrid, 'grid layer does not match the setting');
+      } finally {
+        workspace.destroy();
+        el.remove();
+      }
+    };
+    await test('editor image background remains visible with the grid on', imageBackgroundTest(true));
+    await test('editor image background remains visible with the grid off', imageBackgroundTest(false));
 
     await test('runtime image backgrounds use the asset data URL and cover sizing', () => {
       const el = host();

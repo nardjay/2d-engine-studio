@@ -1,13 +1,20 @@
-import { el } from '../ui.js';
+import { el } from '../dom.js';
 import { buildObjectElement, createRenderContext, objTransform } from '../render.js';
 import { deepClone, toNumber, interpolate, uid } from '../util.js';
 import { coerceVarValue, createObject, cloneObject } from '../model.js';
 import { luaToJs } from './luac.js';
-import { hitboxOf, hitboxesOverlap, pointInHitbox, hitboxElement, hitboxColor, createHitboxSvg, describeHitbox } from '../hitboxes.js';
+import { effectiveWorld, stepPhysics } from './physics.js';
+import { overlapObjects, pushPairApart as separatePair, solveCollisions } from './collision.js';
+import { stepCamera, isOffscreen } from './camera.js';
+import { stepTimers, formatTimer } from './timers.js';
+import { advanceAnimation } from './animation.js';
+import { emitterSpecs, burstSpecs, stepParticles } from './particles.js';
+import { BreakpointSet } from './debugger.js';
+import { NUMBER_PROPS, WIDGET_TYPES, MAX_ACTIONS_PER_EVENT } from './constants.js';
+import { createScriptApi } from './api.js';
+import { hitboxOf, pointInHitbox, hitboxElement, hitboxColor, createHitboxSvg, describeHitbox } from '../hitboxes.js';
 
-const NUMBER_PROPS = new Set(['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'seconds', 'min', 'max', 'step', 'rotation', 'z', 'rotX', 'rotY', 'frameIndex', 'frameFps']);
-const MAX_ACTIONS_PER_EVENT = 200; // guard against accidental cascades
-const WIDGET_TYPES = new Set(['input', 'slider', 'toggle']);
+
 const pointInHitboxSafe = (obj, x, y) => pointInHitbox(hitboxOf(obj), x, y);
 
 /**
@@ -33,11 +40,14 @@ export class GameRuntime {
     // Conditional breakpoints (v3.6). Scripts run as compiled functions, so a
     // line breakpoint is not something this engine can honour honestly — instead
     // you give an expression and the game freezes on the frame it becomes true.
-    this._breakpoints = [];
+    this.breakpoints = new BreakpointSet({ onError: message => this.onError(message) });
     this._pointers = new Map();
     this._dragGrab = new Map();
     this.resetState();
   }
+
+  /** Backwards-compatible view of the breakpoint list (editor panel, tests). */
+  get _breakpoints() { return this.breakpoints.items; }
 
   /* ================= lifecycle ================= */
 
@@ -354,11 +364,7 @@ export class GameRuntime {
    * collisions around it. Kept one argument away, never in the way.
    */
   overlap(a, b, mode = 'shapes') {
-    if (!a || !b) return false;
-    if (mode === 'boxes') {
-      return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-    }
-    return hitboxesOverlap(hitboxOf(a), hitboxOf(b));
+    return overlapObjects(a, b, mode);
   }
 
   /* ================= hitbox debug overlay ================= */
@@ -640,23 +646,12 @@ export class GameRuntime {
    * removed — a breakpoint that re-fires every frame is a nuisance, not a tool.
    */
   addBreakpoint(expression, label) {
-    const expr = String(expression || '').trim();
-    if (!expr) return null;
-    let fn;
-    try {
-      // sloppy-mode Function so `with` is legal: variables resolve by their names
-      fn = new Function('__s', 'with (__s) { return (' + expr + '); }');
-    } catch (error) {
-      this.onError('breakpoint: ' + (error.message || error));
-      return null;
-    }
-    const bp = { id: 'bp' + (this._breakpoints.length + 1) + '-' + Date.now(), expr, label: label || expr, test: fn };
-    this._breakpoints.push(bp);
-    return bp;
+    const bp = this.breakpoints.add(expression, label);
+    return bp ? { id: bp.id, expr: bp.expr, label: bp.label } : null;
   }
 
   removeBreakpoint(id) {
-    this._breakpoints = this._breakpoints.filter(bp => bp.id !== id);
+    return this.breakpoints.remove(id);
   }
 
   /** The state a breakpoint expression can read. */
@@ -668,24 +663,12 @@ export class GameRuntime {
   }
 
   checkBreakpoints() {
-    if (!this._breakpoints.length || this.paused) return;
-    const scope = this.breakpointScope();
-    for (const bp of [...this._breakpoints]) {
-      let hit = false;
-      try { hit = !!bp.test(scope); }
-      catch (error) {
-        hit = false;
-        this.onError('breakpoint "' + bp.expr + '": ' + (error.message || error));
-        this.removeBreakpoint(bp.id);
-        continue;
-      }
-      if (hit) {
-        this._lastBreak = { id: bp.id, expr: bp.expr, label: bp.label, time: Math.round(this.time * 100) / 100 };
-        this.removeBreakpoint(bp.id);
-        this.pause();
-        return;
-      }
-    }
+    if (this.paused) return null;
+    const hit = this.breakpoints.check(this.breakpointScope());
+    if (!hit) return null;
+    this._lastBreak = { ...hit, time: Math.round(this.time * 100) / 100 };
+    this.pause();
+    return this._lastBreak;
   }
 
   countFrame(stamp) {
@@ -713,7 +696,7 @@ export class GameRuntime {
       scripts,
       values: this.values ? this.values.size : 0,
       time: Math.round(this.time * 10) / 10,
-      breakpoints: this._breakpoints.length,
+      breakpoints: this.breakpoints.size,
       lastBreak: this._lastBreak || null,
     };
   }
@@ -765,24 +748,7 @@ export class GameRuntime {
    */
   tickAnimations(dt) {
     for (const obj of this.project.objects) {
-      const frames = Array.isArray(obj.frames) ? obj.frames : [];
-      if (frames.length < 2 || !obj.animPlaying) continue;
-      if (obj._animFrame === undefined) { obj._animFrame = Math.max(0, Math.round(obj.frameIndex || 0)); obj._animClock = 0; }
-      const fps = Math.min(60, Math.max(1, toNumber(obj.frameFps, 8)));
-      obj._animClock = (obj._animClock || 0) + dt;
-      const advance = Math.floor(obj._animClock * fps);
-      if (advance < 1) continue;
-      obj._animClock -= advance / fps;
-      let next = obj._animFrame + advance;
-      if (next >= frames.length) {
-        // one-shot animations hold the last frame and stop themselves
-        if (obj.frameLoop === false) { next = frames.length - 1; obj.animPlaying = false; }
-        else next %= frames.length;
-      }
-      if (next === obj._animFrame) continue;
-      obj._animFrame = next;
-      obj.frameIndex = next;
-      this.syncFrame(obj);
+      if (advanceAnimation(obj, dt)) this.syncFrame(obj);
     }
   }
 
@@ -805,76 +771,28 @@ export class GameRuntime {
    * scan only reaches the exact hitbox test for things that are actually near.
    */
   resolveAllCollisions() {
-    const bodies = this.project.objects.filter(o =>
-      o.visible !== false && (o.collides === true || o.solid === true));
-    if (bodies.length < 2) return 0;
-    const boxes = new Map();
-    for (const o of bodies) boxes.set(o.id, hitboxOf(o).aabb);
-    const limit = 600; // a frame budget, not a physics goal — huge scenes stay responsive
-    let checked = 0, resolved = 0;
-    for (let i = 0; i < bodies.length; i++) {
-      for (let j = i + 1; j < bodies.length; j++) {
-        if (++checked > limit) break;
-        const a = bodies[i], b = bodies[j];
-        const A = boxes.get(a.id), B = boxes.get(b.id);
-        if (A.x2 <= B.x1 || B.x2 <= A.x1 || A.y2 <= B.y1 || B.y2 <= A.y1) continue;
-        if (this.pushPairApart(a, b)) {
-          resolved++;
-          // the boxes moved — refresh them so later pairs see the new positions
-          boxes.set(a.id, hitboxOf(a).aabb);
-          boxes.set(b.id, hitboxOf(b).aabb);
-        }
-      }
-    }
-    if (resolved) { this.dirty = true; this._renderOrderStale = this._renderOrderStale || false; }
-    return resolved;
+    const result = solveCollisions(this.project.objects);
+    if (result.resolved) this.dirty = true;
+    this._lastSolve = result;
+    return result.resolved;
   }
 
   /** One pair, shape-exact: returns true when something moved. */
   pushPairApart(oa, ob) {
-    if (oa === ob) return false;
-    if (!this.overlap(oa, ob, 'shapes')) return false;
-    const ha = hitboxOf(oa), hb = hitboxOf(ob);
-    const ox = (ha.aabb.x2 - ha.aabb.x1) / 2 + (hb.aabb.x2 - hb.aabb.x1) / 2 - Math.abs(ha.cx - hb.cx);
-    const oy = (ha.aabb.y2 - ha.aabb.y1) / 2 + (hb.aabb.y2 - hb.aabb.y1) / 2 - Math.abs(ha.cy - hb.cy);
-    if (ox <= 0 || oy <= 0) return false;
-    const solidA = oa.solid === true, solidB = ob.solid === true;
-    if (solidA && solidB) return false; // two walls: nothing to give
-    const shareA = solidA ? 0 : (solidB ? 1 : 0.5);
-    const shareB = solidB ? 0 : (solidA ? 1 : 0.5);
-    // dir points from b to a, so `a` moves along it and `b` against it
-    if (ox < oy) {
-      const dir = ha.cx < hb.cx ? -1 : 1;
-      oa.x = toNumber(oa.x, 0) + dir * ox * shareA;
-      ob.x = toNumber(ob.x, 0) - dir * ox * shareB;
-    } else {
-      const dir = ha.cy < hb.cy ? -1 : 1;
-      oa.y = toNumber(oa.y, 0) + dir * oy * shareA;
-      ob.y = toNumber(ob.y, 0) - dir * oy * shareB;
-    }
-    return true;
+    return separatePair(oa, ob);
   }
 
   tickTimers(dt) {
+    const { expired } = stepTimers(this.project.objects, dt);
+    // labels update in place: cheap, no rebuild, no transition loss
     for (const obj of this.project.objects) {
-      if (obj.type !== 'timer' || obj.running === false) continue;
-      let s = toNumber(obj.seconds, 0);
-      if (obj.mode === 'stopwatch') s += dt;
-      else {
-        s = Math.max(0, s - dt);
-      }
-      obj.seconds = s;
-      if (obj.mode !== 'stopwatch' && s === 0) {
-        obj.running = false;
-        this.runHookScripts(obj, 'timer');
-        this.fireEvents('timer', obj.id);
-      }
-      // Update display text in place (cheap, no rebuild, no transition loss).
-      const node = this.nodes.get(obj.id)?._timerText;
-      if (node) {
-        const t = Math.max(0, Math.ceil(toNumber(obj.seconds, 0)));
-        node.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-      }
+      if (obj.type !== 'timer') continue;
+      const label = this.nodes.get(obj.id)?._timerText;
+      if (label) label.textContent = formatTimer(obj.seconds);
+    }
+    for (const obj of expired) {
+      this.runHookScripts(obj, 'timer');
+      this.fireEvents('timer', obj.id);
     }
   }
 
@@ -884,34 +802,19 @@ export class GameRuntime {
    * so bouncing bodies got floor = 0 - h and stuck at the top of the canvas.
    */
   worldDims() {
-    const d = this.dims();
-    const s = this.project.settings || {};
-    return {
-      width: Math.max(d.width, toNumber(s.worldWidth, 0) || 0),
-      height: Math.max(d.height, toNumber(s.worldHeight, 0) || 0),
-    };
+    return effectiveWorld(this.dims(), this.project.settings || {});
   }
 
   tickPhysics(dt) {
-    const worldW = this.worldDims().width;
-    const worldH = this.worldDims().height;
-    for (const obj of this.project.objects) {
-      const g = toNumber(obj.gravity, 0) * toNumber(this.project.settings.gravityScale, 1);
-      const vx = toNumber(obj.vx, 0);
-      const vy = toNumber(obj.vy, 0);
-      if (!g && !vx && !vy) continue;
-      obj.vy = vy + g * dt;
-      obj.x = toNumber(obj.x, 0) + obj.vx * dt;
-      obj.y = toNumber(obj.y, 0) + obj.vy * dt;
-      if (obj.bounce) {
-        const floor = worldH - obj.h, right = worldW - obj.w;
-        if (obj.y >= floor) { obj.y = floor; if (obj.vy > 0) obj.vy = -obj.vy * 0.62; if (Math.abs(obj.vy) < 25) obj.vy = 0; }
-        if (obj.y <= 0 && obj.vy < 0) { obj.y = 0; obj.vy = -obj.vy * 0.62; }
-        if (obj.x >= right) { obj.x = right; obj.vx = -obj.vx * 0.8; }
-        if (obj.x <= 0 && obj.vx < 0) { obj.x = 0; obj.vx = -obj.vx * 0.8; }
-      }
-      this.dirty = true;
-    }
+    const world = this.worldDims();
+    const moved = stepPhysics(this.project.objects, {
+      dt,
+      worldWidth: world.width,
+      worldHeight: world.height,
+      gravityScale: this.project.settings.gravityScale,
+    });
+    if (moved) this.dirty = true;
+    return moved;
   }
 
   /* ================= camera ================= */
@@ -920,46 +823,29 @@ export class GameRuntime {
   tickCamera(dt) {
     const cam = this.camera;
     if (!cam) return;
-    if (cam._target) {
-      const t = typeof cam._target === 'object' ? cam._target : this.objIndex().get(cam._target);
-      // A destroyed object is gone from project.objects but the camera used to
-      // keep following the detached copy forever (the `__gone` flag was read
-      // here but never set). Release it instead of staring at a ghost.
-      if (!t || t.__gone || !this.objIndex().has(t.id)) {
-        cam._target = null;
-      } else {
-        const dv = this.dims();
-        const vw = dv.width, vh = dv.height;
-        const tx = t.x + t.w / 2 - vw / 2, ty = t.y + t.h / 2 - vh / 2;
-        const k = Math.min(1, (cam._smooth || 5) * dt);
-        cam.x += (tx - cam.x) * k;
-        cam.y += (ty - cam.y) * k;
-      }
+    // A destroyed object is gone from project.objects; release the camera instead
+    // of staring at a ghost (the `__gone` flag was read here but never set).
+    if (cam._target && !this.objIndex().has(typeof cam._target === 'object' ? cam._target.id : cam._target)) {
+      cam._target = null;
     }
-    // clamp to world bounds (when world is bigger than the view)
-    const d = this.dims();
-    const world = this.worldDims();
-    const ww = world.width;
-    const wh = world.height;
-    cam.x = Math.max(0, Math.min(cam.x, Math.max(0, ww - d.width)));
-    cam.y = Math.max(0, Math.min(cam.y, Math.max(0, wh - d.height)));
-    // shake: decaying random offset, purely visual (doesn't move game state)
-    cam.shake = Math.max(0, cam.shake - dt * 30);
-    const sx = cam.shake ? (Math.random() * 2 - 1) * cam.shake : 0;
-    const sy = cam.shake ? (Math.random() * 2 - 1) * cam.shake : 0;
+    const target = cam._target && typeof cam._target === 'object' ? cam._target
+      : (cam._target ? this.objIndex().get(cam._target) : null);
+    const { shakeX: sx, shakeY: sy } = stepCamera(cam, {
+      dt, target, view: this.dims(), world: this.worldDims(),
+    });
     if (this.world) this.world.style.transform = `translate3d(${Math.round(-cam.x + sx)}px, ${Math.round(-cam.y + sy)}px, 0)`;
     this._camVisual = { x: cam.x - sx, y: cam.y - sy };
     // viewport culling: hide nodes fully outside the camera view (skip layout/paint).
     if (cam._cull !== false) {
-      const { width: vw, height: vh } = this.dims();
+      const view = this.dims();
       const vx = cam.x - sx, vy = cam.y - sy;
+      const box = { x: vx, y: vy, width: view.width, height: view.height };
       for (const o of this.project.objects) {
         if (o.type === 'trigger') continue;
         const node = this.nodes.get(o.id);
         if (!node) continue;
         if (o.visible === false) continue; // script-hidden stays hidden
-        const off = o.x + o.w < vx - 60 || o.x > vx + vw + 60 || o.y + o.h < vy - 60 || o.y > vy + vh + 60;
-        const v = off ? 'hidden' : '';
+        const v = isOffscreen(o, box) ? 'hidden' : '';
         if (node._cv !== v) { node._cv = v; node.style.visibility = v; }
       }
     }
@@ -1017,54 +903,22 @@ export class GameRuntime {
   }
 
   emitBurst(x, y, count = 12, opts = {}) {
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + Math.random() * 0.6;
-      const sp = opts.speed ?? 120;
-      this.spawnParticle(x, y, {
-        ...opts,
-        vx: Math.cos(a) * sp * (0.5 + Math.random()),
-        vy: Math.sin(a) * sp * (0.5 + Math.random()),
-      });
+    for (const spec of burstSpecs(x, y, count, opts)) {
+      this.spawnParticle(spec.x, spec.y, spec);
     }
   }
 
   tickEmitters(dt) {
     for (const e of this.project.objects) {
-      if (e.type !== 'emitter' || e.running === false || e.visible === false) continue;
-      e._acc = (e._acc || 0) + dt * toNumber(e.rate, 20);
-      while (e._acc >= 1) {
-        e._acc -= 1;
-        const ang = (toNumber(e.angle, -90) * Math.PI) / 180;
-        const spread = (toNumber(e.spread, 40) * Math.PI) / 180;
-        const a = ang + (Math.random() * 2 - 1) * spread / 2;
-        const sp = toNumber(e.speed, 90) * (0.6 + Math.random() * 0.8);
-        const colors = String(e.colors || '#ffd76e,#ff9e6b').split(',');
-        this.spawnParticle(e.x + e.w / 2, e.y + e.h / 2, {
-          vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-          life: toNumber(e.life, 0.8), size: toNumber(e.size, 6),
-          gravity: toNumber(e.gravity, 200),
-          color: colors[Math.floor(Math.random() * colors.length)].trim(),
-        });
-      }
+      for (const spec of emitterSpecs(e, dt)) this.spawnParticle(spec.x, spec.y, spec);
     }
   }
 
   tickParticles(dt) {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.life += dt;
-      if (p.life >= p.max) {
-        p.node.remove();
-        (this._freeParticles = this._freeParticles || []).push(p.node);
-        this.particles.splice(i, 1);
-        continue;
-      }
-      p.vy += p.gravity * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.node.style.transform = `translate3d(${p.x | 0}px, ${p.y | 0}px, 0)`;
-      p.node.style.opacity = (1 - p.life / p.max).toFixed(2);
-    }
+    stepParticles(this.particles, dt, p => {
+      p.node.remove();
+      (this._freeParticles = this._freeParticles || []).push(p.node);
+    });
   }
 
   changed(name) {
@@ -1541,415 +1395,7 @@ ${body}
   }
 
   scriptApi(selfObj, extra = {}) {
-    const project = this.project;
-    const runtime = this;
-    const findVar = key => {
-      const v = project.variables.find(x => x.id === key || x.name === key);
-      if (!v) throw new Error(`Unknown variable: ${key}`);
-      return v;
-    };
-    const markDirty = () => { runtime.dirty = true; };
-    const live = o => new Proxy(o, {
-      set(target, prop, value) {
-        target[prop] = NUMBER_PROPS.has(prop) ? toNumber(value, target[prop]) : value;
-        if (prop === 'text') runtime.textOverrides.set(target.id, value);
-        if (prop === 'name') runtime._objMapStale = true; // renames must re-index obj() lookups
-        if (prop === 'layer') runtime._renderOrderStale = true;
-        markDirty();
-        return true;
-      },
-    });
-    const api = {
-      get: key => runtime.values.get(findVar(key).id),
-      set: (key, value) => {
-        let v = project.variables.find(x => x.id === key || x.name === key);
-        if (!v) { // code-first flow: set() creates the variable on the fly
-          v = { id: uid('var'), name: String(key), type: typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : 'text', value: null };
-          project.variables.push(v);
-          // the render context caches name → variable maps; without a rebuild
-          // {{NewVar}} in any label stayed a literal token and vars() missed it
-          runtime._renderContext = createRenderContext(runtime.project, { values: runtime.values });
-        }
-        runtime.values.set(v.id, coerceVarValue(value, v.type));
-        markDirty();
-      },
-      add: (key, n) => { api.set(key, toNumber(api.get(key), 0) + toNumber(n, 0)); return api.get(key); },
-      subtract: (key, n) => api.set(key, toNumber(api.get(key), 0) - toNumber(n, 0)),
-      multiply: (key, n) => api.set(key, toNumber(api.get(key), 0) * toNumber(n, 0)),
-      increase: (key, n = 1) => api.add(key, n),
-      decrease: (key, n = 1) => api.subtract(key, n),
-      toggleVar: key => { const v = findVar(key); api.set(key, !(runtime.values.get(v.id) === true)); },
-      objIndex: () => this.objIndex(),
-      obj: sel => {
-        const key = sel && typeof sel === 'object' ? sel.id : sel;
-        const o = this.objIndex().get(key);
-        if (!o) throw new Error(`Unknown object: ${sel}`);
-        return live(o);
-      },
-      tagged: tag => project.objects.filter(o => (o.tags || []).includes(tag)).map(live),
-      objects: () => project.objects.map(live),
-      // --- object control ---
-      hide: sel => { api.obj(sel).visible = false; },
-      show: sel => { api.obj(sel).visible = true; },
-      toggleVisible: sel => { const o = api.obj(sel); o.visible = !(o.visible !== false); },
-      setText: (sel, t) => { api.obj(sel).text = String(t); },
-      moveTo: (sel, x, y) => { const o = api.obj(sel); o.x = x; o.y = y; markDirty(); },
-      moveBy: (sel, dx, dy) => { const o = api.obj(sel); o.x = toNumber(o.x, 0) + dx; o.y = toNumber(o.y, 0) + dy; markDirty(); },
-      setSize: (sel, w, h) => { const o = api.obj(sel); o.w = w; o.h = h; markDirty(); },
-      setProperty: (sel, prop, value) => { api.obj(sel)[prop] = value; },
-      setColor: (sel, css) => { api.obj(sel).bg = css; markDirty(); },
-      setTextColor: (sel, css) => { api.obj(sel).color = css; markDirty(); },
-      setVideo: (sel, src) => { api.obj(sel).videoSrc = String(src ?? ''); markDirty(); },
-      setOpacity: (sel, v) => { api.obj(sel).opacity = Math.max(0, Math.min(1, v)); markDirty(); },
-      bring: (sel, front = true) => {
-        const o = api.obj(sel);
-        const max = Math.max(...project.objects.map(x => x.layer || 0), 0);
-        const min = Math.min(...project.objects.map(x => x.layer || 0), 0);
-        o.layer = front ? max + 1 : min - 1;
-        runtime._renderOrderStale = true;
-        markDirty();
-      },
-      spawn: (type, opts = {}) => {
-        const obj = createObject(type, project, opts);
-        if (obj.scene === 'main' && !opts.scene && runtime._scene) obj.scene = runtime._scene;
-        project.objects.push(obj);
-        runtime._objMapStale = true;
-        runtime._renderOrderStale = true;
-        runtime._hoverObjects = project.objects.filter(o =>
-          o.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim()));
-        markDirty();
-        return live(obj);
-      },
-      /** Create an instance of a prefab by name (templates live in project.prefabs). */
-      spawnPrefab: (name, opts = {}) => {
-        const prefabs = project.prefabs || [];
-        const prefab = prefabs.find(pf => pf.name === name) || prefabs.find(pf => pf.id === name);
-        if (!prefab) throw new Error(`Unknown prefab: ${name}`);
-        const obj = createObject(prefab.template.type, project, {});
-        const keepId = obj.id;
-        Object.assign(obj, deepClone(prefab.template));
-        obj.id = keepId; // every instance needs its own identity
-        obj.prefabId = prefab.id;
-        obj.codeScripts = (obj.codeScripts || []).map(sc => ({ ...sc, id: uid('scr'), _broken: false }));
-        if (opts.x !== undefined) obj.x = toNumber(opts.x, obj.x);
-        if (opts.y !== undefined) obj.y = toNumber(opts.y, obj.y);
-        if (opts.name) obj.name = String(opts.name);
-        if (opts.tags) obj.tags = String(opts.tags).split(',').map(t => t.trim()).filter(Boolean);
-        if (obj.scene === 'main' && !opts.scene && runtime._scene) obj.scene = runtime._scene;
-        project.objects.push(obj);
-        runtime._objMapStale = true;
-        runtime._renderOrderStale = true;
-        runtime._hoverObjects = project.objects.filter(o =>
-          o.codeScripts?.some(sc => (sc.hook === 'hover' || sc.hook === 'unhover') && sc.code?.trim()));
-        markDirty();
-        return live(obj);
-      },
-      destroy: sel => {
-        const o = typeof sel === 'object' && sel.id ? project.objects.find(x => x.id === sel.id) : api.obj(sel);
-        if (!o) return;
-        o.__gone = true; // live handles (camera target, `other`) can tell it is gone
-        o.visible = false;
-        if (runtime.camera?._target && runtime.camera._target.id === o.id) runtime.camera._target = null;
-        if (runtime._hoverId === o.id) runtime._hoverId = null;
-        project.objects = project.objects.filter(x => x.id !== o.id);
-        runtime._objMapStale = true;
-        runtime._renderOrderStale = true;
-        runtime._hoverObjects = project.objects.filter(x =>
-          x.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim()));
-        markDirty();
-      },
-      // --- timer control ---
-      timerStart: sel => { api.obj(sel).running = true; markDirty(); },
-      timerStop: sel => { api.obj(sel).running = false; markDirty(); },
-      timerSet: (sel, seconds) => {
-        const o = api.obj(sel);
-        o.seconds = toNumber(seconds, 0);
-        o._initialSeconds = o.mode === 'stopwatch' ? 0 : o.seconds;
-        markDirty();
-      },
-      timerReset: sel => {
-        const o = api.obj(sel);
-        o.seconds = toNumber(o._initialSeconds, o.mode === 'stopwatch' ? 0 : o.seconds);
-        o.running = false;
-        markDirty();
-      },
-      timerChange: (sel, seconds) => {
-        const o = api.obj(sel);
-        o.seconds = Math.max(0, toNumber(o.seconds, 0) + toNumber(seconds, 0));
-        markDirty();
-      },
-      // --- audio & misc ---
-      beep: (freq = 440, ms = 80) => runtime.beep(freq, ms),
-      wait: sec => runtime.wait(sec),
-      vars: () => Object.fromEntries(project.variables.map(v => [v.name, runtime.values.get(v.id)])),
-      rand: (min, max) => min + Math.random() * (max - min),
-      randInt: (min, max) => Math.floor(min + Math.random() * (max - min + 1)),
-      chance: p => Math.random() < p,
-      pick: arr => arr[Math.floor(Math.random() * arr.length)],
-      clamp: (v, min, max) => Math.min(max, Math.max(min, v)),
-      key: name => runtime._keys.has(String(name).toLowerCase()),
-      pressed: name => runtime._pressed.has(String(name).toLowerCase()),
-      mouse: runtime.mouse,
-      // --- this round's upgrades ---
-      changed: name => runtime.changed(name),
-      clone: sel => {
-        const o = api.obj(sel);
-        if (!o) return null;
-        const copy = cloneObject(project.objects.find(x => x.id === o.id) || o, project);
-        runtime._objMapStale = true;
-        runtime._renderOrderStale = true;
-        runtime._hoverObjects = project.objects.filter(x =>
-          x.codeScripts?.some(s => (s.hook === 'hover' || s.hook === 'unhover') && s.code?.trim()));
-        markDirty();
-        return live(copy);
-      },
-      touching: (a, b, mode) => {
-        const oa = api.obj(a), ob = api.obj(b);
-        if (!oa || !ob) return false;
-        return runtime.overlap(oa, ob, mode === 'boxes' ? 'boxes' : 'shapes');
-      },
-      /** Read the resolved hitbox (shape, size, offset, rotation, outline). */
-      hitbox: sel => describeHitbox(hitboxOf(api.obj(sel))),
-      /** Point-in-object against the hitbox, not the bounding box. */
-      pointIn: (sel, x, y) => pointInHitbox(hitboxOf(api.obj(sel)), toNumber(x, 0), toNumber(y, 0)),
-      /** Override the hitbox at runtime: { shape, w, h, offsetX, offsetY, rotate }. */
-      setHitbox: (sel, opts = {}) => {
-        const o = api.obj(sel);
-        if (!o) return null;
-        if (['auto', 'box', 'circle', 'polygon'].includes(opts.shape)) o.hitShape = opts.shape;
-        if (opts.w !== undefined) o.hitW = Math.max(0, toNumber(opts.w, 0));
-        if (opts.h !== undefined) o.hitH = Math.max(0, toNumber(opts.h, 0));
-        if (opts.offsetX !== undefined) o.hitOffsetX = toNumber(opts.offsetX, 0);
-        if (opts.offsetY !== undefined) o.hitOffsetY = toNumber(opts.offsetY, 0);
-        if (opts.rotate !== undefined) o.hitboxRotate = opts.rotate === true;
-        markDirty();
-        return describeHitbox(hitboxOf(o));
-      },
-      /* --- sprite animation (v3.5) --- */
-      /** Jump to a frame; out-of-range values clamp, so `setFrame(self, 99)` is safe. */
-      setFrame: (sel, index) => {
-        const o = api.obj(sel);
-        if (!o) return 0;
-        const frames = Array.isArray(o.frames) ? o.frames : [];
-        const last = Math.max(0, frames.length - 1);
-        const next = Math.min(last, Math.max(0, Math.round(toNumber(index, 0))));
-        o.frameIndex = next;
-        o._animFrame = next;
-        o._animClock = 0;
-        runtime.syncFrame(o);
-        markDirty();
-        return next;
-      },
-      /** Step one frame, wrapping (or holding the last frame when frameLoop is off). */
-      nextFrame: sel => {
-        const o = api.obj(sel);
-        if (!o) return 0;
-        const frames = Array.isArray(o.frames) ? o.frames : [];
-        if (frames.length < 2) return Math.max(0, Math.round(o.frameIndex || 0));
-        const last = frames.length - 1;
-        let next = Math.max(0, Math.round(o.frameIndex || 0)) + 1;
-        if (next > last) next = o.frameLoop === false ? last : 0;
-        o.frameIndex = next;
-        o._animFrame = next;
-        o._animClock = 0;
-        runtime.syncFrame(o);
-        markDirty();
-        return next;
-      },
-      prevFrame: sel => {
-        const o = api.obj(sel);
-        if (!o) return 0;
-        const frames = Array.isArray(o.frames) ? o.frames : [];
-        if (frames.length < 2) return Math.max(0, Math.round(o.frameIndex || 0));
-        const last = frames.length - 1;
-        let next = Math.max(0, Math.round(o.frameIndex || 0)) - 1;
-        if (next < 0) next = o.frameLoop === false ? 0 : last;
-        o.frameIndex = next;
-        o._animFrame = next;
-        o._animClock = 0;
-        runtime.syncFrame(o);
-        markDirty();
-        return next;
-      },
-      /** Start looping through the object's frames at `fps` (default: the object's own). */
-      playAnim: (sel, fps) => {
-        const o = api.obj(sel);
-        if (!o) return false;
-        const frames = Array.isArray(o.frames) ? o.frames : [];
-        if (frames.length < 2) return false; // nothing to animate — say so instead of pretending
-        if (fps !== undefined) o.frameFps = Math.min(60, Math.max(1, toNumber(fps, o.frameFps || 8)));
-        o.animPlaying = true;
-        o._animClock = 0;
-        o._animFrame = Math.max(0, Math.round(o.frameIndex || 0));
-        runtime.syncFrame(o);
-        markDirty();
-        return true;
-      },
-      stopAnim: sel => { const o = api.obj(sel); if (o) { o.animPlaying = false; markDirty(); } },
-      /** Current frame index / frame count — reporters for scripts and tests. */
-      frameOf: sel => { const o = api.obj(sel); return o ? Math.max(0, Math.round(o.frameIndex || 0)) : 0; },
-      frameCount: sel => { const o = api.obj(sel); return o && Array.isArray(o.frames) ? o.frames.length : 0; },
-      /* --- tilemaps (v3.6) --- */
-      /** Paint one cell at runtime (doors, switches, crumbling floors). -1 clears it. */
-      setTile: (sel, col, row, tile) => {
-        const o = api.obj(sel);
-        if (!o || o.type !== 'tilemap') return false;
-        const cols = Math.max(1, o.cols || 1), rows = Math.max(1, o.rows || 1);
-        const cx = Math.round(toNumber(col, 0)), cy = Math.round(toNumber(row, 0));
-        if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return false;
-        const index = cy * cols + cx;
-        if (!Array.isArray(o.tiles)) o.tiles = new Array(cols * rows).fill('');
-        const next = tile === -1 || tile === null || tile === undefined ? '' : String(Math.round(toNumber(tile, 0)));
-        if (o.tiles[index] === next) return false;
-        o.tiles[index] = next;
-        markDirty();
-        return true;
-      },
-      /** Tile index at a cell ('' when empty, null when out of bounds). */
-      tileAt: (sel, col, row) => {
-        const o = api.obj(sel);
-        if (!o || o.type !== 'tilemap') return null;
-        const cols = Math.max(1, o.cols || 1), rows = Math.max(1, o.rows || 1);
-        const cx = Math.round(toNumber(col, 0)), cy = Math.round(toNumber(row, 0));
-        if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return null;
-        const value = (o.tiles || [])[cy * cols + cx];
-        return value === undefined || value === null ? '' : value;
-      },
-      /* --- collision resolution (v3.5) --- */
-      /**
-       * Push two overlapping objects apart along the axis of least penetration.
-       * Detection only ever told you two things touched; this moves them.
-       * `solid` (on either object) pins it: only the other one moves.
-       * Returns { dx, dy } actually applied, or null when nothing overlapped.
-       */
-      pushApart: (a, b, opts = {}) => {
-        const oa = api.obj(a), ob = api.obj(b);
-        if (!oa || !ob || oa === ob) return null;
-        if (!runtime.overlap(oa, ob, opts.mode === 'boxes' ? 'boxes' : 'shapes')) return null;
-        const ha = hitboxOf(oa), hb = hitboxOf(ob);
-        const ox = (ha.aabb.x2 - ha.aabb.x1) / 2 + (hb.aabb.x2 - hb.aabb.x1) / 2
-          - Math.abs(ha.cx - hb.cx);
-        const oy = (ha.aabb.y2 - ha.aabb.y1) / 2 + (hb.aabb.y2 - hb.aabb.y1) / 2
-          - Math.abs(ha.cy - hb.cy);
-        const strength = Math.max(0, toNumber(opts.strength, 1));
-        const solidA = opts.solidA === true || oa.solid === true;
-        const solidB = opts.solidB === true || ob.solid === true;
-        const shareA = solidA ? 0 : (solidB ? 1 : 0.5);
-        const shareB = solidB ? 0 : (solidA ? 1 : 0.5);
-        let dx = 0, dy = 0;
-        if (ox < oy) {
-          const dir = ha.cx < hb.cx ? -1 : 1; // move a away from b on x
-          dx = dir * ox * strength;
-          oa.x = toNumber(oa.x, 0) + dx * shareA;
-          ob.x = toNumber(ob.x, 0) - dx * shareB;
-        } else {
-          const dir = ha.cy < hb.cy ? -1 : 1;
-          dy = dir * oy * strength;
-          oa.y = toNumber(oa.y, 0) + dy * shareA;
-          ob.y = toNumber(ob.y, 0) - dy * shareB;
-        }
-        markDirty();
-        return { dx: dx * (shareA || shareB), dy: dy * (shareA || shareB) };
-      },
-      /** Run the solver now (returns how many pairs were separated). */
-      resolveCollisions: () => runtime.resolveAllCollisions(),
-      /** Turn automatic collision resolution on/off for one object at runtime. */
-      setSolid: (sel, isSolid = true) => {
-        const o = api.obj(sel);
-        if (!o) return false;
-        o.solid = isSolid === true;
-        if (o.solid) o.collides = true;
-        markDirty();
-        return o.solid;
-      },
-      /* --- event bus (v3.5) --- */
-      /** Listen for fire(name, value): returns an unsubscribe function. */
-      on: (name, fn) => {
-        const key = String(name ?? '');
-        if (typeof fn !== 'function') return () => {};
-        if (!runtime._listeners.has(key)) runtime._listeners.set(key, new Set());
-        runtime._listeners.get(key).add(fn);
-        return () => { const set = runtime._listeners.get(key); if (set) set.delete(fn); };
-      },
-      off: (name, fn) => {
-        const set = runtime._listeners.get(String(name ?? ''));
-        if (set) set.delete(fn);
-      },
-      /** Broadcast to every listener; a throwing listener is reported, not fatal. */
-      fire: (name, ...args) => {
-        const set = runtime._listeners.get(String(name ?? ''));
-        if (!set || !set.size) return 0;
-        let called = 0;
-        for (const fn of [...set]) {
-          called++;
-          try { fn(...args); }
-          catch (err) { runtime.onError(`event "${name}": ${err && err.message ? err.message : err}`); }
-        }
-        return called;
-      },
-      /* --- drag & multitouch (v3.5) --- */
-      /** True while a finger/mouse holds this object (the press must start on its hitbox). */
-      dragging: sel => runtime.isDragging(api.obj(sel)),
-      pointerCount: () => runtime.pointerCount(),
-      /** Position of finger `index` (0-based, in press order) — { x, y, down }. */
-      pointer: (index = 0) => {
-        const list = [...runtime._pointers.values()].filter(p => p.down);
-        const p = list[Math.max(0, Math.min(list.length - 1, Math.round(index)))];
-        return p ? { x: p.x, y: p.y, down: true } : { x: runtime.mouse.x, y: runtime.mouse.y, down: false };
-      },
-      /** Topmost object under a point, or null — the hitbox-exact pick. */
-      objectAt: (x, y) => {
-        const o = runtime.objectAt(toNumber(x, 0), toNumber(y, 0));
-        return o ? live(o) : null;
-      },
-      /* --- debugger hooks, also usable from game code (cutscenes, menus) --- */
-      pauseGame: () => runtime.pause(),
-      resumeGame: () => runtime.resume(),
-      isPaused: () => runtime.paused,
-      gotoScene: name => runtime.gotoScene(name),
-      currentScene: () => runtime._scene,
-      nextScene: () => runtime.goToRelativeScene(1),
-      previousScene: () => runtime.goToRelativeScene(-1),
-      restart: () => runtime.reset(), // replay from On start (generic, for game-over "press space")
-      // --- camera & particles ---
-      cam: {
-        follow: (target, smooth = 5) => { runtime.camera._target = typeof target === 'string' ? api.obj(target) : target; runtime.camera._smooth = smooth; },
-        unfollow: () => { runtime.camera._target = null; },
-        moveTo: (x, y) => { runtime.camera.x = x; runtime.camera.y = y; },
-        shake: (mag = 8) => { runtime.camera.shake = Math.max(runtime.camera.shake || 0, mag); },
-        persp: (d = 800) => {
-          runtime.camera._persp = toNumber(d, 800);
-          if (runtime.world) {
-            runtime.world.style.perspective = runtime.camera._persp + 'px';
-            runtime.world.style.transformStyle = 'preserve-3d';
-          }
-        },
-        get x() { return runtime.camera.x; },
-        set x(v) { runtime.camera.x = v; },
-        get y() { return runtime.camera.y; },
-        set y(v) { runtime.camera.y = v; },
-      },
-      emit: (x, y, count = 12, opts = {}) => runtime.emitBurst(x, y, count, opts),
-      view: () => ({ width: runtime.dims().width, height: runtime.dims().height, scenes: (project.scenes || []).map(s2 => s2.name), scene: runtime._scene || 'main',
-        worldWidth: runtime.worldDims().width,
-        worldHeight: runtime.worldDims().height }),
-      save: (slot, data) => runtime.saveData(slot, data),
-      load: slot => runtime.loadData(slot),
-      hasSave: slot => runtime.hasData(slot),
-      clearSave: slot => runtime.clearData(slot),
-      play: (name, vol = 1) => runtime.playAsset(name, vol),
-      log: (...args) => console.log('[game]', ...args),
-      warn: (...args) => console.warn('[game]', ...args),
-      error: msg => { throw new Error(String(msg)); },
-      pcall: fn => { try { return [true, fn()]; } catch (err) { return [false, err]; } },
-      len: x => (x && x.length) || 0,
-      self: selfObj ? live(selfObj) : null,
-      other: extra.other, // set in On enter / On exit hooks: the object that crossed the trigger
-      cancel: extra.cancel || (() => {}),
-      dt: extra.dt ?? 0,
-      time: extra.time ?? this.time,
-    };
-    return api;
+    return createScriptApi(this, selfObj, extra);
   }
 }
 

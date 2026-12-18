@@ -4,6 +4,62 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.7] — 2026-12-18
+
+A review scored the project 8.2/10 and named three things: a 2,000-line runtime,
+documentation that drifts, and a performance ceiling with no measurement behind it.
+This release is those three.
+
+### Changed
+
+- **`js/runtime/runtime.js` split into subsystems: 1,959 lines → 1,405 (−28%).**
+  `physics.js` (integration, bounce, world size), `collision.js` (the solver, pair
+  separation, overlap), `camera.js` (follow, clamp, shake, culling margin),
+  `timers.js`, `animation.js`, `particles.js`, `debugger.js` (`BreakpointSet`),
+  `api.js` (the ~420-line script surface: `self`, `obj()`, `set()`, `tween`, camera,
+  storage, audio) and `constants.js` are plain modules with explicit parameters —
+  no `this`, no DOM in the pure ones. `GameRuntime` stays the orchestrator: mount,
+  loop, scenes, events, public API. `runtime._breakpoints` still works (a getter
+  over the new set), so the editor panel and the existing tests were untouched.
+
+### Added
+
+- **`tests/subsystems-regressions.html`** — 15 tests that import the subsystems
+  *without* a `GameRuntime`, so a failure points at the module instead of the loop.
+- **`tools/bench.mjs`** — milliseconds per frame for physics, solver and particles
+  at 100 / 500 / 2,000 bodies, with the measured numbers written into
+  `docs/limitations.md`.
+- **`benchmark.html`** — the renderer half: 250–2,000 sprites or a 1,200-cell
+  tilemap, FPS read from the runtime after three seconds, so the DOM ceiling is a
+  measurement anyone can repeat.
+- **`tests/` grew a fourth suite** (15 tests) and `tools/run-suites.mjs` runs it
+  with the rest: 39 runtime, 12 editor, 15 blocks, 15 subsystems = 81.
+- **`js/dom.js`** — the hyperscript `el` helper had two copies (editor + exporter
+  shim); one module now, re-exported by `ui.js` so nothing else moved.
+
+### Fixed
+
+- **Documentation could drift and CI could not see it.** `tools/verify.mjs` now
+  computes the real block count, test count, module list and version from the code
+  and fails when `README.md`, `docs/getting-started.md`, `docs/CHEATSHEET.md`,
+  `docs/roadmap.md` or `diagnostics.html` disagree. It found five stale numbers on
+  its first run: "52 regression tests" (really 66), "150 blocks" (really 153),
+  "no automatic sprite-sheet slicing" (shipped in 3.6), "61 tests: 36 runtime, 10
+  editor" (really 81 / 39 / 12), and a roadmap limits row that still said strips
+  were not sliced.
+- **`diagnostics.html` only checked 20 of the 32 modules.** It now lists every
+  file under `js/`, and `verify.mjs` fails when a new module is not added to it.
+- **A loop-generated test made the test count uncountable.** The two grid-background
+  cases are now literal `await test(` calls, so the number in the docs is the number
+  the suite runs (81).
+- **The exporter carried its own copy of `el`.** `js/exporter.js` inlined a
+  hand-written DOM shim instead of the real helper, so the two could drift — and
+  the split would have left the export without `physics.js` at all. `el` now lives
+  in `js/dom.js` (re-exported by `ui.js`), the exporter inlines the real file, and
+  `verify.mjs` walks the runtime's import graph and fails if any module the
+  standalone export needs is not inlined. Verified by building an export that boots
+  in jsdom: 3 objects, 2 tile cells, `onStart` ran, no errors.
+
 ## [3.6] — 2026-12-18
 
 The five things 3.5 listed as not done: tilemaps, sheet slicing, conditional

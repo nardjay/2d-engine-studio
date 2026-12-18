@@ -99,7 +99,100 @@ const dupes = typeMatches.filter((t, i) => typeMatches.indexOf(t) !== i);
 if (dupes.length) failures.push(`duplicate block types: ${[...new Set(dupes)].join(', ')}`);
 notes.push(`found ${typeMatches.length} block definitions`);
 
-/* 5. cache-busters on the entry module */
+/* 5. docs tell the truth (counts are computed, never typed twice) */
+const testSuites = {
+  runtime: 'tests/runtime-regressions.html',
+  editor: 'tests/editor-regressions.html',
+  blocks: 'tests/blocks-regressions.html',
+  subsystems: 'tests/subsystems-regressions.html',
+};
+const suiteCounts = {};
+for (const [name, path] of Object.entries(testSuites)) {
+  if (!existsSync(join(ROOT, path))) { failures.push(`missing test suite: ${path}`); continue; }
+  const src = readFileSync(join(ROOT, path), 'utf8');
+  suiteCounts[name] = (src.match(/await test\(/g) || []).length;
+}
+const facts = {
+  blocks: typeMatches.length,
+  tests: Object.values(suiteCounts).reduce((a, b) => a + b, 0),
+  modules: jsFiles.filter(f => f.includes('/js/')).length,
+  version: (readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8').match(/^## \[([0-9.]+)\]/m) || [])[1],
+  suite: suiteCounts,
+};
+if (!facts.version) failures.push('CHANGELOG.md has no "## [x.y]" release heading');
+
+const README = readFileSync(join(ROOT, 'README.md'), 'utf8');
+const read = rel => readFileSync(join(ROOT, rel), 'utf8');
+/** [file, label, regex, expected value] — every documented count is checked here. */
+const claims = [
+  ['README.md', 'version badge', /version-([0-9]+\.[0-9]+)-/, facts.version],
+  ['README.md', 'test badge', /regression%20tests-(\d+)-/, String(facts.tests)],
+  ['README.md', 'test count in prose', /(\d+) regression tests\b/, String(facts.tests)],
+  ['README.md', 'blocks in prose', /\*\*(\d+) blocks and a search box\*\*/, String(facts.blocks)],
+  ['README.md', 'blocks in test table', /All \*\*(\d+)\*\* block definitions/, String(facts.blocks)],
+  ['README.md', 'expected passing total', /Expected result: \*\*(\d+) passing\*\*/, String(facts.tests)],
+  ['docs/getting-started.md', 'blocks in getting started', /holding \*\*(\d+) blocks\*\*/, String(facts.blocks)],
+  ['docs/CHEATSHEET.md', 'blocks in cheatsheet', /\*\*(\d+) blocks\*\* in total/, String(facts.blocks)],
+  ['docs/roadmap.md', 'roadmap release heading', /Last updated for v([0-9]+\.[0-9]+)/, facts.version],
+  ['docs/roadmap.md', 'test count in roadmap', /(\d+) tests today/, String(facts.tests)],
+];
+for (const [file, label, regex, expected] of claims) {
+  const text = file === 'README.md' ? README : read(file);
+  const match = text.match(regex);
+  if (!match) { failures.push(`docs: ${file} lost its ${label} (expected "${expected}")`); continue; }
+  if (String(match[1]) !== String(expected)) failures.push(`docs drift: ${file} ${label} says ${match[1]}, reality is ${expected}`);
+}
+// per-suite numbers, when a doc spells them out
+const suiteLine = read('docs/roadmap.md').match(/(\d+) runtime, (\d+) editor, (\d+) blocks\b/);
+if (suiteLine) {
+  const pairs = [['runtime', suiteLine[1]], ['editor', suiteLine[2]], ['blocks', suiteLine[3]]];
+  for (const [name, claimed] of pairs) {
+    if (facts.suite[name] !== undefined && String(facts.suite[name]) !== String(claimed)) {
+      failures.push(`docs drift: roadmap suite count for ${name} says ${claimed}, reality is ${facts.suite[name]}`);
+    }
+  }
+}
+// every runtime module must be listed by the deployment diagnostics page
+const diagnostics = read('diagnostics.html');
+for (const file of jsFiles.map(f => relative(ROOT, f).split('\\').join('/'))) {
+  if (file.startsWith('tests/') || file.startsWith('tools/')) continue;
+  if (!diagnostics.includes(`'${file}'`)) failures.push(`diagnostics.html does not check ${file}`);
+}
+notes.push(`facts: ${facts.blocks} blocks · ${facts.tests} tests · ${facts.modules} modules · v${facts.version}`);
+notes.push(`docs claims checked: ${claims.length} (+${jsFiles.length} modules listed in diagnostics.html)`);
+
+/* 6. the standalone exporter must inline every module the runtime needs */
+const exporterSource = readFileSync(join(ROOT, 'js/exporter.js'), 'utf8');
+const inlined = new Set([...exporterSource.matchAll(/'(js\/[\w/.]+)\.js'/g)].map(m => m[1] + '.js'));
+const importEdges = new Map();
+for (const file of jsFiles) {
+  const rel = relative(ROOT, file).split('\\').join('/');
+  const src = readFileSync(file, 'utf8');
+  const specs = [...src.matchAll(/^\s*(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]/gm)].map(m => m[1]);
+  importEdges.set(rel, specs.filter(spec => spec.startsWith('.')).map(spec => {
+    const base = spec.split('?')[0];
+    const resolved = relative(ROOT, resolve(dirname(file), base)).split('\\').join('/');
+    return resolved.endsWith('.js') ? resolved : resolved + '.js';
+  }));
+}
+const reachable = new Set(inlined);
+const queue = [...inlined];
+while (queue.length) {
+  const current = queue.pop();
+  for (const dep of importEdges.get(current) || []) {
+    if (reachable.has(dep)) continue;
+    reachable.add(dep);
+    queue.push(dep);
+  }
+}
+for (const dep of reachable) {
+  if (inlined.has(dep)) continue;
+  const whosays = [...inlined].filter(f => (importEdges.get(f) || []).includes(dep));
+  failures.push(`exporter omits ${dep} (imported by ${whosays.join(', ') || 'an inlined module'}) — standalone exports would break`);
+}
+notes.push(`exporter inlines ${inlined.size} modules (+${reachable.size - inlined.size} checked for omissions)`);
+
+/* 7. cache-busters on the entry module */
 const indexHtml = readFileSync(join(ROOT, 'index.html'), 'utf8');
 if (!/js\/main\.js\?v=\d+/.test(indexHtml)) failures.push('index.html: js/main.js needs a ?v= cache-buster');
 if (!/css\/styles\.css\?v=\d+/.test(indexHtml)) failures.push('index.html: css/styles.css needs a ?v= cache-buster');

@@ -1,32 +1,7 @@
 import { icon } from './icons.js';
+import { el, appendChildren } from './dom.js';
 
-/** Tiny hyperscript helper. */
-export function el(tag, attrs = {}, children = []) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs)) {
-    if (value === null || value === undefined || value === false) continue;
-    if (key === 'class') node.className = value;
-    else if (key === 'text') node.textContent = value;
-    else if (key === 'html') node.innerHTML = value;
-    else if (key === 'style' && typeof value === 'object') Object.assign(node.style, value);
-    else if (key === 'dataset') Object.assign(node.dataset, value);
-    else if (key.startsWith('on') && typeof value === 'function') {
-      node.addEventListener(key.slice(2).toLowerCase(), value);
-    } else node.setAttribute(key, value === true ? '' : value);
-  }
-  appendChildren(node, children);
-  return node;
-}
-
-export function appendChildren(node, children) {
-  const list = Array.isArray(children) ? children : [children];
-  for (const child of list) {
-    if (child === null || child === undefined || child === false) continue;
-    if (Array.isArray(child)) appendChildren(node, child);
-    else if (child instanceof Node) node.appendChild(child);
-    else node.appendChild(document.createTextNode(String(child)));
-  }
-}
+export { el, appendChildren };  // one implementation, shared with the runtime and the exporter
 
 export function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 

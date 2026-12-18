@@ -2,7 +2,7 @@
 
 Everything about 2D Engine Studio, in reading order. All guides target
 **v3.0 (December 2026)** and are checked against the source — if a function is
-documented here, it exists in `js/runtime/runtime.js`.
+documented here, it exists in `js/runtime/` — the API surface is still `runtime.js`.
 
 ## Start here
 
