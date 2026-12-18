@@ -1,5 +1,6 @@
 import { uid, deepClone, toNumber } from './util.js';
 import { HIT_SHAPE_MODES } from './hitboxes.js';
+import { OBJECT_KINDS, parseOptions } from './object-kinds.js';
 
 export const VARIABLE_TYPES = ['number', 'text', 'boolean'];
 const EVENT_TRIGGERS = ['click', 'purchase', 'broke', 'start', 'key', 'scene', 'enter', 'exit', 'timer'];
@@ -110,6 +111,23 @@ export const TYPE_DEFS = {
     defaults: { w: 1, h: 1, bg: 'transparent', folderId: null },
   },
 };
+
+/**
+ * v3.14: the 30 types in object-kinds.js join the table here, so `createObject`,
+ * `normalizeObject`, the Create panel and the Inspector all see them without a
+ * second list to keep in sync.
+ */
+for (const [type, def] of Object.entries(OBJECT_KINDS)) {
+  if (TYPE_DEFS[type]) continue; // never shadow a built-in
+  TYPE_DEFS[type] = { label: def.label, icon: def.icon, defaults: deepClone(def.defaults) };
+}
+
+/** Numeric properties the new types introduce; normalized like the old ones. */
+const KIND_NUMBER_FIELDS = ['thickness', 'speed', 'gap', 'charsPerSecond', 'pause', 'rowHeight',
+  'cell', 'lineWidth', 'blur', 'spread', 'intensity', 'strength', 'radius', 'angle',
+  'damageAmount', 'cooldown', 'climbSpeed', 'power', 'forceX', 'forceY', 'dragPixels',
+  'iconScale', 'maxValue', 'min', 'max', 'step', 'range', 'seconds', 'fontSize',
+  'pullRadius', 'iconScale'];
 
 function uniqueName(project, base) {
   const taken = new Set(project.objects.map(o => o.name));
@@ -301,6 +319,20 @@ function normalizeObject(raw) {
       raw[i] === undefined || raw[i] === null ? '' : String(raw[i]));
     object.w = object.cols * object.tileW;
     object.h = object.rows * object.tileH;
+  }
+  // v3.14 object types: numbers stay numbers, option lists stay short, and a
+  // variable binding either points at a real variable or points at nothing.
+  if (OBJECT_KINDS[type]) {
+    for (const field of KIND_NUMBER_FIELDS) {
+      if (object[field] !== undefined) object[field] = toNumber(object[field], def[field] ?? 0);
+    }
+    if (object.options !== undefined) {
+      object.options = parseOptions(object.options).join(',');
+    }
+    for (const key of ['variableId', 'varXId', 'varYId', 'damageVariableId']) {
+      if (object[key] !== null && object[key] !== undefined && typeof object[key] !== 'string') object[key] = null;
+    }
+    if (object.iconName !== undefined) object.iconName = String(object.iconName || 'play').slice(0, 30);
   }
   object.frameFps = Math.min(60, Math.max(1, toNumber(object.frameFps, 8)));
   object.frameLoop = object.frameLoop !== false;

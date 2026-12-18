@@ -1,5 +1,6 @@
 import { interpolate, formatNumber, toNumber } from './util.js';
 import { shapeClipPath } from './hitboxes.js';
+import { renderKind } from './render-kinds.js';
 
 /** Builds the variable-resolution context shared by editor preview & runtime. */
 export function createRenderContext(project, { values = null } = {}) {
@@ -376,6 +377,10 @@ function renderContent(node, obj, ctx, options = {}) {
       break;
     }
     default:
+      // v3.14 object types live in object-kinds.js + render-kinds.js; anything
+      // still unknown (a type from a newer file version) renders as an empty box
+      // instead of throwing and taking the whole scene with it.
+      renderKind(node, obj, ctx, options);
       break;
   }
 }

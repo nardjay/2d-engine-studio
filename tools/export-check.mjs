@@ -85,6 +85,13 @@ add('emitter', { name: 'Puff', x: 500, y: 200, w: 8, h: 8, rate: 0, running: fal
 add('trigger', { name: 'Zone', x: 300, y: 200, w: 60, h: 60 });
 const map = add('tilemap', { name: 'Map', x: 0, y: 400, cols: 6, rows: 3, tileW: 20, tileH: 20, tilesetId: 'sheet' });
 map.tiles[0] = '1'; map.tiles[7] = '3';
+// v3.14: a widget, a zone and a dragged control must work in the exported game too
+project.variables.push({ id: 'v_pick', name: 'Pick', type: 'number', value: 0 });
+project.variables.push({ id: 'v_stick', name: 'Stick', type: 'number', value: 0 });
+add('dropdown', { name: 'Menu', x: 700, y: 300, w: 160, h: 34, options: 'A,B,C', variableId: 'v_pick' });
+add('windzone', { name: 'Gust', x: 620, y: 100, w: 240, h: 200, forceX: 300, forceY: 0 });
+add('shape', { name: 'Floaty', x: 700, y: 150, w: 20, h: 20, kind: 'rect', gravity: 300 });
+add('dial', { name: 'Knob', x: 640, y: 320, w: 60, h: 60, min: 0, max: 10, step: 1, variableId: 'v_stick' });
 // v3.13: a custom module + a signal must work in the exported game too
 project.modules.push({ id: 'mod-util', name: 'util', code: 'exports.double = n => n * 2;' });
 project.scripts.onStart = [
@@ -149,6 +156,22 @@ check('the exported JSON carries the runtime settings', !!embedded, 'showFps mis
 check('require() works in the exported game', logs.some(line => line.includes('export booted')) && /Score: 6/.test(root ? root.textContent : ''),
   'the module did not run (expected Score: 6)');
 check('signals fire in the exported game', logs.some(line => line.includes('ready 42')), logs.join(' | '));
+
+const rt = win.__rt;
+if (!rt) {
+  check('the export exposes a runtime for diagnosis', false, 'window.__rt missing');
+} else {
+  const pick = rt.project.variables.find(v => v.name === 'Pick');
+  const menu = rt.project.objects.find(o => o.name === 'Menu');
+  rt.nodes.get(menu.id).click();
+  check('a dropdown writes its variable in the export', rt.values.get(pick.id) === 1, `Pick is ${rt.values.get(pick.id)}`);
+  const floaty = rt.project.objects.find(o => o.name === 'Floaty');
+  check('a wind zone pushes a body in the export', (floaty.vx || 0) > 0, `vx ${floaty.vx}`);
+  const knob = rt.project.objects.find(o => o.name === 'Knob');
+  const stick = rt.project.variables.find(v => v.name === 'Stick');
+  rt.dragControl(knob, knob.x + knob.w / 2, knob.y + knob.h); // straight down = maximum
+  check('dragging a dial writes its variable in the export', rt.values.get(stick.id) === 10, `Stick is ${rt.values.get(stick.id)}`);
+}
 
 server.close();
 const passed = results.every(Boolean);

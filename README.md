@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.13" src="https://img.shields.io/badge/version-3.13-7ad0ff?style=flat-square">
+  <img alt="version 3.14" src="https://img.shields.io/badge/version-3.14-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
-  <img alt="118 regression tests" src="https://img.shields.io/badge/regression%20tests-118-ffd76e?style=flat-square">
+  <img alt="137 regression tests" src="https://img.shields.io/badge/regression%20tests-137-ffd76e?style=flat-square">
 </p>
 
 <h3 align="center">A game engine that is just a folder of JavaScript.</h3>
@@ -72,7 +72,7 @@ Lua compiler and the exporter. Open any file, read it, change the engine itself.
 | ⚡ **Three ways to script** — Blocks, JavaScript and Lua, swappable per script tab | 🎥 **Camera, worlds, particles** — follow-cam with shake, worlds up to 8192×8192, pooled particles, 3D perspective |
 | 💾 **Projects that survive refresh** — IndexedDB autosave, 100 projects, JSON backup import/export | 📦 **One-file export** — the project, runtime and assets inline into a single offline `.html` |
 | 🖱️ **Mouse and touch** — the same `mouse.x/y/down` API reads fingers and pointers | 🎯 **Shape-accurate collision** — ellipses collide as circles, stars as their outline; shrink, offset or rotate any hitbox, `F2` to see them |
-| 🛠️ **Honest engineering** — 118 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
+| 🛠️ **Honest engineering** — 137 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
 | 🔍 **Nothing hidden** — no `node_modules`, no build step; open `runtime.js` and change the engine | ⌨️ **Keyboard-first** — every command has a menu entry, and the everyday ones have shortcuts (`Space`, `F2`, `Ctrl+Z`, `Ctrl+G`) |
 
 ---
@@ -189,10 +189,10 @@ Five self-contained browser suites — no test runner, no install:
 
 | Suite | What it covers | Run it |
 |---|---|---|
-| Runtime | Game loop, API, blocks, events, physics, camera, scenes, hitboxes, tilemaps, prefabs, solver, breakpoints | open [`tests/runtime-regressions.html`](tests/runtime-regressions.html) |
-| Editor | Groups, scenes, canvas repaint, Play-mode shortcuts, Events → Script, prefab round-trip, tile painting, sheet slicing | open [`tests/editor-regressions.html`](tests/editor-regressions.html) |
+| Runtime | Game loop, API, blocks, events, physics, camera, scenes, hitboxes, tilemaps, prefabs, solver, breakpoints, widget clicks, dial/joystick drag, zones, clock/typewriter text | open [`tests/runtime-regressions.html`](tests/runtime-regressions.html) |
+| Editor | Groups, scenes, canvas repaint, Play-mode shortcuts, Events → Script, prefab round-trip, tile painting, sheet slicing, generated Inspector fields, Create palette groups | open [`tests/editor-regressions.html`](tests/editor-regressions.html) |
 | Blocks | All **153** block definitions: valid code, run in the runtime, reporters return values, palette completeness | open [`tests/blocks-regressions.html`](tests/blocks-regressions.html) |
-| Subsystems | `physics`, `collision`, `hitboxes`, `camera`, `timers`, `animation`, `particles`, `debugger` — imported **without** a `GameRuntime`, so a failure here is the module, not the loop | open [`tests/subsystems-regressions.html`](tests/subsystems-regressions.html) |
+| Subsystems | `physics`, `collision`, `hitboxes`, `camera`, `timers`, `animation`, `particles`, `debugger`, `object-kinds`, `zones` — imported **without** a `GameRuntime`, so a failure here is the module, not the loop. Also renders all 30 new types. | open [`tests/subsystems-regressions.html`](tests/subsystems-regressions.html) |
 | Storage | IndexedDB persistence with a fake database that aborts, blocks and disappears: writes and reads must agree, and no promise may hang | open [`tests/storage-regressions.html`](tests/storage-regressions.html) |
 
 Every test is a literal `await test(...)` call: `tools/verify.mjs` counts them to
@@ -200,7 +200,7 @@ prove the docs quote the real number, so tests are never generated in a loop.
 
 Open them through the local server (`http://127.0.0.1:8000/tests/…`): two
 Catch-the-Star tests `fetch()` a fixture and cannot run from `file://`.
-Expected result: **118 passing**.
+Expected result: **137 passing**.
 
 From a terminal (dev-only, needs `npm install jsdom`):
 
@@ -262,6 +262,15 @@ boot reporter that waits for the dashboard and prints the failing URL plus a
 likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
+
+## 🆕 What's new in 3.14
+
+- **30 new object types** — the library goes from 15 placeable types to **45**, grouped in **Create** so nothing is a wall of 45 rows: **Form widgets** (dropdown, list box, radio group, checkbox, textarea), **Readouts** (progress ring, spinner, clock), **Animated text** (marquee, typewriter, badge, icon), **Decoration** (divider, frame, gradient, glow, light, vignette, frosted glass, grid overlay, tooltip), **Controls** (dial, joystick) and **Gameplay zones** (wind, conveyor, ladder, spring, teleport, hazard, magnet).
+- **They work, they are not pictures.** A dropdown click writes its bound variable; a checkbox flips a boolean; a textarea writes text as you type; a dial writes its angle (min lower-left, max lower-right, dead gap at the bottom); a joystick writes `x` and `y` scaled by `range`. Wind pushes, conveyors carry, ladders lift, springs launch, teleports move, hazards subtract HP and magnets pull — each acts on any object with `gravity`, and contact fires that zone's **enter** events, so damage logic stays in the visual event editor.
+- **Generated Inspector fields** — a type is one record in `js/object-kinds.js`: label, icon, defaults, Inspector fields, behaviour tag. The Inspector builds itself from that record, so "add a field" or "add a type" is one edit instead of five files that drift apart. Unbound controls get a **Create a variable for it** shortcut.
+- **Animated without a loop cost** — marquee, spinner and conveyor stripes are CSS animations; clock and typewriter text are updated in place, never rebuilt. All four keyframes are inlined into exports.
+- **137 regression tests** (up from 118): 64 runtime, 26 editor, 28 subsystems — including "all 30 types render a non-empty node", widget clicks writing variables, dial/joystick maths, zone physics and the palette grouping.
+- **Docs, counts and diagnostics kept in sync** — [`docs/objects.md`](docs/objects.md) has a section per new type, `diagnostics.html` probes all **43** modules, and `tools/verify.mjs` now also catches hyphenated filenames in the exporter (it silently ignored `js/object-kinds.js` before).
 
 ## 🆕 What's new in 3.13
 

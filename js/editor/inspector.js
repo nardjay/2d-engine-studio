@@ -1,5 +1,7 @@
 import { el, clear, toast, promptDialog, openModal } from '../ui.js';
-import { TYPE_DEFS, getVariableById } from '../model.js';
+import { TYPE_DEFS, getVariableById, createVariable } from '../model.js';
+import { OBJECT_KINDS } from '../object-kinds.js';
+import { ICON_NAMES } from '../icons.js';
 import { toNumber } from '../util.js';
 import { icon } from '../icons.js';
 import { hitboxOf, describeHitbox } from '../hitboxes.js';
@@ -812,6 +814,10 @@ export class Inspector {
         break;
     }
     // Prefabs (v3.6): save this object as a template, re-sync instances from it
+    // v3.14: the 30 new types describe their Inspector in object-kinds.js, so the
+    // fields below are generated from that one record instead of a 30-case switch.
+    if (OBJECT_KINDS[obj.type]) wrap.appendChild(this.renderKindFields(obj, project));
+
     const prefs = section('Prefab');
     const prefabs = project.prefabs || [];
     const linked = prefabs.find(pf => pf.id === obj.prefabId);
@@ -837,6 +843,57 @@ export class Inspector {
     wrap.appendChild(prefs);
 
     return wrap;
+  }
+
+  /**
+   * Inspector section for a v3.14 object type, generated from its `fields` spec.
+   * Adding a field to object-kinds.js is enough — no edits here.
+   */
+  renderKindFields(obj, project) {
+    const kind = OBJECT_KINDS[obj.type];
+    const update = patch => this.editor.updateObject(obj.id, patch);
+    const s = section(kind.label);
+    const variableOptions = [['', '— none —'], ...project.variables.map(v => [v.id, v.name])];
+    const objectOptions = [['', '— none —'], ...project.objects.filter(o => o.id !== obj.id).map(o => [o.id, o.name])];
+    for (const fieldSpec of kind.fields || []) {
+      const { key, kind: k, label, options } = fieldSpec;
+      const value = obj[key];
+      if (k === 'text') s.appendChild(field(label, textInput(value ?? '', v => update({ [key]: v }))));
+      else if (k === 'area') s.appendChild(field(label, textInput(value ?? '', v => update({ [key]: v }))));
+      else if (k === 'num') s.appendChild(field(label, numberInput(value ?? 0, v => update({ [key]: v }), { min: fieldSpec.min, max: fieldSpec.max, step: fieldSpec.step ?? 1 })));
+      else if (k === 'color') s.appendChild(field(label, colorInput(value, v => update({ [key]: v }))));
+      else if (k === 'bool') s.appendChild(field(label, checkboxInput(!!value, v => update({ [key]: v }))));
+      else if (k === 'select') s.appendChild(field(label, selectInput(options.map(([v, l]) => [String(v), l]), String(value ?? options[0]?.[0] ?? ''), v => update({ [key]: v }))));
+      else if (k === 'var') s.appendChild(field(label, selectInput(variableOptions, value || '', v => update({ [key]: v || null }))));
+      else if (k === 'object') s.appendChild(field(label, selectInput(objectOptions, project.objects.find(o => o.name === value)?.id || '', v => {
+        const target = project.objects.find(o => o.id === v);
+        update({ [key]: target ? target.name : '' });
+      })));
+      else if (k === 'list') s.appendChild(field(label, textInput(value ?? '', v => update({ [key]: v }), { placeholder: 'One,Two,Three' })));
+      else if (k === 'icon') {
+        const select = selectInput(ICON_NAMES.map(name => [name, name]), value || 'play', v => update({ [key]: v }));
+        select.title = 'Every glyph the editor ships';
+        s.appendChild(field(label, select));
+      }
+    }
+    if (kind.hint) s.appendChild(el('p', { class: 'faint small', text: kind.hint }));
+    // Form widgets are useless without a variable to write into; offer the fix.
+    if (['dropdown', 'listbox', 'radio', 'checkbox', 'textarea', 'dial', 'progressring'].includes(obj.type) && !obj.variableId) {
+      s.appendChild(buttonRow([
+        ['Create a variable for it', async () => {
+          const name = await promptDialog('New variable', 'Name', (obj.name || 'Value').replace(/\s+/g, ''));
+          if (!name) return;
+          const variable = createVariable(project, { name, type: obj.type === 'checkbox' ? 'boolean' : 'number', value: 0 });
+          project.variables.push(variable);
+          update({ variableId: variable.id });
+          this.editor.commitHistory('Add variable');
+          this.editor.scheduleAutosave();
+          this.render();
+          toast(`Variable “${name}” created and bound`, 'success');
+        }],
+      ]));
+    }
+    return s;
   }
 
   /** Sprite-sheet slicing dialog: one image in, N frames out. */

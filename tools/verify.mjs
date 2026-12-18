@@ -201,7 +201,9 @@ notes.push(`docs claims checked: ${claims.length} (+${jsFiles.length} modules li
 
 /* 6. the standalone exporter must inline every module the runtime needs */
 const exporterSource = readFileSync(join(ROOT, 'js/exporter.js'), 'utf8');
-const inlined = new Set([...exporterSource.matchAll(/'(js\/[\w/.]+)\.js'/g)].map(m => m[1] + '.js'));
+// hyphen in the class: 'js/object-kinds.js' would otherwise never be recognised as
+// inlined, and the omission check below reported a file that was right there.
+const inlined = new Set([...exporterSource.matchAll(/'(js\/[\w/.-]+)\.js'/g)].map(m => m[1] + '.js'));
 const importEdges = new Map();
 for (const file of jsFiles) {
   const rel = relative(ROOT, file).split('\\').join('/');

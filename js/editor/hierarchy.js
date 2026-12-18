@@ -2,6 +2,7 @@ import { el, clear, iconBtn, promptDialog, confirmDialog, toast, contextMenu } f
 import { icon } from '../icons.js';
 import { deepClone, uid } from '../util.js';
 import { TYPE_DEFS, createVariable } from '../model.js';
+import { OBJECT_KINDS } from '../object-kinds.js';
 import { PRESETS } from './presets.js';
 
 /** Bottom-panel "Hierarchy" tab: scene objects, top-most first, with per-row actions. */
@@ -91,8 +92,15 @@ export class Hierarchy {
         '-',
       ];
       for (const [type, def] of Object.entries(TYPE_DEFS)) {
-        if (type === 'folder') continue;
+        if (type === 'folder' || OBJECT_KINDS[type]) continue;
         items.push({ label: `Add ${def.label}`, onClick: () => this.editor.addObject(type) });
+      }
+      // 30 more types would turn this menu into a wall of text; the palette has
+      // them grouped and searchable, so it gets one entry.
+      const newCount = Object.keys(OBJECT_KINDS).length;
+      if (newCount) {
+        items.push('-');
+        items.push({ label: `＋ More objects… (${newCount} new types, grouped)`, onClick: () => this.editor.openCreatePalette() });
       }
       contextMenu(items, r.left, r.bottom + 4);
     });
