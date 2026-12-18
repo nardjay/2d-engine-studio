@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2D Engine Studio — deployment diagnostics</title>
+<style>
+  body { margin: 0; padding: 24px; background: #0c0f15; color: #dde4f0;
+         font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  h1 { font: 600 16px/1.4 system-ui, sans-serif; margin: 0 0 4px; }
+  p.lead { margin: 0 0 18px; color: #8b95aa; font: 13px/1.6 system-ui, sans-serif; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #11151d; border: 1px solid #28313f;
+        border-radius: 6px; padding: 14px; max-width: 900px; }
+  .ok { color: #3ecf8e; } .bad { color: #e5484d; } .warn { color: #f5a524; } .dim { color: #5b657a; }
+</style>
+</head>
+<body>
+<h1>Deployment diagnostics</h1>
+<p class="lead">This page uses a classic script on purpose: it reports why the app's ES modules fail
+even when none of them can run. No build step, no dependencies.</p>
+<pre id="out">probing…</pre>
+<script>
+(function () {
+  var out = document.getElementById('out');
+  var lines = [];
+  function log(text, cls) {
+    lines.push(cls ? '<span class="' + cls + '">' + text + '</span>' : text);
+    out.innerHTML = lines.join('\n');
+  }
+  function esc(value) { return String(value).replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }); }
+  function pad(text, n) { text = String(text); return text + new Array(Math.max(1, n - text.length + 1)).join(' '); }
+
+  log('page:      ' + location.href, 'dim');
+  log('origin:    ' + location.origin, 'dim');
+  log('secure:    ' + (window.isSecureContext ? 'yes' : 'no — modules and storage need a secure context'), 'dim');
+  log('modules:   ' + ('noModule' in document.createElement('script') ? 'supported' : 'NOT SUPPORTED'), 'dim');
+  log('');
+
+  var files = [
+    'index.html', 'css/styles.css', 'js/main.js', 'js/storage.js', 'js/model.js',
+    'js/ui.js', 'js/icons.js', 'js/render.js', 'js/hitbox.js', 'js/util.js',
+    'js/dashboard.js', 'js/history.js', 'js/exporter.js',
+    'js/editor/editor.js', 'js/editor/workspace.js', 'js/editor/inspector.js',
+    'js/editor/blocks.js', 'js/editor/scriptEditor.js', 'js/runtime/runtime.js',
+    'js/runtime/luac.js'
+  ];
+  var bad = 0;
+
+  function probe(file) {
+    return fetch(file, { cache: 'no-store' }).then(function (res) {
+      var type = res.headers.get('content-type') || '(none)';
+      var isJs = !/\.js$/.test(file) || /javascript|ecmascript/i.test(type);
+      if (!res.ok || !isJs) bad++;
+      log(pad(file, 30) + res.status + '  ' + type + (isJs ? '' : '   <- not a JavaScript MIME type'),
+        !res.ok || !isJs ? 'bad' : 'ok');
+    }).catch(function (error) {
+      bad++;
+      log(pad(file, 30) + 'FETCH FAILED  ' + esc(error && error.message), 'bad');
+    });
+  }
+
+  (async function () {
+    log('— file availability & MIME types —');
+    for (var i = 0; i < files.length; i++) await probe(files[i]);
+
+    log('');
+    log('— ES module graph —');
+    try {
+      await import('./js/main.js');
+      log('import("./js/main.js") ok — the studio boots from this origin', 'ok');
+    } catch (error) {
+      log('import("./js/main.js") FAILED: ' + esc((error && error.message) || error), 'bad');
+      log('  name: ' + esc((error && error.name) || '?'), 'bad');
+    }
+
+    log('');
+    log(bad ? bad + ' file(s) failed — the entries marked red are the reason the app cannot start.'
+            : 'All files served correctly. If the studio is still blank, the failure is inside the app: check the browser console.',
+        bad ? 'bad' : 'ok');
+  })();
+})();
+</script>
+</body>
+</html>
