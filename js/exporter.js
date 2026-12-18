@@ -4,7 +4,26 @@
  * possible offline, so we inline the actual source files fetched at export time).
  */
 async function fetchEngineSources() {
-  const files = { util: 'js/util.js', hitbox: 'js/hitboxes.js', render: 'js/render.js', model: 'js/model.js', luac: 'js/runtime/luac.js', runtime: 'js/runtime/runtime.js' };
+  // Order matters: these are concatenated into one classic script, so a module
+  // must appear before its importer. runtime.js is the orchestrator and goes last.
+  const files = {
+    dom: 'js/dom.js',
+    util: 'js/util.js',
+    hitbox: 'js/hitboxes.js',
+    render: 'js/render.js',
+    model: 'js/model.js',
+    constants: 'js/runtime/constants.js',
+    physics: 'js/runtime/physics.js',
+    collision: 'js/runtime/collision.js',
+    camera: 'js/runtime/camera.js',
+    timers: 'js/runtime/timers.js',
+    animation: 'js/runtime/animation.js',
+    particles: 'js/runtime/particles.js',
+    debugger: 'js/runtime/debugger.js',
+    api: 'js/runtime/api.js',
+    luac: 'js/runtime/luac.js',
+    runtime: 'js/runtime/runtime.js',
+  };
   const out = {};
   for (const [k, path] of Object.entries(files)) {
     const res = await fetch(path);
@@ -23,23 +42,6 @@ function stripModuleSyntax(src) {
     .replace(/\n{3,}/g, '\n');                  // collapse blank runs
 }
 
-// minimal DOM helper used by runtime.js (normally from ui.js)
-const EL_SHIM = `
-function el(tag, props = {}, children = []) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) {
-    if (k === 'class') n.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(n.style, v);
-    else if (k === 'style') n.setAttribute('style', v);
-    else if (k === 'text') n.textContent = v;
-    else if (k === 'html') n.innerHTML = v;
-    else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
-    else if (v !== null && v !== undefined) n.setAttribute(k, v);
-  }
-  for (const c of [].concat(children || [])) if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
-  return n;
-}
-`;
 
 export async function exportProjectHTML(project) {
   const sources = await fetchEngineSources();
@@ -60,11 +62,21 @@ ${EXPORT_CSS}
 <script>
 "use strict";
 /* ============ inlined engine (2D Engine Studio export) ============ */
+${sources.dom}
 ${sources.util}
 ${sources.hitbox}
 ${sources.render}
 ${sources.model}
-${EL_SHIM}
+${sources.constants}
+${sources.physics}
+${sources.collision}
+${sources.camera}
+${sources.timers}
+${sources.animation}
+${sources.particles}
+${sources.debugger}
+${sources.api}
+
 ${sources.luac}
 ${sources.runtime}
 /* ============ game data ============ */

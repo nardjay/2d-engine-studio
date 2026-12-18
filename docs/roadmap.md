@@ -1,6 +1,6 @@
 # Roadmap & honest limits
 
-*Last updated for v3.6 — December 2026.*
+*Last updated for v3.7 — December 2026.*
 
 This page answers two questions: **what is missing today**, and **why doesn't it
 ship faster**? It is written for someone deciding whether to build with the
@@ -13,7 +13,7 @@ engine, not for a release announcement.
 | DOM rendering, not canvas/WebGL | A few hundred moving objects are fine; thousands are not | Keep visible object counts modest, use culling (automatic with the camera), avoid per-frame `setProperty` spam |
 | Collision resolution is opt-in per object | `touching` reports, `pushApart()` separates a pair, and the solver (`collides` / `solid` in the Inspector) resolves every ticked pair each frame; nothing resolves slopes and nothing stacks | Tick **Resolve collisions** on the bodies that matter, keep counts sane — the broad phase is AABB with a per-frame pair budget |
 | Gravity/velocity/bounce, not rigid bodies | No joints, friction, torque, stacking or rolling contact | Hand-roll movement in an update script (`docs/scripting-api.md#patterns`) |
-| Frame animation, no sheet slicing | Objects play a list of images at a chosen fps (`playAnim`); a single strip image is not sliced for you | Use one asset per frame, or slice the strip in an image editor first |
+| Frame animation, no skeletal rigs | Objects play a list of images at a chosen fps (`playAnim`), and a strip can be cut into frames in the Inspector; there are no bones, meshes or blend trees | Use per-frame images; slice a strip with **Animation → Slice sheet…** |
 | Tilemaps are painted, not physical | Grid painting on a sheet with `setTile`/`tileAt` at runtime; tiles do not collide on their own and there is no auto-tiling | Give the tilemap (or separate hitbox objects) a Hitbox if a level should block movement |
 | Drag and multi-touch, no gestures | `dragging()` and `pointerCount()` exist; pinch/rotate gestures do not | Two pointers cover simple two-finger logic; buttons cover the rest |
 | Conditional breakpoints, not line breakpoints | Scripts compile to functions, so `addBreakpoint("HP <= 7")` freezes on the frame a condition is true — there is no per-line stepping and no call stack | Breakpoints plus the Debug panel watch list; `log(vars())` for anything else |
@@ -75,7 +75,7 @@ Still next:
 - **Everything must survive three paths**: the editor canvas, live Play, and the
   standalone export. A property wired into only one of them is a bug factory.
 - **Honest limits beat optimistic ones.** Every number on this page was measured
-  or copied from source, and each shipped release gets a browser regression suite (61 tests today: 36 runtime, 10 editor, 15 blocks) plus `node tools/verify.mjs`, which needs no browser at all.
+  or copied from source, and each shipped release gets a browser regression suite (81 tests today: 39 runtime, 12 editor, 15 blocks, 15 subsystems) plus `node tools/verify.mjs`, which needs no browser at all — and which now reads those same numbers out of the code, so this sentence cannot go stale silently.
 
 The benefit of all that friction: you can open any file and change any part of the
 engine. That is not possible in a closed engine.

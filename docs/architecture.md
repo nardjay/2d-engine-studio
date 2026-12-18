@@ -49,7 +49,17 @@ index.html
 | `js/model.js` | Schema, defaults (`TYPE_DEFS`), factories, `normalizeProject` migration |
 | `js/hitboxes.js` | Shape outlines + hit testing: `SHAPE_POINTS`, `hitboxOf`, `pointInHitbox`, `hitboxesOverlap`, debug drawing |
 | `js/render.js` | `createRenderContext`, `buildObjectElement`, transforms — one renderer for editor, Play and export |
-| `js/runtime/runtime.js` | `GameRuntime`: mount, loop, physics, camera, triggers, particles, script API |
+| `js/runtime/runtime.js` | `GameRuntime`: mount, loop, scenes, triggers, events, script API — the orchestrator |
+| `js/runtime/physics.js` | gravity, integration, bounce, effective world size |
+| `js/runtime/collision.js` | overlap, pair separation, the AABB-broad-phase solver |
+| `js/runtime/camera.js` | follow, clamp, shake, culling margin |
+| `js/runtime/timers.js` | countdown/stopwatch state and labels |
+| `js/runtime/animation.js` | frame stepping (looping and one-shot) |
+| `js/runtime/particles.js` | emitter maths, bursts, particle integration |
+| `js/runtime/debugger.js` | `BreakpointSet`: compile, one-shot fire, error handling |
+| `js/runtime/api.js` | the object every user script receives (`self`, `obj()`, `set()`, `tween`, camera, storage, audio) |
+| `js/runtime/constants.js` | number props, widget types, the event-cascade guard |
+| `js/dom.js` | the one `el()` hyperscript helper (editor, runtime and exporter share it) |
 | `js/runtime/luac.js` | Lua → JavaScript compiler (no VM) |
 | `js/editor/*` | Editor panels; each owns its DOM and reads/writes the project object |
 | `js/exporter.js` | Inlines engine source + project data into one HTML file |

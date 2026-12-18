@@ -30,6 +30,37 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 | Collision solver budget | **600** pair checks per frame, AABB broad phase | `js/runtime/runtime.js` (`resolveAllCollisions`) |
 | Animation frames per object | no cap, but each frame is an image asset (8 MB each on import) | `js/model.js`, `js/editor/assets.js` |
 
+## Measured performance (not claimed)
+
+Game logic is cheap; the DOM is the ceiling. Both halves are measured, not guessed.
+
+`node tools/bench.mjs` — milliseconds per frame, Node 22, this repo's synthetic
+scenes (1500 frames after a 300-frame warm-up):
+
+| Work per frame | 100 bodies | 500 bodies | 2,000 bodies |
+|---|---|---|---|
+| gravity + velocity integration (`physics.js`) | 0.0006 ms | 0.0033 ms | 0.013 ms |
+| collision solver, AABB broad phase (`collision.js`) | 0.063 ms | 0.198 ms | 0.859 ms |
+| particles at the 260 cap (`particles.js`) | — | — | 0.004 ms |
+
+These move by roughly ±10% run to run, and they are a laptop-class Node process, not
+your browser — treat them as an order of magnitude, and re-run the command for your
+own number.
+
+So 2,000 bodies of *logic* cost ≈0.8 ms — about 5% of a 16.7 ms frame. The solver
+is also capped at 600 pair checks, so its cost stops growing by design.
+
+What that table deliberately leaves out is the renderer, because it cannot be
+measured without a browser: every object is a live DOM element, and layout/paint
+is the actual ceiling. `benchmark.html` measures it on your machine — pick a
+scene (250 / 500 / 1000 / 2000 sprites, or a 40×30 tilemap = 1,200 cells), and it
+reports the runtime's own FPS after three seconds. Numbers in this file are only
+ever pasted from that page, never estimated.
+
+Node counts you can predict from the source: one element per object, one element
+per *painted* tile (a 40×30 map is 1,200), one pooled div per live particle (cap
+260, dropped beyond), plus one wrapper per scene and the stage.
+
 ## Rendering & runtime limits
 
 - **DOM nodes, not canvas/WebGL.** Every object is an element. A few hundred

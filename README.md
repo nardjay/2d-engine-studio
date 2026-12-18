@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.6" src="https://img.shields.io/badge/version-3.6-7ad0ff?style=flat-square">
+  <img alt="version 3.7" src="https://img.shields.io/badge/version-3.7-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
-  <img alt="66 regression tests" src="https://img.shields.io/badge/regression%20tests-66-ffd76e?style=flat-square">
+  <img alt="81 regression tests" src="https://img.shields.io/badge/regression%20tests-81-ffd76e?style=flat-square">
 </p>
 
 <h3 align="center">A game engine that is just a folder of JavaScript.</h3>
@@ -43,7 +43,7 @@ Lua compiler and the exporter. Open any file, read it, change the engine itself.
 | ⚡ **Three ways to script** — Blocks, JavaScript and Lua, swappable per script tab | 🎥 **Camera, worlds, particles** — follow-cam with shake, worlds up to 8192×8192, pooled particles, 3D perspective |
 | 💾 **Projects that survive refresh** — IndexedDB autosave, 100 projects, JSON backup import/export | 📦 **One-file export** — the project, runtime and assets inline into a single offline `.html` |
 | 🖱️ **Mouse and touch** — the same `mouse.x/y/down` API reads fingers and pointers | 🎯 **Shape-accurate collision** — ellipses collide as circles, stars as their outline; shrink, offset or rotate any hitbox, `F2` to see them |
-| 🛠️ **Honest engineering** — 52 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
+| 🛠️ **Honest engineering** — 81 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
 | 🔍 **Nothing hidden** — no `node_modules`, no build step; open `runtime.js` and change the engine | ⌨️ **Keyboard-first** — every command has a menu entry, and the everyday ones have shortcuts (`Space`, `F2`, `Ctrl+Z`, `Ctrl+G`) |
 
 ---
@@ -161,18 +161,27 @@ Three self-contained browser suites — no test runner, no install:
 | Runtime | Game loop, API, blocks, events, physics, camera, scenes, hitboxes, tilemaps, prefabs, solver, breakpoints | open [`tests/runtime-regressions.html`](tests/runtime-regressions.html) |
 | Editor | Groups, scenes, canvas repaint, Play-mode shortcuts, Events → Script, prefab round-trip, tile painting, sheet slicing | open [`tests/editor-regressions.html`](tests/editor-regressions.html) |
 | Blocks | All **153** block definitions: valid code, run in the runtime, reporters return values, palette completeness | open [`tests/blocks-regressions.html`](tests/blocks-regressions.html) |
+| Subsystems | `physics`, `collision`, `camera`, `timers`, `animation`, `particles`, `debugger` — imported **without** a `GameRuntime`, so a failure here is the module, not the loop | open [`tests/subsystems-regressions.html`](tests/subsystems-regressions.html) |
+
+Every test is a literal `await test(...)` call: `tools/verify.mjs` counts them to
+prove the docs quote the real number, so tests are never generated in a loop.
 
 Open them through the local server (`http://127.0.0.1:8000/tests/…`): two
 Catch-the-Star tests `fetch()` a fixture and cannot run from `file://`.
-Expected result: **66 passing**.
+Expected result: **81 passing**.
 
 From a terminal (dev-only, needs `npm install jsdom`):
 
 ```bash
-node tools/verify.mjs                  # static checks: imports, versions, docs numbers
-node tools/run-suites.mjs              # the three browser suites, one process per page
-node tools/boot-check.mjs              # boots index.html and proves the dashboard appears
+node tools/verify.mjs      # static checks: syntax, imports, docs numbers, exporter coverage
+node tools/run-suites.mjs  # the four browser suites, one process per page
+node tools/boot-check.mjs  # boots index.html and proves the dashboard appears
+node tools/bench.mjs       # ms/frame for physics, the solver and particles
 ```
+
+`benchmark.html` measures the other half — real FPS with real DOM nodes — in a
+browser. Numbers in `docs/limitations.md` come from those two commands, never from
+memory.
 
 ---
 
@@ -183,7 +192,7 @@ node tools/boot-check.mjs              # boots index.html and proves the dashboa
 | Rendering | DOM nodes, not canvas/WebGL — thousands of objects get heavy |
 | Hitboxes | Exact for circles and the 8 shape kinds (rotation is opt-in); no per-pixel or mesh collision |
 | Physics | Gravity / velocity / bounce fields, not a rigid-body engine |
-| Animation | Frame lists with `playAnim(obj, fps)`; no automatic sprite-sheet slicing |
+| Animation | Frame lists with `playAnim(obj, fps)`, plus sheet slicing in the Inspector; no skeletal or mesh animation |
 | Sound | WebAudio beeps + imported files; no mixer or effects |
 | Players | Single-player only; no networking or leaderboards |
 | Undo | 60 snapshots |
@@ -217,6 +226,13 @@ likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
 
+## 🆕 What's new in 3.7
+
+- **The runtime is split up** — `js/runtime/runtime.js` went from 1,959 lines to **1,405**. Physics, the collision solver, camera, timers, frame animation, particles, breakpoints and the whole script API now live in `physics.js`, `collision.js`, `camera.js`, `timers.js`, `animation.js`, `particles.js`, `debugger.js` and `api.js`. `GameRuntime` is the orchestrator: mount, loop, scenes, events, public API.
+- **A suite that doesn't need a game** — `tests/subsystems-regressions.html` imports those modules directly (81 tests total).
+- **Docs can no longer drift** — `node tools/verify.mjs` reads the real block count, test count, module list and version from the code, then fails if `README.md`, the cheatsheet, getting-started, the roadmap or `diagnostics.html` disagrees. It found five stale numbers the moment it ran.
+- **`tools/bench.mjs`** — frame cost for physics + the collision solver at 100/500/2000 bodies, so "the DOM is the ceiling" is a measurement instead of a claim.
+
 ## 🆕 What's new in 3.6
 
 - **Tilemap painter** — a Tilemap object with a tileset, tile size and grid; paint with an 8-wide tile palette on the canvas, Shift-click to erase, resize without scrambling the map. `setTile` / `tileAt` drive tiles from code.
@@ -233,7 +249,7 @@ each shell revision.
 - **Drag & multi-touch** — `dragging(obj)` stays true while a finger holds an object, `pointerCount()` sees extra fingers, `objectAt(x, y)` picks by hitbox. One block (`drag … with the pointer`) covers the whole feature.
 - **Event bus** — `on("wave-cleared", fn)` / `fire("wave-cleared", 5)`, plus the **when I receive** hat and **send event** block. Listeners are dropped on Reset.
 - **Collision resolution** — `pushApart(a, b)` separates overlapping objects along the axis of least penetration, and honours `solid` objects.
-- **150 blocks and a search box** — type to find any block across all twelve categories.
+- **153 blocks and a search box** — type to find any block across all twelve categories.
 - **`node tools/verify.mjs` + CI** — a dependency-free check for syntax, dead import paths, missing assets and stale cache-busters, run on every push and PR.
 
 ## 🆕 What's new in 3.3
