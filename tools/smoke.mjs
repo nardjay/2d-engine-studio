@@ -32,13 +32,27 @@ const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
 /* ---------------------------------------------------------------- browser */
 async function loadPuppeteer() {
   for (const candidate of [process.env.PUPPETEER_PATH, 'puppeteer-core', join(ROOT, 'node_modules/puppeteer-core')].filter(Boolean)) {
-    try { return await import(candidate.startsWith('/') ? candidate + '/lib/esm/puppeteer/puppeteer-core.js' : candidate); }
-    catch { /* next */ }
+    if (!candidate.startsWith('/')) {
+      try { return await import(candidate); } catch { /* next */ }
+      continue;
+    }
+    // PUPPETEER_PATH points at a package directory; the ESM entry moved in
+    // puppeteer-core v23 (lib/esm/... -> lib/...), so try both layouts.
+    for (const entry of ['/lib/esm/puppeteer/puppeteer-core.js', '/lib/puppeteer/puppeteer-core.js']) {
+      try { return await import(candidate + entry); } catch { /* next */ }
+    }
   }
   return null;
 }
 
 async function executablePath() {
+  const bundled = async () => {
+    try {
+      const chromium = (await import('@sparticuz/chromium')).default;
+      return await chromium.executablePath();
+    } catch { return null; }
+  };
+  if (process.argv.includes('--all')) return bundled();
   const explicit = process.env.CHROME_PATH;
   if (explicit) return existsSync(explicit) ? explicit : null;
   const common = [
@@ -49,11 +63,7 @@ async function executablePath() {
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   ];
   for (const candidate of common) if (existsSync(candidate)) return candidate;
-  try {
-    const chromium = (await import('@sparticuz/chromium')).default;
-    return await chromium.executablePath();
-  } catch { /* not installed */ }
-  return null;
+  return bundled();
 }
 
 const puppeteer = await loadPuppeteer();
@@ -80,6 +90,12 @@ const results = [];
 const record = (ok, name, detail = '') => {
   results.push({ ok, name, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+};
+// A check the environment physically cannot express (headless never backgrounds a
+// tab). Skipped checks are reported, never silently dropped, and never passed.
+const skip = (name, detail = '') => {
+  results.push({ ok: true, skipped: true, name, detail });
+  console.log(`SKIP ${name}${detail ? ' — ' + detail : ''}`);
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -163,8 +179,15 @@ try {
     hidden: document.hidden,
   }));
   record(heldBefore === true, 'keyboard: holding a key is registered', `before switch: ${heldBefore}`);
-  record(heldAfter.keys.length === 0 && heldAfter.mouse === false,
-    'keyboard: switching tabs releases held keys', `after switch: ${JSON.stringify(heldAfter.keys)}`);
+  if (heldAfter.hidden === false) {
+    // Headless Chromium keeps every page visible, so no visibilitychange/blur ever
+    // fires and the engine has nothing to react to. This needs a headed window.
+    skip('keyboard: switching tabs releases held keys',
+      'headless keeps every page visible (document.hidden false) — run a headed browser');
+  } else {
+    record(heldAfter.keys.length === 0 && heldAfter.mouse === false,
+      'keyboard: switching tabs releases held keys', `after switch: ${JSON.stringify(heldAfter.keys)}`);
+  }
   await game.keyboard.up('ArrowLeft').catch(() => {});
   await other.close();
   await game.close();
@@ -189,14 +212,21 @@ try {
     const offlineErrors = [];
     offline.on('pageerror', error => offlineErrors.push(String(error.message || error)));
     await offline.goto('file://' + exported, { waitUntil: 'load' });
+    // The exported game starts on a click: the "click to start" splash doubles as
+    // the user gesture browsers demand before audio. Click before asserting boot.
+    await sleep(400);
+    await offline.mouse.click(400, 300);
     await sleep(1200);
     const booted = await offline.evaluate(() => {
       const rt = window.__rt;
       const stage = rt && rt.stage;
-      return { runtime: !!rt, stage: !!stage, nodes: stage ? stage.querySelectorAll('.rt-obj, [data-obj]').length : 0, text: document.body.innerText.slice(0, 120) };
+      return { runtime: !!rt, stage: !!stage,
+        nodes: rt && rt.nodes ? rt.nodes.size : (stage ? stage.querySelectorAll('.rt-obj, [data-obj]').length : 0),
+        text: document.body.innerText.slice(0, 120) };
     }).catch(error => ({ error: String(error) }));
     record(booted.runtime === true && booted.stage === true && !booted.error,
-      'export: the exported game boots from file:// with no server', booted.error || `${booted.nodes} object nodes`);
+      'export: the exported game boots from file:// with no server',
+      booted.error || `${booted.nodes} object nodes — "${(booted.text || '').split('\n')[0]}"`);
     record(offlineErrors.length === 0, 'export: the offline copy logs no page errors', offlineErrors.slice(0, 2).join(' | '));
     await offline.close();
   }
@@ -207,5 +237,8 @@ try {
 }
 
 const failed = results.filter(r => !r.ok);
-console.log(`\nsmoke: ${failed.length ? 'FAILED' : 'passed'} (${results.length - failed.length}/${results.length})`);
+const skipped = results.filter(r => r.skipped);
+const run = results.length - skipped.length;
+console.log(`\nsmoke: ${failed.length ? 'FAILED' : 'passed'} (${run - failed.length}/${run} checks` +
+  `${skipped.length ? `, ${skipped.length} skipped` : ''})`);
 process.exit(failed.length ? 1 : 0);
