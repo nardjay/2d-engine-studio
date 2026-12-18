@@ -1,6 +1,6 @@
 # Limitations, guarantees & lessons
 
-*Applies to v3.16 (December 2026).* This page is the honest boundary of the
+*Applies to v3.17 (December 2026).* This page is the boundary of the
 engine: hard numbers, what it deliberately cannot do, the scripting checklist
 that drove development, and the mistakes that shaped the codebase.
 
@@ -69,7 +69,7 @@ simulation cost ~0.9 ms per frame; drawing the same 2,000 costs ~27 ms.** The DO
 roughly thirty times more expensive than the physics and the solver, which is why
 effort goes into node count rather than into optimising the loop.
 
-Two honest details from that run:
+Two details from that run:
 
 - The runtime's own HUD read **41 fps** while the page counted **37.1**. The HUD
   averages 500 ms windows and lags on a scene this heavy; the page's whole-window
@@ -145,6 +145,11 @@ node tools/page-check.mjs     # proves that page still works
   hides the UI, it does not stop the runtime from recording errors in the console.
 - **A debug panel that is switched off cannot be opened mid-run.** Re-enable it in
   Settings and press Play again — there is no in-game hotkey for it.
+- **Saves fall back through three tiers** (IndexedDB → localStorage → memory).
+  Only the memory tier loses work on a reload; the save label and
+  `isPersistent()` / `storageWarning()` report the active tier. Records written
+  while browser storage was blocked are recovered into IndexedDB the next time it
+  opens.
 - **The real-browser record is one headless Chromium run** (`tools/smoke.mjs`,
   2026-12-18: 8/8 checks, the tab-switch check skipped because headless keeps every
   page visible). The five-device matrix in `docs/CROSS-BROWSER.md` is still open —
@@ -152,7 +157,7 @@ node tools/page-check.mjs     # proves that page still works
 
 ## The 55-point scripting checklist
 
-The list that drove the scripting system, with today's honest status.
+The list that drove the scripting system, with today's status.
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
@@ -249,9 +254,7 @@ What you can rely on, and what you cannot.
 
 ## Lessons learned
 
-Mistakes worth more than the features.
-
-**The documentation honesty incident (v2.4).** An earlier Handbook documented
+**The documentation incident (v2.4).** An earlier Handbook documented
 `collide()`, `hits()`, `onGround()`, `vel()` and `print()` in JavaScript — none of
 which exist. They were written from memory. Since then every API name is dumped
 from the runtime's own `scriptApi` object and every hook payload is probed live.
@@ -260,7 +263,7 @@ The rule for this repo: **if it is in the docs, it is in `runtime.js`.**
 **Test the way the player plays.** The first headless harness pumped frames and
 synthesized input, which hid a bug where `pressed("space")` never fired because
 the browser reports the spacebar as `" "`. Dispatching real keyboard and pointer
-events is the only honest verification. A second lesson: a harness must never
+events is the only reliable verification. A second lesson: a harness must never
 pre-create state the engine is supposed to create — pre-initializing `mouse`
 hid a frame-one crash that users hit immediately.
 

@@ -10,7 +10,7 @@ single `.html`, with no extra download.
 [Language](#the-language) · [Engine API](#the-engine-api-works-unchanged) ·
 [Quick reference](#quick-reference) · [Differences](#differences-from-real-lua) ·
 [Dot vs colon](#dot-vs-colon) · [wait()](#wait-is-async-not-blocking) ·
-[Limits](#honest-limits)
+[Limits](#limits)
 
 ## Why a compiler, not a Lua VM?
 
@@ -169,7 +169,7 @@ if not result[0] then log("Script Error: " .. result[1]) end
 `pcall` returns a two-item array: index `0` is the success flag, index `1` holds
 either the return value or the error.
 
-## Honest limits
+## Limits
 
 **Speed:** zero runtime cost. Lua is compiled once per edit and cached; after
 that it runs as native JavaScript at the same speed as a JS script (measured

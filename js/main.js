@@ -107,7 +107,9 @@ class App {
     // Session restore: if the user refreshes inside the editor, reopen that project
     let lastId = null;
     try { lastId = localStorage.getItem('2dengine-studio:lastProject'); } catch { /* storage is optional */ }
-    if (lastId) {
+    // "undefined"/"null" strings are what older builds stored when the id was
+    // written before normalisation had generated one — treat them as no id.
+    if (lastId && lastId !== 'undefined' && lastId !== 'null') {
       try {
         const record = await getProject(lastId);
         if (record) {
@@ -122,9 +124,15 @@ class App {
   }
 
   openEditor(project) {
-    try { localStorage.setItem('2dengine-studio:lastProject', project.id); } catch { /* full storage is non-fatal */ }
+    // Normalise first: the session-restore key must name a real project id.
+    // Older builds stored project.id before normalisation generated one, which
+    // wrote the literal string "undefined" and silently killed session restore.
+    const normalized = normalizeProject(project);
+    try {
+      if (normalized.id) localStorage.setItem('2dengine-studio:lastProject', normalized.id);
+    } catch { /* full storage is non-fatal */ }
     this.dashboard.hide();
-    this.editor.open(project);
+    this.editor.open(normalized);
   }
 
   showDashboard() {
