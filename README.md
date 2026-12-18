@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.0" src="https://img.shields.io/badge/version-3.0-7ad0ff?style=flat-square">
+  <img alt="version 3.5" src="https://img.shields.io/badge/version-3.5-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
-  <img alt="52 regression tests" src="https://img.shields.io/badge/regression%20tests-52-ffd76e?style=flat-square">
+  <img alt="61 regression tests" src="https://img.shields.io/badge/regression%20tests-61-ffd76e?style=flat-square">
 </p>
 
 <h3 align="center">A game engine that is just a folder of JavaScript.</h3>
@@ -175,7 +175,7 @@ Expected result: **52 passing**.
 | Rendering | DOM nodes, not canvas/WebGL — thousands of objects get heavy |
 | Hitboxes | Exact for circles and the 8 shape kinds (rotation is opt-in); no per-pixel or mesh collision |
 | Physics | Gravity / velocity / bounce fields, not a rigid-body engine |
-| Animation | No sprite sheets — animate by swapping images or moving/scaling |
+| Animation | Frame lists with `playAnim(obj, fps)`; no automatic sprite-sheet slicing |
 | Sound | WebAudio beeps + imported files; no mixer or effects |
 | Players | Single-player only; no networking or leaderboards |
 | Undo | 60 snapshots |
@@ -208,6 +208,16 @@ boot reporter that waits for the dashboard and prints the failing URL plus a
 likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
+
+## 🆕 What's new in 3.5
+
+- **Sprite animation** — tick image assets into a filmstrip in the Inspector, then `playAnim(self, 12)` / `setFrame` / `nextFrame`. One-shot animations hold their last frame; the frame is swapped in place so nothing flickers.
+- **Pause and step** — pause the running game (`Shift+P`), step one frame at a time (`F10`), and watch a live HUD of fps, objects, scripts and variables.
+- **Drag & multi-touch** — `dragging(obj)` stays true while a finger holds an object, `pointerCount()` sees extra fingers, `objectAt(x, y)` picks by hitbox. One block (`drag … with the pointer`) covers the whole feature.
+- **Event bus** — `on("wave-cleared", fn)` / `fire("wave-cleared", 5)`, plus the **when I receive** hat and **send event** block. Listeners are dropped on Reset.
+- **Collision resolution** — `pushApart(a, b)` separates overlapping objects along the axis of least penetration, and honours `solid` objects.
+- **150 blocks and a search box** — type to find any block across all twelve categories.
+- **`node tools/verify.mjs` + CI** — a dependency-free check for syntax, dead import paths, missing assets and stale cache-busters, run on every push and PR.
 
 ## 🆕 What's new in 3.3
 

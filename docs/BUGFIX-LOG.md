@@ -412,3 +412,20 @@ editor bug and one design trap.
 - Export smoke test: a Blocks-generated `onStart` (set variable, spawn a tagged
   shape, log) was exported to a 116 KB standalone HTML, which booted in jsdom,
   ran the script (`[game] booted`) and rendered both objects.
+
+## Found while shipping 3.5 (fixed)
+
+- [x] **The game loop ran on two different clocks.**
+  `startLoop()` seeded `last` from `performance.now()` but each frame used the
+  `requestAnimationFrame` timestamp, and the two do not share a time origin. `dt`
+  came out negative on some frames: countdown timers *grew* instead of ticking,
+  and update scripts moved things backwards. The loop now trusts the rAF timestamp
+  only (`last = null` on the first frame) and clamps `dt` to `[0, 0.1]`. Caught by
+  the timer tests, which is exactly what they were for.
+
+- [x] **`unmount()` crashed on a runtime that never mounted.**
+  The new pointer maps were created inside `mount()`, but `destroy()` calls
+  `unmount()` first — so every `new GameRuntime(...).destroy()` threw
+  `Cannot read properties of undefined (reading 'clear')`, which took 27 of 36
+  runtime tests down with it. Runtime state now lives on the object with guarded
+  clears.

@@ -161,7 +161,13 @@ function renderContent(node, obj, ctx, options = {}) {
       break;
     }
     case 'image': {
-      const asset = ctx.getAssetById(obj.assetId);
+      // Animated sprites: `frames` is a list of asset ids played in order, and
+      // frameIndex picks the one drawn now (the runtime advances it).
+      const frames = Array.isArray(obj.frames) ? obj.frames : [];
+      const frameAsset = frames.length
+        ? ctx.getAssetById(frames[Math.min(frames.length - 1, Math.max(0, Math.round(obj.frameIndex || 0)))])
+        : null;
+      const asset = frameAsset || ctx.getAssetById(obj.assetId);
       if (asset) {
         const img = document.createElement('img');
         img.src = asset.dataUrl;

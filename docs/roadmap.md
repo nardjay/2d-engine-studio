@@ -1,6 +1,6 @@
 # Roadmap & honest limits
 
-*Last updated for v3.0 — December 2026.*
+*Last updated for v3.5 — December 2026.*
 
 This page answers two questions: **what is missing today**, and **why doesn't it
 ship faster**? It is written for someone deciding whether to build with the
@@ -11,13 +11,13 @@ engine, not for a release announcement.
 | Limitation | What it means in practice | What you can do now |
 |---|---|---|
 | DOM rendering, not canvas/WebGL | A few hundred moving objects are fine; thousands are not | Keep visible object counts modest, use culling (automatic with the camera), avoid per-frame `setProperty` spam |
-| Shapes collide exactly, but nothing resolves | Overlap is reported (`touching`, triggers, hover); rotated art needs **Rotate hitbox** ticked per object | Use `hitW/hitH`+offsets, or `touching(a,b,"boxes")` for the old boxy feel |
+| Shapes collide exactly; resolution is opt-in | Overlap is reported (`touching`, triggers, hover) and `pushApart()` separates a pair, but there is no automatic solver across many bodies; rotated art needs **Rotate hitbox** ticked per object | Call `pushApart()` where it matters, use `hitW/hitH`+offsets, or `touching(a,b,"boxes")` for the old boxy feel |
 | Gravity/velocity/bounce, not rigid bodies | No joints, friction, torque, stacking or rolling contact | Hand-roll movement in an update script (`docs/scripting-api.md#patterns`) |
-| No sprite-sheet animation | Characters don't animate from a strip | Swap `image` objects on a timer, or move/scale/rotate shapes |
+| Frame animation, no sheet slicing | Objects play a list of images at a chosen fps (`playAnim`); a single strip image is not sliced for you | Use one asset per frame, or slice the strip in an image editor first |
 | No tilemap editor | Platformer levels are placed object by object | Duplicate a tile, then `Ctrl+D` and nudge; multi-select and align |
-| One pointer, no drag API | No pinch, rotate or multi-touch gestures | Buttons/sliders/toggles cover most mobile UI |
-| No debugger | No breakpoints, pause or watch window | Console + auto-disable of failing scripts + `log(vars())` |
-| No custom event bus | No `fire("enemy-died")` broadcast | Shared variables, `changed()`, and one Game update script |
+| Drag and multi-touch, no gestures | `dragging()` and `pointerCount()` exist; pinch/rotate gestures do not | Two pointers cover simple two-finger logic; buttons cover the rest |
+| Pause and step, no breakpoints | You can freeze the loop, step a frame and read the HUD; you cannot break on a line or watch an expression | Pause, step, `log(vars())`, and the live HUD |
+| Event bus without schemas | `on()` / `fire()` carry any value; no typed payloads, no queueing across scenes, and listeners are dropped on Reset | Re-register in `onStart`; shared variables and `changed()` still work |
 | No networking | Single-player only | — |
 | Undo capped at 60 snapshots | Deep history is lost | `Ctrl+S` often; exports and JSON backups for milestones |
 | Assets capped (8 MB images/audio, 12 MB video) | Big media libraries make big exports | Compress, or host video externally and embed a URL |
@@ -30,25 +30,31 @@ Full detail, plus the 55-point scripting checklist, is in
 
 Ordered by "how many games does this unblock per week of work".
 
-1. **Sprite animation** — flipbook assets, `playAnim("run", 12)` API, per-object
-   frame timing. The single most requested feature; needs an asset type, an
-   inspector section, a runtime ticker and export support.
-2. **Drag & multitouch** — `dragging()`, pointer capture, per-pointer tracking.
-   Turns point-and-click prototypes into touch-native games.
-3. **Tilemap painter** — grid placement, auto-tiling and collision layers. Large,
+Shipped in 3.5, so no longer "next": frame animation (`playAnim`, `setFrame`, the
+inspector filmstrip), drag and multi-touch (`dragging`, `pointer`, `objectAt`), the
+pause/step debugger with a live HUD, the event bus (`on` / `fire`) and
+`pushApart()` collision resolution.
+
+Still next:
+
+1. **Tilemap painter** — grid placement, auto-tiling and collision layers. Large,
    but it changes what kinds of games are practical to build.
-4. **Debugger** — pause the loop, step a frame, inspect variables and scripts.
-   High value for big projects, no visual payoff.
-5. **Event bus** — `on("score", fn)` / `fire("score", value)` with cleanup on scene
-   change.
+2. **Sprite-sheet slicing** — drop one strip, cut it into frames in a dialog, then
+   hand the result to the existing animation system. Cheap now that frames are
+   just a list of assets.
+3. **Breakpoint debugger** — pause on a specific line and watch expressions, built
+   on today's pause/step.
+4. **Automatic collision solver** — broad-phase every overlapping pair each frame
+   and call `pushApart` per pair, for platformer crowds.
+5. **Prefab / template objects** — edit once, instances follow.
+6. **Canvas conveniences** — grid snapping, align/distribute, multi-scene paste.
 
 ## Later (v4 and beyond)
 
-- Collision resolution (pushing apart, slope handling) on top of the shape hitboxes
-- Rigid-body features: friction, rotation inertia, joints, static bodies
+- Slope handling and a full solver on top of the shape hitboxes
+- Rigid-body features: friction, rotation inertia, joints, stacking
 - More Lua: multi-return values, modules, `string.*` helpers
-- Sprite-sheet importer with slicing UI
-- Prefab / template objects that can be instanced and edited once
+- Typed event payloads and cross-scene event queueing
 - Project cloud sync (this would break the "no account" promise — opt-in only)
 
 ## Deliberately not planned
@@ -70,7 +76,7 @@ Ordered by "how many games does this unblock per week of work".
 - **Everything must survive three paths**: the editor canvas, live Play, and the
   standalone export. A property wired into only one of them is a bug factory.
 - **Honest limits beat optimistic ones.** Every number on this page was measured
-  or copied from source, and each shipped release gets a browser regression suite (52 tests today).
+  or copied from source, and each shipped release gets a browser regression suite (61 tests today: 36 runtime, 10 editor, 15 blocks) plus `node tools/verify.mjs`, which needs no browser at all.
 
 The benefit of all that friction: you can open any file and change any part of the
 engine. That is not possible in a closed engine.

@@ -126,6 +126,9 @@ export function createObject(type, project, overrides = {}) {
     scene: 'main', groupId: null, persist: false, gravity: 0, vx: 0, vy: 0, bounce: false, rotation: 0, z: 0, rotX: 0, rotY: 0,
     // Hitbox overrides (see js/hitboxes.js): 0 size = full object, shape 'auto' follows the art.
     hitShape: 'auto', hitW: 0, hitH: 0, hitOffsetX: 0, hitOffsetY: 0, hitboxRotate: false,
+    // Sprite animation (v3.5): frames are asset ids played in order. An empty
+    // list means "just draw assetId", so every older project behaves as before.
+    frames: [], frameIndex: 0, frameFps: 8, frameLoop: true, animPlaying: false,
     locked: false, folderId: null,
     ...overrides,
   };
@@ -260,6 +263,12 @@ function normalizeObject(raw) {
   object.hitOffsetX = toNumber(object.hitOffsetX, 0);
   object.hitOffsetY = toNumber(object.hitOffsetY, 0);
   object.hitboxRotate = object.hitboxRotate === true;
+  // Sprite animation fields are additive too: no frames = the plain image.
+  object.frames = Array.isArray(object.frames) ? object.frames.filter(f => typeof f === 'string' && f) : [];
+  object.frameIndex = Math.max(0, Math.round(toNumber(object.frameIndex, 0)));
+  object.frameFps = Math.min(60, Math.max(1, toNumber(object.frameFps, 8)));
+  object.frameLoop = object.frameLoop !== false;
+  object.animPlaying = object.animPlaying === true;
   object.visible = object.visible !== false;
   object.rotation = ((object.rotation % 360) + 360) % 360;
   object.opacity = Math.min(1, Math.max(0, object.opacity ?? 1));

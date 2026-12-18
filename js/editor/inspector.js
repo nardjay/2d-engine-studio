@@ -449,6 +449,43 @@ export class Inspector {
           obj.fit, v => update({ fit: v })
         )));
         wrap.appendChild(s);
+
+        // Sprite animation (v3.5): tick the image assets that make up the filmstrip.
+        const anim = section('Animation');
+        const frames = Array.isArray(obj.frames) ? obj.frames : [];
+        const imageAssets = project.assets.filter(a => a.kind === 'image' || /^data:image\//.test(a.dataUrl || ''));
+        if (!imageAssets.length) {
+          anim.appendChild(el('p', { class: 'faint small', text: 'Import images in the Assets panel, then tick them here to animate.' }));
+        } else {
+          const list = el('div', { class: 'frame-list' });
+          for (const asset of imageAssets) {
+            const row = el('label', { class: 'frame-row' }, [
+              el('input', {
+                type: 'checkbox', checked: frames.includes(asset.id),
+                onchange: e => {
+                  const cur = Array.isArray(obj.frames) ? [...obj.frames] : [];
+                  if (e.target.checked) { if (!cur.includes(asset.id)) cur.push(asset.id); }
+                  else { const i = cur.indexOf(asset.id); if (i >= 0) cur.splice(i, 1); }
+                  update({ frames: cur, frameIndex: 0 });
+                },
+              }),
+              el('span', { class: 'frame-idx', text: frames.includes(asset.id) ? String(frames.indexOf(asset.id) + 1) : '·' }),
+              el('img', { src: asset.dataUrl, alt: asset.name }),
+              el('span', { class: 'frame-name', text: asset.name }),
+            ]);
+            list.appendChild(row);
+          }
+          anim.appendChild(list);
+          anim.appendChild(el('p', { class: 'faint small',
+            text: frames.length < 2
+              ? 'Tick two or more images; they play in the order ticked.'
+              : frames.length + ' frames — ' + (frames.length / Math.max(1, obj.frameFps || 8)).toFixed(2) + 's per loop at ' + (obj.frameFps || 8) + ' fps.' }));
+        }
+        anim.appendChild(field('FPS', numberInput(obj.frameFps || 8, v => update({ frameFps: Math.min(60, Math.max(1, v)) }), { min: 1, max: 60 })));
+        anim.appendChild(field('Loop', checkboxInput(obj.frameLoop !== false, v => update({ frameLoop: v }))));
+        anim.appendChild(field('Start frame', numberInput(obj.frameIndex || 0, v => update({ frameIndex: Math.max(0, Math.round(v)) }), { min: 0 })));
+        anim.appendChild(el('p', { class: 'faint small', text: 'Play from code: playAnim(self, 12) / nextFrame(self) / setFrame(self, 0) — or the Looks blocks.' }));
+        wrap.appendChild(anim);
         break;
       }
       case 'progressbar': {

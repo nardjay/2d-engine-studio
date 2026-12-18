@@ -202,6 +202,37 @@
 
     await test('every reporter block returns a usable value', async () => {
       const project = blockProject();
+      // palette search + event bus + debugger blocks, all in one pass
+      const searchProject = createProject('palette search');
+      searchProject.objects.push({ id: 'o1', type: 'panel', name: 'Panel', scene: 'main', w: 40, h: 40 });
+      const searchEditor = new BlocksEditor({ project: searchProject });
+      searchEditor.host = hostEl();
+      searchEditor.target = { gameKey: 'onStart' };
+      searchEditor.category = 'events';
+      searchEditor.search = 'drag';
+      searchEditor.build();
+      assert(searchEditor.palItems, 'build() should create the palette list');
+      const hits = [...searchEditor.palItems.querySelectorAll('.blk-pal-item')];
+      assert(hits.length >= 1, 'searching for "drag" found no blocks');
+      assert(hits.length < 100, 'search should narrow the list, not show everything');
+      searchEditor.search = 'zzz-no-such-block';
+      searchEditor.build();
+      assert(searchEditor.palItems.querySelector('.blk-pal-empty'), 'an empty search should say so');
+      searchEditor.search = '';
+
+      const busCode = generateBlocksCode([
+        mk('event_receive', { name: 'spawn-wave' }),
+        mk('control_fire', { name: 'wave-done', value: '3' }),
+      ]);
+      assert(/on\("spawn-wave", \(value\) => \{/.test(busCode), 'receive hat did not register a listener');
+      assert(/fire\("wave-done", 3\);/.test(busCode), 'fire block did not generate');
+      new AsyncFunction(busCode.replace(/^\/\*.*\*\/\n/, 'return async () => {\n') + '\n};');
+
+      const debugCode = generateBlocksCode([
+        mk('control_pause'), mk('control_resume'), mk('control_fire', { name: 'x', value: '1' }),
+      ]);
+      assert(/pauseGame\(\);/.test(debugCode) && /resumeGame\(\);/.test(debugCode), 'pause/resume blocks did not generate');
+
       const editor = new BlocksEditor({ project });
       const tree = [];
       const probes = [];

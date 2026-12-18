@@ -342,6 +342,8 @@ export class Editor {
     // Unity-style centered play controls
     const playGroup = el('div', { class: 'play-group' });
     this.playBtn = iconBtn('play', 'Play (runs your code in the Game view)', () => this.play(false));
+    this.pauseBtn = iconBtn('pause', 'Pause or resume (Shift+P) — then F10 steps one frame', () => this.togglePauseRuntime());
+    this.stepBtn = iconBtn('step', 'Step one frame while paused (F10)', () => this.stepRuntime());
     this.previewBtn = iconBtn('monitor', 'Preview (floating window)', () => this.play(true));
     this.stopBtn = iconBtn('stop', 'Stop runtime', () => this.stopRuntime());
     this.resetPlayBtn = iconBtn('refresh', 'Reset runtime', () => {
@@ -350,7 +352,7 @@ export class Editor {
       if (errBar) { errBar.classList.add('hidden'); errBar.innerHTML = ''; }
       this.runtime.reset();
     });
-    playGroup.append(this.playBtn, this.resetPlayBtn, this.stopBtn, this.previewBtn);
+    playGroup.append(this.playBtn, this.pauseBtn, this.stepBtn, this.resetPlayBtn, this.stopBtn, this.previewBtn);
     bar.appendChild(playGroup);
     bar.appendChild(el('div', { class: 'spacer' }));
 
@@ -1198,6 +1200,7 @@ export class Editor {
       const errorBar = el('div', { class: 'rt-errors hidden' });
       overlay.append(head, body, errorBar);
       this._gameErrorBar = errorBar;
+      this.startHud(body);
 
       const fit = () => {
         const w = this.project.settings.width;
@@ -1224,6 +1227,7 @@ export class Editor {
       const errorBar = el('div', { class: 'rt-errors hidden' });
       host.append(stageArea, errorBar);
       this._gameErrorBar = errorBar;
+      this.startHud(stageArea);
 
       const fit = () => {
         const w = this.project.settings.width;
@@ -1242,7 +1246,59 @@ export class Editor {
     this.log('Runtime started');
   }
 
+  /* ---- debugger: pause, step, live stats (v3.5) ---- */
+
+  togglePauseRuntime() {
+    if (!this.runtime) { this.play(false); return; }
+    const paused = this.runtime.togglePause();
+    if (this.pauseBtn) {
+      this.pauseBtn.classList.toggle('active', paused);
+      this.pauseBtn.title = paused ? 'Resume (Shift+P)' : 'Pause (Shift+P)';
+    }
+    this.log(paused ? 'Paused — F10 steps one frame' : 'Running');
+    this.updateHud();
+  }
+
+  stepRuntime() {
+    if (!this.runtime) return;
+    if (!this.runtime.paused) this.runtime.pause();
+    this.runtime.step();
+    if (this.pauseBtn) this.pauseBtn.classList.add('active');
+    this.updateHud();
+  }
+
+  startHud(container) {
+    this.stopHud();
+    if (!container) return;
+    this._hud = el('div', { class: 'rt-hud' });
+    container.appendChild(this._hud);
+    this.updateHud();
+    // 4 Hz is enough to read, cheap enough not to matter
+    this._hudTimer = setInterval(() => this.updateHud(), 250);
+  }
+
+  updateHud() {
+    if (!this._hud) return;
+    if (!this.runtime) { this._hud.textContent = ''; return; }
+    const s = this.runtime.stats();
+    this._hud.innerHTML = '';
+    this._hud.append(
+      el('span', { class: s.paused ? 'hud-pill hud-paused' : 'hud-pill', text: s.paused ? 'paused' : s.fps + ' fps' }),
+      el('span', { class: 'hud-item', text: s.objects + ' objects' }),
+      el('span', { class: 'hud-item', text: s.scripts + ' scripts' }),
+      el('span', { class: 'hud-item', text: s.values + ' vars' }),
+      el('span', { class: 'hud-item', text: 't ' + s.time + 's' }),
+    );
+  }
+
+  stopHud() {
+    if (this._hudTimer) { clearInterval(this._hudTimer); this._hudTimer = null; }
+    if (this._hud && this._hud.parentNode) this._hud.parentNode.removeChild(this._hud);
+    this._hud = null;
+  }
+
   stopRuntime() {
+    this.stopHud();
     const overlay = document.getElementById('runtime-overlay');
     if (this._runtimeFit) { window.removeEventListener('resize', this._runtimeFit); this._runtimeFit = null; }
     if (this._fitGame) { window.removeEventListener('resize', this._fitGame); this._fitGame = null; }
@@ -1260,6 +1316,7 @@ export class Editor {
     this._gameErrorBar = null;
     if (this.gameHost) this.gameHost.innerHTML = '';
     if (this.playBtn) this.playBtn.classList.remove('active');
+    if (this.pauseBtn) { this.pauseBtn.classList.remove('active'); this.pauseBtn.title = 'Pause or resume (Shift+P) — then F10 steps one frame'; }
     if (this.view === 'game') this.setView('scene');
   }
 
@@ -1281,7 +1338,12 @@ export class Editor {
       // running game, because both the runtime and the editor listen on document.
       // F2 is a viewer toggle, not an edit: it must work while a game runs too.
       if (e.key === 'F2') { e.preventDefault(); this.toggleHitboxes(); return; }
-      if (this.runtime) return;
+      // Debugger keys work in play mode, which otherwise owns the keyboard.
+      if (this.runtime) {
+        if (e.key === 'F10') { e.preventDefault(); this.stepRuntime(); return; }
+        if (e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); this.togglePauseRuntime(); return; }
+        return;
+      }
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) this.redo(); else this.undo();

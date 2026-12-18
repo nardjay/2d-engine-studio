@@ -152,6 +152,8 @@ const DEFS = {
     label: ['when scene changes'], fields: [], gen: () => [] },
   event_touch: { cat: 'events', shape: 'hat', hooks: ['update'], gameKeys: ['onUpdate'],
     label: ['when touching', { f: 'obj' }], fields: [F('obj', 'obj', '')], gen: () => [] },
+  event_receive: { cat: 'events', shape: 'hat', hooks: ['init'], gameKeys: ['onStart'],
+    label: ['when I receive', { f: 'name' }], fields: [F('name', 'text', 'ping')], gen: () => [] },
   event_hover: { cat: 'events', shape: 'hat', hooks: ['hover'],
     label: ['when mouse enters this'], fields: [], gen: () => [] },
   event_unhover: { cat: 'events', shape: 'hat', hooks: ['unhover'],
@@ -212,6 +214,19 @@ const DEFS = {
         line(d + 1, 'await wait(0); // yield so the engine keeps running'), line(d, '}')];
     } },
 
+  control_fire: { cat: 'control', shape: 'stack', label: ['send event', { f: 'name' }, 'with value', { f: 'value' }],
+    fields: [F('name', 'text', 'ping'), F('value', 'value', '1')],
+    gen(b, d) {
+      const f = b.fields || {};
+      const name = String(f.name ?? '').trim() || 'ping';
+      return [line(d, `fire(${q(name)}, ${valueExpr(f.value)});`)];
+    } },
+  control_pause: { cat: 'control', shape: 'stack', label: ['pause the game'], fields: [],
+    gen(b, d) { return [line(d, 'pauseGame();')]; } },
+  control_resume: { cat: 'control', shape: 'stack', label: ['resume the game'], fields: [],
+    gen(b, d) { return [line(d, 'resumeGame();')]; } },
+  control_paused: { cat: 'control', shape: 'reporter', reporter: true, label: ['game is paused?'], fields: [],
+    snippet: () => 'Boolean(isPaused())' },
   control_stop: { cat: 'control', shape: 'stack', label: ['stop this script'], fields: [],
     // Generated code runs inside the script's async function, so `return` ends
     // this hook only — the game keeps running.
@@ -389,6 +404,49 @@ const DEFS = {
       const f = b.fields || {};
       return [line(d, `setHitbox(${osel(f.obj)}, { w: ${num(f.w, 40)}, h: ${num(f.h, 40)} });`)];
     } },
+
+  /* ---- Sprite animation (v3.5) ---- */
+  motion_drag: { cat: 'motion', shape: 'stack', label: ['drag', { f: 'obj' }, 'with the pointer'], fields: [F('obj', 'obj', '')],
+    gen(b, d) {
+      const o = osel((b.fields || {}).obj);
+      // centred on the pointer while held — the whole drag-and-drop feature in one block
+      return [line(d, `(() => { const o = ${o}; if (!o || !dragging(o)) return; o.x = Number(mouse.x) - Number(o.w) / 2; o.y = Number(mouse.y) - Number(o.h) / 2; })();`)];
+    } },
+  motion_push_apart: { cat: 'motion', shape: 'stack', label: ['push', { f: 'a' }, 'out of', { f: 'b' }],
+    fields: [F('a', 'obj', ''), F('b', 'obj', '')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `pushApart(${osel(f.a)}, ${osel(f.b)});`)];
+    } },
+  sensing_dragging: { cat: 'sensing', shape: 'reporter', reporter: true,
+    label: ['is', { f: 'obj' }, 'being dragged?'], fields: [F('obj', 'obj', '')],
+    snippet: f => `Boolean(dragging(${osel(f.obj)}))` },
+  sensing_fingers: { cat: 'sensing', shape: 'reporter', reporter: true, label: ['number of fingers down'], fields: [],
+    snippet: () => 'Number(pointerCount())' },
+  looks_frame_set: { cat: 'looks', shape: 'stack', label: ['set frame of', { f: 'obj' }, 'to', { f: 'n' }],
+    fields: [F('obj', 'obj', '', { preferImage: true }), F('n', 'value', '0')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `setFrame(${osel(f.obj)}, ${valueExpr(f.n)});`)];
+    } },
+  looks_frame_next: { cat: 'looks', shape: 'stack', label: ['next frame of', { f: 'obj' }],
+    fields: [F('obj', 'obj', '', { preferImage: true })],
+    gen(b, d) { return [line(d, `nextFrame(${osel((b.fields || {}).obj)});`)]; } },
+  looks_anim_play: { cat: 'looks', shape: 'stack', label: ['play frames of', { f: 'obj' }, 'at', { f: 'fps' }, 'fps'],
+    fields: [F('obj', 'obj', '', { preferImage: true }), F('fps', 'num', '12')],
+    gen(b, d) {
+      const f = b.fields || {};
+      return [line(d, `playAnim(${osel(f.obj)}, ${num(f.fps, 12)});`)];
+    } },
+  looks_anim_stop: { cat: 'looks', shape: 'stack', label: ['stop animation of', { f: 'obj' }],
+    fields: [F('obj', 'obj', '', { preferImage: true })],
+    gen(b, d) { return [line(d, `stopAnim(${osel((b.fields || {}).obj)});`)]; } },
+  looks_frame_of: { cat: 'looks', shape: 'reporter', reporter: true,
+    label: ['frame of', { f: 'obj' }], fields: [F('obj', 'obj', '', { preferImage: true })],
+    snippet: f => `Number(frameOf(${osel(f.obj)}))` },
+  looks_frame_count: { cat: 'looks', shape: 'reporter', reporter: true,
+    label: ['frames of', { f: 'obj' }], fields: [F('obj', 'obj', '', { preferImage: true })],
+    snippet: f => `Number(frameCount(${osel(f.obj)}))` },
 
   /* ---- Operators (reporters: drag into a value field) ---- */
   op_add: { cat: 'operators', shape: 'reporter', reporter: true,
@@ -656,8 +714,18 @@ export function generateBlocksCode(tree, options = {}) {
       wrap = `touching(${subject}, ${osel(f.obj)})`;
     }
   }
-  let lines = genStack(body, wrap ? 1 : 0, ctx);
-  if (wrap) lines = [`if (${wrap}) {`, ...lines, '}'];
+  let open = wrap ? `if (${wrap}) {` : null;
+  let close = wrap ? '}' : null;
+  if (firstDef && firstDef.shape === 'hat' && first.type === 'event_receive') {
+    const f = first.fields || {};
+    const name = String(f.name ?? '').trim() || 'ping';
+    // A receive hat registers a listener instead of guarding a frame. It belongs
+    // to a start hook so it registers once per run, not sixty times a second.
+    open = `on(${q(name)}, (value) => {`;
+    close = '});';
+  }
+  let lines = genStack(body, open ? 1 : 0, ctx);
+  if (open) lines = [open, ...lines, close];
   return [BLOCKS_HEADER, ...lines].join('\n') + '\n';
 }
 
@@ -750,10 +818,18 @@ function soundNames(p) {
   return [...new Set(out)];
 }
 
+function imageObjectName(p) {
+  const img = (p.objects || []).find(o => o && (o.type === 'image' || (Array.isArray(o.frames) && o.frames.length)));
+  return img ? img.name : '';
+}
+
 function defaultFor(fd, p) {
   switch (fd.kind) {
     case 'obj':
-      return fd.preferText ? (textObjectName(p) || objectNames(p)[0] || 'Object') : (objectNames(p)[0] || 'Object');
+      if (fd.preferText) return textObjectName(p) || objectNames(p)[0] || 'Object';
+      // animation blocks want a sprite first, not whatever object happens to be on top
+      if (fd.preferImage) return imageObjectName(p) || objectNames(p)[0] || 'Object';
+      return objectNames(p)[0] || 'Object';
     case 'var': return ((p.variables || [])[0] || {}).name || 'score';
     case 'scene': return ((p.scenes || [])[0] || {}).name || 'main';
     case 'sound': return soundNames(p)[0] || '';
@@ -776,6 +852,12 @@ function makeBlock(type, p, ctx = null) {
     fields.obj = objs.find(name => name !== selfName) || objs[0] || 'Object';
   }
   return b;
+}
+
+/** Everything a search may match: the block's own words, its category and its type. */
+function blockSearchText(type, def) {
+  const words = (def.label || []).map(part => (typeof part === 'string' ? part : '')).join(' ');
+  return (words + ' ' + (def.cat || '') + ' ' + type).toLowerCase();
 }
 
 function hatAllowed(def, ctx) {
@@ -940,22 +1022,68 @@ export class BlocksEditor {
       el('span', { class: 'blk-palette-title', text: active.label }),
       el('span', { class: 'blk-palette-count', text: `${active.entries.length}` }),
     ]));
-    if (!active.entries.length) {
-      this.palEl.appendChild(el('div', { class: 'blk-pal-empty faint', text: 'This script already runs at its chosen time, so no event block is needed here.' }));
+    // Search spans every category, so it lives above the list and survives a
+    // category switch. Typing filters in place instead of rebuilding the input.
+    this.palEl.appendChild(el('input', {
+      class: 'blk-search',
+      type: 'search',
+      placeholder: 'Search all 150 blocks\u2026',
+      'aria-label': 'Search blocks',
+      value: this.search || '',
+      oninput: e => {
+        this.search = e.target.value;
+        this.renderPaletteItems(ctx);
+        if (e.target.value) {
+          e.target.focus();
+          const end = e.target.value.length;
+          try { e.target.setSelectionRange(end, end); } catch { /* search inputs may refuse */ }
+        }
+      },
+    }));
+    this.palItems = el('div', { class: 'blk-pal-items' });
+    this.palEl.appendChild(this.palItems);
+    this.renderPaletteItems(ctx);
+  }
+
+  /** One palette list: the active category, or every match when searching. */
+  renderPaletteItems(ctx) {
+    if (!this.palItems) return;
+    clear(this.palItems);
+    const p = this.editor.project;
+    const query = String(this.search || '').trim().toLowerCase();
+    if (query) {
+      const matches = Object.entries(DEFS).filter(([type, def]) =>
+        (def.shape !== 'hat' || hatAllowed(def, ctx)) && blockSearchText(type, def).includes(query));
+      if (!matches.length) {
+        this.palItems.appendChild(el('div', { class: 'blk-pal-empty faint', text: `No block matches "${this.search}".` }));
+        return;
+      }
+      for (const [type, def] of matches) {
+        this.palItems.appendChild(this.paletteItem(type, def, ctx, p, CATEGORIES.find(([c]) => c === def.cat)?.[1]));
+      }
       return;
     }
-    for (const [type, def] of active.entries) {
-      const data = makeBlock(type, p, ctx);
-      const item = el('div', { class: 'blk-pal-item' }, [this.blockNode(data, false)]);
-      item.title = def.reporter
-        ? 'Click to copy this value, or drag it onto a white value field.'
-        : 'Click to add this block. Drag it into your script; right-click it for more options.';
-      item.addEventListener('pointerdown', e => {
-        if (e.button !== 0 || this.drag) return;
-        this.beginDrag(e, { type, data, fromPalette: true, reporter: !!def.reporter, sourceNode: null, previewEl: item });
-      });
-      this.palEl.appendChild(item);
+    const active = Object.entries(DEFS).filter(([, d]) => d.cat === this.category && (d.shape !== 'hat' || hatAllowed(d, ctx)));
+    if (!active.length) {
+      this.palItems.appendChild(el('div', { class: 'blk-pal-empty faint', text: 'This script already runs at its chosen time, so no event block is needed here.' }));
+      return;
     }
+    for (const [type, def] of active) this.palItems.appendChild(this.paletteItem(type, def, ctx, p));
+  }
+
+  /** One draggable palette entry; `catLabel` is shown only in search results. */
+  paletteItem(type, def, ctx, p, catLabel) {
+    const data = makeBlock(type, p, ctx);
+    const item = el('div', { class: 'blk-pal-item' }, [this.blockNode(data, false)]);
+    if (catLabel) item.appendChild(el('span', { class: 'blk-pal-cat faint', text: catLabel }));
+    item.title = def.reporter
+      ? 'Click to copy this value, or drag it onto a white value field.'
+      : 'Click to add this block. Drag it into your script; right-click it for more options.';
+    item.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || this.drag) return;
+      this.beginDrag(e, { type, data, fromPalette: true, reporter: !!def.reporter, sourceNode: null, previewEl: item });
+    });
+    return item;
   }
 
   /* ---------------- workspace ---------------- */
