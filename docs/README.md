@@ -18,7 +18,7 @@ documented here, it exists in `js/runtime/` — the API surface is still `runtim
 | Guide | Contents |
 |---|---|
 | [Scripting API](scripting-api.md) | Variables, objects, input, timers, saves, scenes, camera, particles |
-| [Lua guide](lua.md) | Supported syntax, compile errors, and the honest differences from Lua |
+| [Lua guide](lua.md) | Supported syntax, compile errors, and the differences from Lua |
 | [Object reference](objects.md) | Every property of every object type, with defaults |
 | [Limitations](limitations.md) | Hard limits, the 55-point scripting checklist, lessons learned |
 | [Roadmap](roadmap.md) | Priorities, effort estimates, and what is deliberately not planned |
@@ -45,9 +45,9 @@ the source in `js/runtime/` — the files are commented and short.
 **"I want to know what it can't do before I invest time."**
 [Limitations](limitations.md) → [Roadmap](roadmap.md)
 
-## How these docs stay honest
+## How these docs stay accurate
 
-- Every API name is verified against the runtime's `scriptApi` object, not written from memory.
+- Every API name is verified against the runtime's `scriptApi` object.
 - Version markers (`v3.0`) appear only where behaviour changed; stale sections are rewritten, not appended to.
 - When a documented function turned out not to exist, the incident and its cause were recorded in
   [Limitations](limitations.md#lessons-learned) rather than quietly deleted.

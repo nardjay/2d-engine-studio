@@ -13,8 +13,9 @@
 <body>
   <h1>Storage regression tests</h1>
   <p>IndexedDB is replaced with a fake that misbehaves on purpose: aborts, quota
-  failures and a blocked open. The module must fall back to one consistent store and
-  never leave a promise hanging.</p>
+  failures and a blocked open. The module must fall back through its tiers
+  (IndexedDB → localStorage → memory), land every read and write in one consistent
+  store, and never leave a promise hanging.</p>
   <pre id="results" data-status="running">Running…</pre>
   <script type="module">
     const results = [];
@@ -30,15 +31,25 @@
     ]);
 
     /**
-     * Install the fake. In a browser `window` IS the global; the jsdom runner in
-     * tools/run-suites.mjs bridges a separate global, so write both.
+     * Install a fake (or undefined) global. In a browser `window` IS the global;
+     * the jsdom runner in tools/run-suites.mjs bridges a separate global, so
+     * write both.
      */
-    const setIndexedDB = fake => {
+    const setGlobal = (name, fake) => {
       const targets = [window, typeof globalThis !== 'undefined' ? globalThis : null].filter(Boolean);
       for (const target of targets) {
-        try { Object.defineProperty(target, 'indexedDB', { value: fake, configurable: true, writable: true }); }
-        catch { try { target.indexedDB = fake; } catch { /* read-only */ } }
+        try { Object.defineProperty(target, name, { value: fake, configurable: true, writable: true }); }
+        catch { try { target[name] = fake; } catch { /* read-only */ } }
       }
+    };
+    const realLocalStorage = window.localStorage; // captured before any stub replaces it
+    const setIndexedDB = fake => setGlobal('indexedDB', fake);
+    /** Make localStorage unusable: undefined, or a stub whose writes throw. */
+    const setLocalStorage = fake => setGlobal('localStorage', fake);
+    const brokenLocalStorage = {
+      getItem: () => { throw new Error('SecurityError'); },
+      setItem: () => { throw new Error('SecurityError'); },
+      removeItem: () => { throw new Error('SecurityError'); },
     };
 
     /** A tiny IndexedDB stand-in whose transactions abort after `mode`. */
@@ -74,37 +85,51 @@
       };
     };
 
-    /* ---------------------------------------------- memory fallback (no IDB) */
-    await test('with no IndexedDB at all, reads and writes agree and it says so', async () => {
+    /* ------------------------- no IndexedDB: localStorage, then memory ---- */
+    await test('with no IndexedDB at all, saves fall back and reads and writes agree', async () => {
+      // phase A: localStorage is available -> the localStorage tier
       setIndexedDB(undefined);
-      const store = await import('../js/storage.js?test=storage-noidb');
-      const project = { id: 'p1', name: 'memory project', updatedAt: 1 };
-      const persisted = await withTimeout(store.putProject(project), 1000, 'putProject');
-      assert(persisted === false, 'a memory write must report that it is not persistent');
-      assert(store.isPersistent() === false, 'isPersistent() lied about a memory store');
-      const list = await withTimeout(store.listProjects(), 1000, 'listProjects');
-      assert(list.length === 1 && list[0].name === 'memory project', 'the write was not readable back');
-      const one = await withTimeout(store.getProject('p1'), 1000, 'getProject');
-      assert(one && one.name === 'memory project', 'getProject lost the record');
-      assert(/memory only/i.test(store.storageWarning() || ''), 'no warning text for the UI to show');
-      await store.deleteProjectById('p1');
-      assert((await store.listProjects()).length === 0, 'delete did not remove the record');
+      setLocalStorage(realLocalStorage); // ensure the real (working) one
+      const local = await import('../js/storage.js?test=storage-noidb-local');
+      const project = { id: 'p1', name: 'fallback project', updatedAt: 1 };
+      const persisted = await withTimeout(local.putProject(project), 1000, 'putProject');
+      assert(persisted === 'local', 'a localStorage write must report where it landed, got: ' + persisted);
+      assert(local.isPersistent() === true, 'localStorage survives a reload, isPersistent() must say so');
+      assert(/local storage/i.test(local.storageWarning() || ''), 'no warning text for the UI to show');
+      const list = await withTimeout(local.listProjects(), 1000, 'listProjects');
+      assert(list.length === 1 && list[0].name === 'fallback project', 'the write was not readable back');
+      const one = await withTimeout(local.getProject('p1'), 1000, 'getProject');
+      assert(one && one.name === 'fallback project', 'getProject lost the record');
+      await local.deleteProjectById('p1');
+      assert((await local.listProjects()).length === 0, 'delete did not remove the record');
+
+      // phase B: localStorage is blocked too -> the memory tier
+      setLocalStorage(brokenLocalStorage);
+      const mem = await import('../js/storage.js?test=storage-noidb-memory');
+      const memoryPersisted = await withTimeout(mem.putProject({ id: 'p2', name: 'memory project' }), 1000, 'putProject');
+      assert(memoryPersisted === 'memory', 'a memory write must report that it is not persistent, got: ' + memoryPersisted);
+      assert(mem.isPersistent() === false, 'isPersistent() lied about a memory store');
+      assert(/memory only/i.test(mem.storageWarning() || ''), 'no warning text for the UI to show');
+      const memList = await withTimeout(mem.listProjects(), 1000, 'listProjects');
+      assert(memList.length === 1 && memList[0].name === 'memory project', 'the memory write was not readable back');
     });
 
     /* ------------------------------------------- aborting transactions (IDB) */
-    await test('an aborting transaction rejects instead of hanging forever', async () => {
+    await test('an aborting transaction falls back instead of hanging forever', async () => {
+      setLocalStorage(brokenLocalStorage); // force the memory tier to prove the write survives
       setIndexedDB(fakeIndexedDB({ mode: 'abort' }));
       const store = await import('../js/storage.js?test=storage-abort');
-      const persisted = await withTimeout(store.putProject({ id: 'p2', name: 'aborted' }), 1000, 'putProject');
-      assert(persisted === false, 'an aborted write must not claim success');
+      const persisted = await withTimeout(store.putProject({ id: 'p3', name: 'aborted' }), 1000, 'putProject');
+      assert(persisted === 'memory', 'an aborted write must not claim success, got: ' + persisted);
       assert(store.isPersistent() === false, 'the store should report the fallback');
       // the queued write must still be readable: the session is not lost
       const list = await withTimeout(store.listProjects(), 1000, 'listProjects after abort');
-      assert(list.some(p => p.id === 'p2'), 'the aborted write vanished instead of falling back');
+      assert(list.some(p => p.id === 'p3'), 'the aborted write vanished instead of falling back');
     });
 
     /* ------------------------------------------------ blocked open (no hang) */
     await test('a blocked IndexedDB open falls back instead of never settling', async () => {
+      setLocalStorage(brokenLocalStorage);
       setIndexedDB(fakeIndexedDB({ mode: 'blocked' }));
       const store = await import('../js/storage.js?test=storage-blocked');
       const list = await withTimeout(store.listProjects(), 1000, 'listProjects on a blocked open');
@@ -114,6 +139,7 @@
 
     /* --------------------------------------------------------- happy path */
     await test('a working IndexedDB writes, reads and deletes', async () => {
+      setLocalStorage(realLocalStorage); // restore the working one (recovery may read it)
       setIndexedDB(fakeIndexedDB({ mode: 'complete' }));
       const store = await import('../js/storage.js?test=storage-ok');
       // the fake's getAll/get are static, so just prove the plumbing settles

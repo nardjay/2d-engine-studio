@@ -100,7 +100,7 @@ Status ticks update as each fix lands and is verified.
 
 - [ ] **L5. Unimplemented feature matrix gaps** (multi-return, `require`,
   sprite flipbooks, custom event bus, debugger/breakpoints) — already partly
-  documented; keep honest.
+  documented; keep it accurate.
 
 - [x] **L6. In-browser storage is gone on reload when run from `file://`**
   (fallout of L1; the memory fallback is per-tab — moot once the boot guard steers
@@ -434,7 +434,7 @@ editor bug and one design trap.
 
 A review pass scored the project 8.6/10 and listed concrete bugs. Every item
 below was fixed with a test that fails on the old code; the suite went from 81 to
-98 tests, and two of those tests found bugs the review had not listed.
+98 tests, and two of those tests found bugs beyond the original list.
 
 - [x] **`touchstart` was registered with `undefined`.** `js/runtime/runtime.js`
   added `stage.addEventListener('touchstart', this._onTouchStart)` *above* the
@@ -515,7 +515,7 @@ below was fixed with a test that fails on the old code; the suite went from 81 t
 
 - [x] **The empty-cell tile reporter looked broken in the suite.**
   "Every reporter returns a usable value" flagged `tile_at`, because an empty cell
-  honestly returns `''`. The fixture now paints a tile (`Map` at `0,0 = 3`) and the
+  returns `''`. The fixture now paints a tile (`Map` at `0,0 = 3`) and the
   block's object field prefers a tilemap, so the test proves a real read instead of
   excusing an empty one. The same test's object count is derived from the fixture
   rather than hard-coded, so adding a fixture object can't silently break it.

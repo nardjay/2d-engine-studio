@@ -64,6 +64,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 }
 .toast.error{border-color:var(--danger);color:#ffb3b5}
 .toast.success{border-color:var(--success)}
+.toast.warn{border-color:var(--warn);color:#ffd79a}
 @keyframes toastIn{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
 
 /* ---------- modal ---------- */

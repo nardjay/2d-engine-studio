@@ -69,7 +69,7 @@ index.html
 | `js/runtime/luac.js` | Lua → JavaScript compiler (no VM) |
 | `js/editor/*` | Editor panels; each owns its DOM and reads/writes the project object |
 | `js/exporter.js` | Inlines engine source + project data into one HTML file |
-| `js/storage.js` | IndexedDB with in-memory fallback |
+| `js/storage.js` | IndexedDB with localStorage and memory fallbacks |
 | `js/history.js` | Snapshot undo/redo |
 | `js/ui.js` | `el()` DOM helper, toasts, modals, context menus |
 | `js/util.js` | ids, numbers, debounce, interpolation |
@@ -188,7 +188,7 @@ does the same for visual events; its output is ordinary named code that can be
 copied into a script tab.
 
 The palette, the generator and the tests all read one table, `DEFS` in
-`js/editor/blocks.js`. Two read-only exports keep that honest:
+`js/editor/blocks.js`. Two read-only exports keep that consistent:
 
 - `listBlocks()` — every definition with its category, shape, label, hooks and
   field descriptors. `tests/blocks-regressions.html` walks it to prove every
@@ -219,7 +219,8 @@ all of it.
   (8 MB image/sound, 12 MB video, images downscaled to ≤1024 px).
 - IndexedDB (`2dengine-studio` / `projects`) stores whole project records;
   `localStorage` holds the last-open project id and script save slots. Both have
-  guarded fallbacks: private mode degrades to an in-memory store with a warning.
+  guarded fallbacks: private mode degrades to localStorage and then to a memory
+  store, each with a visible warning.
 - Autosave is debounced; `beforeunload` flushes a pending save.
 
 ## Export pipeline

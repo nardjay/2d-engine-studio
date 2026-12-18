@@ -12,7 +12,7 @@ the rules are short.
    canvas, in live Play, *and* in the exported `.html`.
 4. **Docs are part of the feature.** A change that alters behaviour updates
    `docs.html`, the matching `docs/*.md` page, and `CHANGELOG.md`.
-5. **Be honest in prose.** No "coming soon", no documented functions that do not
+5. **Keep prose factual.** No "coming soon", no documented functions that do not
    exist. If something is rough, say it is rough.
 
 ## Run it

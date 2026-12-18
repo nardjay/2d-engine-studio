@@ -10,9 +10,9 @@ The engine is plain ES modules, DOM nodes and CSS 3D — there is no canvas API,
 WebGL and no framework between your game and the browser. That means the places
 real browsers break are predictable — every row of the table below is one of them.
 
-This page is the **procedure**. It is also the honest status: a run counts as a
-result only if a human or a script actually did it on that engine, so nothing in
-this file claims a pass that has not been recorded.
+This page is the **procedure** and the record. A row counts as a result only
+when a human or a script actually ran it on that engine; unrecorded runs are not
+listed as passes.
 
 ## Where the risk actually is
 
@@ -22,7 +22,7 @@ this file claims a pass that has not been recorded.
 | **iOS Safari** | touch events instead of pointer events on old versions | `touchstart/move/end` are wired *and* `pointerdown/move/up`, never both registering the same finger (`pointerCount()` stays 1) |
 | **Safari desktop** | `touchstart` listeners that call `preventDefault()` must be non-passive | every touch listener is registered with `{ passive: false }` on purpose |
 | **Firefox** | `pointerId` reuse and `pointercancel` on drag-out | `pointercancel` releases the finger; a `blur` clears held keys and `mouse.down` |
-| **Any private mode** | IndexedDB refuses to open, or a transaction aborts on quota | the store latches into memory mode for the session and `isPersistent()` / `storageWarning()` say so instead of pretending to save |
+| **Any private mode** | IndexedDB refuses to open, or a transaction aborts on quota | the store falls back to localStorage (survives reloads) and then to memory; `isPersistent()` and `storageWarning()` report the active tier |
 | **Background tab** | animation frames stop, keys stay "held" | `visibilitychange` and `blur` clear keys, pressed edges and `mouse.down`; the loop's `dt` is clamped so the game does not teleport on return |
 | **Old Safari / Firefox ESR** | `conic-gradient` (progress ring, dial), `backdrop-filter` (frosted panel), `mix-blend-mode` (light) | the object still occupies its box and stays readable — the fill degrades to a flat colour. Decoration never carries game state |
 | **Reduced motion** | `prefers-reduced-motion` is a user choice | marquee / spinner / conveyor are CSS animations, so the OS setting can stop them; nothing in the runtime depends on them ticking |
@@ -97,10 +97,9 @@ Engines to cover: **Chrome desktop**, **Firefox desktop**, **Safari desktop**,
 | Chromium headless (Linux x64) | 158 (`@sparticuz/chromium` 158.0.1) | 2026-12-18 | `smoke.mjs` **8/8, 1 skipped** | dev sandbox, not CI; tab-switch check skipped (headless keeps every page visible); the automated half only |
 | — | — | — | *not run yet* | fill a row per engine when you run the matrix |
 
-The five-device manual matrix is still unrun. The row above is one headless
-Chromium on a Linux sandbox — it is not Firefox, not Safari, and not a phone. When
-you run the matrix on real hardware, add a row per engine — a claim without a run
-is just a sentence.
+The five-device manual matrix has not been run. The row above is one headless
+Chromium on a Linux sandbox. When the matrix is run on real hardware, add a row
+per engine.
 
 ## The README demo GIF
 

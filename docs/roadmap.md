@@ -1,6 +1,6 @@
-# Roadmap & honest limits
+# Roadmap & limits
 
-*Last updated for v3.16 — December 2026.*
+*Last updated for v3.17 — December 2026.*
 
 This page answers two questions: **what is missing today**, and **why doesn't it
 ship faster**? It is written for someone deciding whether to build with the
@@ -77,11 +77,11 @@ Still next:
   tests.
 - **Everything must survive three paths**: the editor canvas, live Play, and the
   standalone export. A property wired into only one of them is a bug factory.
-- **Honest limits beat optimistic ones.** Every number on this page was measured
-  or copied from source, and each shipped release gets a browser regression suite (140 tests today: 64 runtime, 29 editor, 15 blocks, 28 subsystems, plus 4 storage) plus `node tools/verify.mjs`, which needs no browser at all — and which now reads those same numbers out of the code, so this sentence cannot go stale silently.
+- **Limits are measured, not estimated.** Every number on this page is measured
+  or copied from source, and each shipped release gets a browser regression suite (140 tests today: 64 runtime, 29 editor, 15 blocks, 28 subsystems, plus 4 storage) plus `node tools/verify.mjs`, which needs no browser.
 
-The benefit of all that friction: you can open any file and change any part of the
-engine. That is not possible in a closed engine.
+The benefit of that process: you can open any file and change any part of the
+engine.
 
 ## How to influence it
 

@@ -7,7 +7,7 @@ import { PREF_DEFS, allPrefs, setPref, resetPrefs, getPref } from './prefs.js';
 import { ModulesPanel } from './modules.js';
 import { History } from '../history.js';
 import { sliceRects, sliceImageToFrames, loadImage } from '../sheet.js';
-import { putProject } from '../storage.js';
+import { putProject, isPersistent, storageWarning } from '../storage.js';
 import { debounce, deepClone, uid, toNumber, clamp } from '../util.js';
 import { Workspace } from './workspace.js';
 import { Inspector } from './inspector.js';
@@ -31,8 +31,8 @@ export class Editor {
     this.runtime = null;
     this.showHitboxes = false;
     this.saveState = 'saved';
-    // debounce window follows the "Autosave every" preference (seconds)
-    this.autosave = debounce(() => this.save(), Math.max(2, getPref('autosaveSeconds')) * 100);
+    // debounce window follows the "Autosave every" preference (seconds → ms)
+    this.autosave = debounce(() => this.save(), Math.max(2, getPref('autosaveSeconds')) * 1000);
   }
 
   /* ================= lifecycle ================= */
@@ -65,6 +65,7 @@ export class Editor {
     if (wantHitboxes !== this.showHitboxes) this.toggleHitboxes(wantHitboxes);
     this.log(`Opened project "${this.project.name}"`, 'ok');
     this.setSaveState('saved');
+    this.updateStorageBanner();
     if (!this._unloadGuard) { // flush pending autosave when the tab closes/refreshes with unsaved edits
       this._unloadGuard = () => { if (this.project && this.saveState === 'dirty') this.autosave.flush?.(); };
       window.addEventListener('beforeunload', this._unloadGuard);
@@ -78,6 +79,7 @@ export class Editor {
   close() {
     this.stopRuntime();
     this.autosave.flush?.();
+    this.storageBanner = null;
     if (this.workspace) { this.workspace.destroy(); this.workspace = null; } // B1
     this.root.classList.add('hidden');
     this.project = null;
@@ -97,6 +99,8 @@ export class Editor {
       this._contextMenuBound = true;
     }
     this.root.appendChild(this.buildTopbar());
+    this.storageBanner = null;
+    this.updateStorageBanner(); // visible warning when saves cannot survive a reload
 
     const main = el('div', { class: 'editor-main' });
 
@@ -961,7 +965,7 @@ export class Editor {
    * need work here — the rest are read at the moment they are used.
    */
   applyPrefs() {
-    this.autosave = debounce(() => this.save(), Math.max(2, getPref('autosaveSeconds')) * 100);
+    this.autosave = debounce(() => this.save(), Math.max(2, getPref('autosaveSeconds')) * 1000);
     if (this.history) this.history.limit = Math.round(getPref('undoDepth'));
   }
 
@@ -1601,9 +1605,38 @@ export class Editor {
     this.saveState = state;
     if (!this.saveStateLabel) return;
     this.saveStateLabel.textContent =
-      state === 'saving' ? 'Saving…' : state === 'dirty' ? 'Unsaved' : state === 'error' ? 'Save failed' : 'Saved';
+      state === 'saving' ? 'Saving…'
+      : state === 'dirty' ? 'Unsaved'
+      : state === 'error' ? 'Save failed'
+      : state === 'fallback' ? (this._fallbackTier === 'local' ? 'Saved (local storage)' : 'Saved (memory only)')
+      : 'Saved';
     this.saveStateLabel.style.color =
-      state === 'dirty' ? 'var(--warn)' : state === 'error' ? 'var(--danger)' : 'var(--text-faint)';
+      state === 'dirty' || state === 'fallback' ? 'var(--warn)'
+      : state === 'error' ? 'var(--danger)' : 'var(--text-faint)';
+  }
+
+  /**
+   * A visible warning whenever saves cannot survive a reload. Built on demand so
+   * it appears the moment the storage tier degrades mid-editing, not only when
+   * the project is opened.
+   */
+  updateStorageBanner() {
+    const warning = storageWarning();
+    if (!this.storageBanner) {
+      if (!warning || !this.root || !this.root.querySelector('.topbar')) return;
+      this.storageBanner = el('div', {
+        class: 'toast warn',
+        style: { position: 'static', margin: '8px 10px 0', width: 'auto', boxSizing: 'border-box' },
+      });
+      const topbar = this.root.querySelector('.topbar');
+      this.root.insertBefore(this.storageBanner, topbar.nextSibling);
+    }
+    if (warning) {
+      this.storageBanner.textContent = warning;
+      this.storageBanner.classList.remove('hidden');
+    } else {
+      this.storageBanner.classList.add('hidden');
+    }
   }
 
   scheduleAutosave() {
@@ -1617,13 +1650,21 @@ export class Editor {
     try {
       this.project.updatedAt = Date.now();
       const saved = await putProject(this.project);
-      if (saved) {
+      if (saved === true) {
         this.setSaveState('saved');
         if (explicit) toast('Project saved', 'success');
+      } else if (saved) {
+        // 'local' or 'memory': the write landed, but durability is degraded
+        this._fallbackTier = saved;
+        this.setSaveState('fallback');
+        this.updateStorageBanner();
+        const where = saved === 'local' ? 'local storage' : 'memory only';
+        this.log(`Saved to ${where} — browser storage is degraded; export the project to keep it`, 'warn');
+        if (explicit) toast(`Saved to ${where} — export your project to keep it`, 'warn');
       } else {
         this.setSaveState('error');
-        this.log('Save unavailable: browser storage is temporarily in-memory only', 'err');
-        if (explicit) toast('Could not persist project: storage is unavailable', 'error');
+        this.log('Save failed: the project could not be serialised', 'err');
+        if (explicit) toast('Could not save project', 'error');
       }
     } catch (err) {
       this.setSaveState('error');

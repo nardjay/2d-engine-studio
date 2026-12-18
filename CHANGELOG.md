@@ -4,9 +4,39 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.17] — 2026-12-18
+
+Saving-system fixes, verified in a real browser, plus a documentation cleanup.
+
+### Fixed
+
+- **Session restore could never fire.** `openEditor` wrote `project.id` to the
+  restore key before normalisation generated one, storing the literal string
+  `"undefined"`; the next load looked up a project that could not exist and fell
+  back to the dashboard. The key is written after normalisation now, and old
+  `"undefined"`/`"null"` keys are treated as empty.
+- **Saves could vanish on a reload without a warning.** When IndexedDB is blocked
+  (private windows, third-party iframes), the store fell back to memory only and
+  nothing survived a refresh. There is now a localStorage tier between the two:
+  saves survive reloads whenever localStorage works, records saved during a
+  blocked session are recovered into IndexedDB on a later visit, and the tier is
+  latched so every read and write agrees.
+- **The editor claimed "Save failed" for saves that worked** and showed no warning
+  while saves were reload-fragile. The save state now reports where a write landed
+  ("Saved (local storage)" / "Saved (memory only)") and a persistent editor banner
+  states what survives a reload.
+- **`autosaveSeconds` was hundredths of a second.** The "Autosave every 4 s"
+  preference debounced 400 ms; it now waits the configured 2–120 seconds.
+
+### Changed
+
+- Documentation prose cleanup across README, CHANGELOG and the guides: facts
+  without commentary about the documents themselves.
+- The storage suite now covers all three tiers (4 tests; totals unchanged at 140).
+
 ## [3.16] — 2026-12-18
 
-The first run of the real-browser smoke test, and everything it flushed out.
+Real-browser smoke-test fixes and cross-browser documentation cleanup.
 
 ### Fixed
 
@@ -27,11 +57,11 @@ found three bugs in the test itself, now fixed:
 
 ### Added
 
-- `smoke.mjs` reports **`SKIP`** — never a silent pass, never a false failure — for
-  checks the environment physically cannot express. Currently one: tab switching
-  under headless, where every page stays visible (`document.hidden` is `false`) and
-  `visibilitychange`/`blur` never fire. That check needs a headed window.
-- `docs/CROSS-BROWSER.md` **Recorded results** now has its first honest row
+- `smoke.mjs` reports **`SKIP`** for checks the environment cannot express, so a
+  limitation is visible without being recorded as a failure. Currently one: tab
+  switching under headless, where every page stays visible (`document.hidden` is
+  `false`) and `visibilitychange`/`blur` never fire; it needs a headed window.
+- `docs/CROSS-BROWSER.md` **Recorded results** now has its first recorded row
   (Chromium 158 headless, 2026-12-18: 8/8, 1 skipped) plus the exact reproduction
   recipe: `@sparticuz/chromium` only extracts its shared-library bundle on AWS
   Lambda; elsewhere inflate `bin/al2023.tar.br` and put it on `LD_LIBRARY_PATH`.
@@ -48,9 +78,8 @@ verify are unchanged: 140 tests.
 
 ## [3.15] — 2026-12-18
 
-Play mode used to come with three helpers bolted on and no way to remove them. They
-are now switches, the README has a demo that never lies about being a recording, and
-the cross-browser checklist covers everything added in 3.14.
+Play-mode helpers become preferences (HUD, Debug panel, logging, error bar,
+hitbox start state), plus a generated demo GIF and a cross-browser checklist update.
 
 ### Added
 
@@ -169,9 +198,8 @@ tests — and they are grouped in Create so the list stays usable.
 
 ## [3.13] — 2026-12-18
 
-Part 2 of 2: the four scripting rows that were still ❌ in the audit — signals,
-custom modules, code suggestions and the debugger — now have working
-implementations behind them, each covered by tests that run in this repository.
+Signals, custom modules, code suggestions and the debugger upgrade (part 2 of 2),
+each covered by tests.
 
 ### Added
 
@@ -208,7 +236,7 @@ implementations behind them, each covered by tests that run in this repository.
 - `sig`/signature list, module cache and watch list are all reset with the run:
   a Reset never carries listeners or compiled modules from the dead session.
 
-### Honest limits
+### Known limits
 
 - Script debugging is still **conditional, not line-level**: scripts compile to
   functions, so a breakpoint stops the loop on the frame a condition becomes true;
@@ -219,11 +247,8 @@ implementations behind them, each covered by tests that run in this repository.
 
 ## [3.12] — 2026-12-18
 
-The "fewer blank pages" release: a ready-made object library, 134 code snippets,
-a typed zoom field, an inspector and Explorer that stay out of the way, and six
-new runtime settings that are read by the loop rather than merely stored. Part 1
-of 2 — signals, `require()` modules, code suggestions and the debugger upgrade
-land in 3.13.
+A ready-made object library, 134 code snippets, a typed zoom field, a quieter
+inspector and Explorer, and six runtime settings read by the game loop (part 1 of 2).
 
 ### Added
 
@@ -280,8 +305,7 @@ land in 3.13.
 
 ## [3.11] — 2026-12-18
 
-The "show it, don't describe it" release: playable examples, one-click links, and
-the browser-level checks a jsdom suite cannot provide. No engine rewrites.
+Playable example games, one-click deep links, and browser-level checks.
 
 ### Added
 
@@ -306,7 +330,7 @@ the browser-level checks a jsdom suite cannot provide. No engine rewrites.
 - **`docs/CROSS-BROWSER.md`** — the risk table (iOS audio, pointer/touch fallback,
   passive listeners, Firefox `pointercancel`, private-mode IndexedDB, background
   tabs), the automated Chromium pass, and the manual matrix for Firefox, Safari and
-  real devices. Its results table is deliberately empty: nobody has run it yet.
+  real devices. Its results table starts empty until runs are recorded.
 
 ### Fixed
 
@@ -319,21 +343,21 @@ the browser-level checks a jsdom suite cannot provide. No engine rewrites.
   through `document.baseURI`, so they work when the studio is served from a
   subpath — and in the check tools, which run the modules outside a browser page.
 
-### Known gaps (stated, not hidden)
+### Known gaps
 
-- The README's demo **GIF is not committed**: recording it needs a browser, and this
-  repository's CI has none. `tools/record-demo.mjs` produces it in one command on any
-  machine with Chrome; the top of the README links the live, playable gallery
-  instead of shipping a faked animation.
+- The README's demo **GIF is not committed** in this release: recording it needs a
+  browser, and this repository's CI has none. `tools/record-demo.mjs` produces it
+  in one command on any machine with Chrome; the README links the live, playable
+  gallery meanwhile. (A generated illustration was added in 3.15.)
 - **No real Firefox/Safari/phone run has been recorded yet.** `docs/CROSS-BROWSER.md`
   is the procedure, `tools/smoke.mjs` automates the Chromium half, and the results
   table waits for a real run.
 
 ## [3.10] — 2026-12-18
 
-A bug-sweep release: no new features, 24 fixes across input, physics, storage,
-the crash panel, the Variables panel and the exporter — each one with a regression
-test that fails on the old code. The suites went from 81 to 98 tests.
+Bug sweep: 24 fixes across input, physics, storage, the crash panel, the Variables
+panel and the exporter, each with a regression test. The suites went from 81 to 98
+tests.
 
 ### Fixed — input
 
@@ -372,13 +396,13 @@ test that fails on the old code. The suites went from 81 to 98 tests.
 - **Collinear segment hits were missed** in polygon tests; `segmentIntersects`
   now handles touching endpoints and collinear overlaps explicitly.
 
-### Fixed — storage (the "my project vanished" class)
+### Fixed — storage
 
 - **A quota-aborted transaction never settled**, so autosave hung forever with no
   error. Every transaction now has `onabort`, rejecting like `onerror`.
 - **Writes could go to memory while reads came from IndexedDB.** The fallback is
   now latched for the session: once memory mode starts, every read and write uses
-  it. `isPersistent()` and `storageWarning()` let the UI say so honestly.
+  it. `isPersistent()` and `storageWarning()` let the UI report it.
 - **`dbPromise` cached a rejected open** for the whole session; it is cleared on
   failure, and `onversionchange` closes the handle so another tab's upgrade is
   not blocked.
@@ -420,7 +444,7 @@ test that fails on the old code. The suites went from 81 to 98 tests.
 
 ### Added
 
-- **The renderer ceiling is measured, not claimed.** `benchmark.html` was run in a
+- **The renderer ceiling, measured.** `benchmark.html` was run in a
   real browser: **2,000 moving sprites (2,003 DOM nodes) = 37.1 fps** over 118 frames
   / 3.18 s, against 0.9 ms of logic per frame. `docs/limitations.md` now carries that
   measurement, the arithmetic behind the ~1,200-node 60 fps estimate, and why the
@@ -430,8 +454,7 @@ test that fails on the old code. The suites went from 81 to 98 tests.
 
 ## [3.8] — 2026-12-18
 
-`benchmark.html` shipped in 3.7 and did not always work. It does now, and the page
-is tested.
+Fixes for `benchmark.html`, plus a page check that runs it.
 
 ### Fixed
 
@@ -463,9 +486,8 @@ is tested.
 
 ## [3.7] — 2026-12-18
 
-A review scored the project 8.2/10 and named three things: a 2,000-line runtime,
-documentation that drifts, and a performance ceiling with no measurement behind it.
-This release is those three.
+Runtime modularization, documentation verification against the source, and
+measured performance limits.
 
 ### Changed
 
@@ -519,8 +541,8 @@ This release is those three.
 
 ## [3.6] — 2026-12-18
 
-The five things 3.5 listed as not done: tilemaps, sheet slicing, conditional
-breakpoints, an automatic collision solver and prefabs.
+Tilemaps, sheet slicing, conditional breakpoints, an automatic collision solver
+and prefabs.
 
 ### Added
 
@@ -610,8 +632,8 @@ collision resolution, and a search box over 150 blocks.
 
 ## [3.4] — 2026-12-18
 
-The blank GitHub Pages deployment is fixed at the source: one module URL was
-undeliverable and took the whole import graph down with it.
+GitHub Pages deployment fix: one module URL was undeliverable and broke the
+import graph.
 
 ### Fixed
 
@@ -629,8 +651,8 @@ undeliverable and took the whole import graph down with it.
 
 ## [3.3] — 2026-12-18
 
-A blank white page is now impossible: the app reports its own startup failures,
-and the GitHub Pages deployment stops running files through Jekyll.
+Startup-failure reporting (the app diagnoses its own boot), and a GitHub Pages
+deployment fix.
 
 ### Added
 
@@ -743,8 +765,7 @@ Hitboxes become real shapes, with overrides and a debug view.
 
 ## [3.0] — 2026-12-18
 
-A bug-fix release: one hunt through the runtime and the editor, no new surface
-area except the fixes themselves.
+Bug-fix release across the runtime and the editor.
 
 ### Fixed — runtime
 
