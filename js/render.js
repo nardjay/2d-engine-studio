@@ -1,5 +1,5 @@
 import { interpolate, formatNumber, toNumber } from './util.js';
-import { shapeClipPath } from './hitbox.js';
+import { shapeClipPath } from './hitboxes.js';
 
 /** Builds the variable-resolution context shared by editor preview & runtime. */
 export function createRenderContext(project, { values = null } = {}) {
@@ -206,7 +206,7 @@ function renderContent(node, obj, ctx, options = {}) {
     }
     case 'shape': {
       applyBgImage(node, obj, ctx);
-      // The outline lives in hitbox.js so the painted shape and the collided
+      // The outline lives in hitboxes.js so the painted shape and the collided
       // shape are always the same geometry.
       const clip = shapeClipPath(obj.kind);
       if (clip) node.style.clipPath = clip;

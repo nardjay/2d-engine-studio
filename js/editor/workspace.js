@@ -2,7 +2,7 @@ import { el, iconBtn } from '../ui.js';
 import { buildObjectElement, createRenderContext, objTransform } from '../render.js';
 import { clamp, toNumber } from '../util.js';
 import { icon } from '../icons.js';
-import { hitboxOf, hitboxElement, hitboxColor, createHitboxSvg } from '../hitbox.js';
+import { hitboxOf, hitboxElement, hitboxColor, createHitboxSvg } from '../hitboxes.js';
 
 const SNAP_THRESHOLD = 6; // in stage px
 

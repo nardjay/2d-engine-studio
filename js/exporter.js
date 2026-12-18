@@ -4,7 +4,7 @@
  * possible offline, so we inline the actual source files fetched at export time).
  */
 async function fetchEngineSources() {
-  const files = { util: 'js/util.js', hitbox: 'js/hitbox.js', render: 'js/render.js', model: 'js/model.js', luac: 'js/runtime/luac.js', runtime: 'js/runtime/runtime.js' };
+  const files = { util: 'js/util.js', hitbox: 'js/hitboxes.js', render: 'js/render.js', model: 'js/model.js', luac: 'js/runtime/luac.js', runtime: 'js/runtime/runtime.js' };
   const out = {};
   for (const [k, path] of Object.entries(files)) {
     const res = await fetch(path);

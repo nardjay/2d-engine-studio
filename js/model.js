@@ -1,5 +1,5 @@
 import { uid, deepClone, toNumber } from './util.js';
-import { HIT_SHAPE_MODES } from './hitbox.js';
+import { HIT_SHAPE_MODES } from './hitboxes.js';
 
 export const VARIABLE_TYPES = ['number', 'text', 'boolean'];
 const EVENT_TRIGGERS = ['click', 'purchase', 'broke', 'start', 'key', 'scene', 'enter', 'exit', 'timer'];
@@ -124,7 +124,7 @@ export function createObject(type, project, overrides = {}) {
     opacity: 1,
     ...deepClone(def.defaults),
     scene: 'main', groupId: null, persist: false, gravity: 0, vx: 0, vy: 0, bounce: false, rotation: 0, z: 0, rotX: 0, rotY: 0,
-    // Hitbox overrides (see js/hitbox.js): 0 size = full object, shape 'auto' follows the art.
+    // Hitbox overrides (see js/hitboxes.js): 0 size = full object, shape 'auto' follows the art.
     hitShape: 'auto', hitW: 0, hitH: 0, hitOffsetX: 0, hitOffsetY: 0, hitboxRotate: false,
     locked: false, folderId: null,
     ...overrides,

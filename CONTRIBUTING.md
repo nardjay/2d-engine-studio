@@ -80,7 +80,7 @@ physics) → palette icon in `js/icons.js` → `docs/objects.md`.
 
 ### Add or change a collision shape
 
-Collision lives in `js/hitbox.js`, not in the runtime. Add the outline to
+Collision lives in `js/hitboxes.js`, not in the runtime. Add the outline to
 `SHAPE_POINTS` (normalized 0..1 of the object box) and to
 `resolveHitShape`/`shapeClipPath`; `render.js` paints it and `hitboxesOverlap`
 tests it with no further wiring. Add a regression test that checks a point
