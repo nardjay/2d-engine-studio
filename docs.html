@@ -328,7 +328,9 @@ clamp(v, min, max)  len(x)  pcall(fn) → [ok, result|error]</pre>
     <h3>Visual Blocks Operators</h3>
     <p>The Operators category includes add, subtract, multiply, divide, modulo,
     comparisons, equal/not equal, and/not/not, join, contains, length, uppercase,
-    lowercase, round, absolute, floor, and ceiling. Operators are reporters:
+    lowercase, round, absolute, floor, and ceiling — plus <b>smaller/larger of two
+    values, powers, square root, sin and cos (degrees), “chance N%”, “pick random
+    from A or B”, and “keep V between min and max”</b>. Operators are reporters:
     drag them into value fields, condition fields, or variable setter blocks.</p>
     <h3>Console &amp; flow</h3>
     <pre>log(...)  warn(...)  error(msg)        // → Console tab (log is print in Lua)
@@ -368,7 +370,15 @@ setProperty                      → opacity, rotation, x, y, w, h,
 run code                         → a JS snippet (escape hatch)</pre></li>
       <li>Events can be <b>converted to code</b> later (right-click → the event becomes an
           equivalent script and is removed) — your no-code work is never a dead end.</li>
-    </ul>` },
+    </ul>
+    <div class="callout"><b>Blocks</b> (the per-script visual editor) are a separate,
+    bigger palette: 135 blocks in 12 categories — motion, looks, sound, events, control,
+    operators, sensing, variables, timer, scene, data and camera. Everything a block
+    emits is a real API call, so the Code tab always shows runnable JavaScript. Newest
+    arrivals: rotation, gravity and bounce, “point towards”, generic property writes,
+    spawning shapes with a tag, deleting by tag, setting a hitbox, “stop this
+    script”, console logging, property/distance/count reporters, and mouse-over or
+    chance-% conditions inside <b>if</b>.</div>` },
 
   // ════════════ PART 6 — MOTION & WORLD ════════════
   { group: 'Part 6 · Motion & World', num: '11', id: 'physics', title: 'Physics & collision', html: `

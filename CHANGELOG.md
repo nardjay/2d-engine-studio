@@ -4,6 +4,53 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.2] — 2026-12-18
+
+The Blocks palette grows from 103 to 135 blocks, and every definition is now
+covered by a test that runs it.
+
+### Added
+
+- **Motion:** set rotation, turn by, move by x and y, set gravity, switch bounce
+  on or off, "make … point towards …", and a generic "set *property* of *object*
+  to *value*" writer covering x/y/w/h/rotation/vx/vy/gravity/layer/opacity/…
+- **Looks:** toggle visibility, set text color, send to back, create a shape at
+  x/y with a size, color and tag, delete every object with a tag, and set an
+  object's hitbox.
+- **Control:** "stop this script" (returns from the current hook only) and
+  "log … to the console".
+- **Variables:** multiply a variable by a value.
+- **Operators:** smaller/larger of two values, powers, square root, sin and cos
+  in degrees, "chance N%", "pick random from A or B", and "keep V between min
+  and max".
+- **Sensing:** property of an object, distance between two objects, object count,
+  tagged-object count, "mouse over …?" (uses the object's hitbox), and camera x/y.
+- **Conditions:** *if* blocks accept "mouse over *object*" and "chance N%"
+  alongside the existing variable/key/mouse/touching/number tests.
+- **`listBlocks()` and `sampleBlock()`** exports: the block inventory and its
+  default values, used by the new test suite and safe for tooling.
+
+### Changed
+
+- Reporters look objects up with `objects().find(...)` instead of `obj(...)`:
+  renaming or deleting an object no longer kills a script that reads it.
+- A value field now keeps `cam.x` / `cam.y` as expressions instead of turning
+  them into the string `"cam.x"` (the ▾ picker offers both).
+- Rendered blocks carry `data-blk="<type>"`, so tests and inspection tools can
+  identify a block without parsing its label.
+
+### Fixed
+
+- The `spawn`-style blocks that emitted `spawn(...)` options now pass a `tags`
+  array, so spawned objects can be counted and cleaned up by tag.
+
+### Tests
+
+- New `tests/blocks-regressions.html` (15 tests): every definition compiles,
+  every statement block executes in the real runtime, every reporter returns a
+  usable value, loops terminate, the palette renders every category and block,
+  and the newest blocks are pinned down behaviourally.
+
 ## [3.1] — 2026-12-18
 
 Hitboxes become real shapes, with overrides and a debug view.

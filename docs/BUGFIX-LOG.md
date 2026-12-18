@@ -378,3 +378,37 @@ documentation errors.
   after the `setVideo` change (the two Catch-the-Star fixtures need HTTP).
 - Direct runtime check: a script calling `setVideo("TV", "clip")` now sets
   `videoSrc` and repaints instead of throwing.
+
+### V8 — Blocks expansion (2026-12-18)
+
+Thirty-two new blocks went in with their own test suite. The suite caught one real
+editor bug and one design trap.
+
+- [x] **B27. `cam.x` pasted into a value field became the string `"cam.x"`.**
+  `valueExpr()` in `js/editor/blocks.js` decides whether a value field holds a
+  number, a string or an expression. It whitelisted `mouse.x`, `dt`, `time`,
+  `self` and `other` as bare expressions and everything else fell through to
+  `JSON.stringify`, so the new **camera x / camera y** reporters — and the ▾
+  picker entries that insert them — silently produced text. Screen coordinates
+  then compared against a string. Fixed by admitting `cam.<prop>` to the
+  expression whitelist; the blocks suite now compiles every reporter through a
+  value field so a new snippet cannot repeat this.
+- [x] **Design trap: reporters that call `obj(name)`.** `api.obj()` throws
+  `Unknown object` when a name no longer exists, and a *reporter* runs inside
+  someone else's expression — one renamed object would take down the whole
+  script. The new property/distance/mouse-over reporters therefore resolve
+  through `objects().find(...)` and return `0`/`false` when the object is gone.
+  Older reporters (`timer seconds`, `timer running`) still use `obj()` and keep
+  their previous behaviour; the difference is noted here rather than silently
+  changed.
+
+### Verification
+
+- `tests/blocks-regressions.html` 15/15 — every definition compiles, every
+  statement block runs in the real runtime, every reporter returns a value, the
+  palette renders all 135 blocks, and the new blocks are pinned behaviourally.
+- `tests/runtime-regressions.html` 27/29 and `tests/editor-regressions.html` 8/8
+  (the two Catch-the-Star fixtures need HTTP).
+- Export smoke test: a Blocks-generated `onStart` (set variable, spawn a tagged
+  shape, log) was exported to a 116 KB standalone HTML, which booted in jsdom,
+  ran the script (`[game] booted`) and rendered both objects.

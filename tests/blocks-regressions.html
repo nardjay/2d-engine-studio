@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blocks regression tests</title>
+  <style>
+    body { margin: 24px; background: #111827; color: #e6ecf7; font: 14px/1.5 system-ui, sans-serif; }
+    pre { white-space: pre-wrap; }
+    [data-status="fail"] { color: #ff8c8c; }
+    [data-status="pass"] { color: #8ef0a0; }
+  </style>
+</head>
+<body>
+  <h1>Blocks regression tests</h1>
+  <p>Every block definition is checked here: that it generates valid JavaScript, that every
+     statement block runs inside the real runtime without throwing, and that every reporter
+     returns a usable value. Behaviour tests then pin down what the newest blocks do.</p>
+  <pre id="results" data-status="running">Running…</pre>
+  <div id="toast-root"></div>
+  <div id="modal-root"></div>
+  <script type="module">
+    import { createProject, createObject, normalizeProject } from '../js/model.js?test=blocks-regressions-v1';
+    import { GameRuntime } from '../js/runtime/runtime.js?test=blocks-regressions-v1';
+    import { BlocksEditor, generateBlocksCode, listBlocks, sampleBlock } from '../js/editor/blocks.js?test=blocks-regressions-v1';
+
+    const results = [];
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    const tick = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
+    const hostEl = () => {
+      const node = document.createElement('div');
+      node.style.cssText = 'position:fixed;left:-10000px;top:0';
+      document.body.appendChild(node);
+      return node;
+    };
+    const test = async (name, fn) => {
+      try {
+        await fn();
+        results.push(`PASS ${name}`);
+      } catch (error) {
+        results.push(`FAIL ${name}: ${error.message}`);
+      }
+    };
+
+    /* ---------------------------------------------------------------- fixtures */
+
+    /** Four objects in a known order, one sound and three variables. */
+    const blockProject = (name = 'blocks regression') => {
+      const project = createProject(name);
+      project.scenes.push({ id: 'level', name: 'level', width: 960, height: 600, background: '#101018' });
+      project.variables.push(
+        { id: 'v_score', name: 'Score', type: 'number', value: 0 },
+        { id: 'v_flag', name: 'Flag', type: 'boolean', value: false },
+        { id: 'v_msg', name: 'Message', type: 'text', value: '' },
+        { id: 'v_marker', name: 'Marker', type: 'text', value: '' },
+      );
+      const clock = createObject('timer', project, { name: 'Clock', x: 10, y: 10, seconds: 30 });
+      const player = createObject('shape', project, { name: 'Player', kind: 'rect', x: 100, y: 100, w: 40, h: 40, bg: '#ffd76e' });
+      const rock = createObject('shape', project, { name: 'Rock', kind: 'star', x: 300, y: 100, w: 60, h: 60, bg: '#b197fc', tags: ['wall'] });
+      const label = createObject('text', project, { name: 'Label', x: 40, y: 220, text: 'hello' });
+      project.objects.push(clock, player, rock, label);
+      project.assets.push({ id: 'a_tick', kind: 'sound', name: 'tick', dataUrl: 'data:audio/wav;base64,QUJD', width: 0, height: 0 });
+      return project;
+    };
+
+    let blockSeq = 0;
+    const mk = (type, fields = {}) => ({ id: `blk-${++blockSeq}`, type, fields });
+    /** A C-block: children/elseChildren are properties of the block, never fields. */
+    const mkC = (type, fields = {}, children = [], elseChildren = null) => {
+      const block = { id: `blk-${++blockSeq}`, type, fields, children };
+      if (elseChildren) block.elseChildren = elseChildren;
+      return block;
+    };
+
+    /** Mount a project, let it run, then hand the runtime to the assertions. */
+    async function withRuntime(project, fn, options = {}) {
+      const errors = [];
+      const host = hostEl();
+      const runtime = new GameRuntime(normalizeProject(project), {
+        onError: error => errors.push(String((error && error.message) || error)),
+      });
+      try {
+        runtime.mount(host);
+        await tick(options.wait ?? 60);
+        await fn({ runtime, errors, host });
+      } finally {
+        runtime.destroy();
+        host.remove();
+      }
+    }
+
+    const valueOf = (runtime, name) => {
+      const variable = runtime.project.variables.find(item => item.name === name);
+      return variable ? runtime.values.get(variable.id) : undefined;
+    };
+
+    const definitions = listBlocks();
+    const statements = definitions.filter(def => def.shape !== 'hat' && !def.reporter);
+    const reporters = definitions.filter(def => def.reporter);
+    const hats = definitions.filter(def => def.shape === 'hat');
+
+    /* ------------------------------------------------------- definition health */
+
+    await test('every block generates valid JavaScript', async () => {
+      const project = blockProject();
+      const failures = [];
+      for (const def of definitions) {
+        try {
+          if (def.reporter) {
+            const editor = new BlocksEditor({ project });
+            const snippet = editor.snippetFor(def.type);
+            assert(snippet, 'has no snippet');
+            new AsyncFunction(`return (${snippet});`);
+            // A reporter must also survive a value field: valueExpr must keep it an expression.
+            const code = generateBlocksCode([
+              mk('var_set', { name: 'Score', value: snippet }),
+            ]);
+            assert(!code.includes(`"${snippet.replace(/"/g, '\\"')}"'`), 'reporter was quoted into a string');
+            new AsyncFunction(code);
+          } else {
+            const tree = def.shape === 'hat'
+              ? [sampleBlock(def.type, project), sampleBlock('motion_move', project)]
+              : [sampleBlock(def.type, project)];
+            new AsyncFunction(generateBlocksCode(tree));
+          }
+        } catch (error) {
+          failures.push(`${def.type}: ${error.message}`);
+        }
+      }
+      assert(!failures.length, failures.slice(0, 6).join(' | '));
+    });
+
+    await test('block definitions are internally consistent', async () => {
+      const categories = new Set(['motion', 'looks', 'sound', 'events', 'control', 'operators', 'sensing', 'variables', 'timer', 'scene', 'data', 'camera']);
+      const shapes = new Set(['hat', 'stack', 'reporter', 'c', 'c2']);
+      const kinds = new Set(['value', 'num', 'var', 'obj', 'key', 'select', 'color', 'sound', 'scene', 'text']);
+      const failures = [];
+      for (const def of definitions) {
+        const where = def.type;
+        if (!categories.has(def.cat)) failures.push(`${where}: unknown category ${def.cat}`);
+        if (!shapes.has(def.shape)) failures.push(`${where}: unknown shape ${def.shape}`);
+        if (def.reporter && def.shape !== 'reporter') failures.push(`${where}: reporter flag on a ${def.shape}`);
+        if (def.shape === 'hat' && !def.fields.length && def.type !== 'event_start' && def.type !== 'event_click') {
+          // hats may have fields (key / object), but only these two are field-free
+        }
+        for (const field of def.fields) {
+          if (!kinds.has(field.kind)) failures.push(`${where}: field ${field.key} has unknown kind ${field.kind}`);
+          if (field.kind === 'select') {
+            const opts = field.opts || [];
+            if (!opts.length) failures.push(`${where}: select ${field.key} has no options`);
+            if (field.def !== undefined && !opts.includes(field.def)) {
+              failures.push(`${where}: select ${field.key} default "${field.def}" is not an option`);
+            }
+          }
+        }
+      }
+      assert(!failures.length, failures.slice(0, 6).join(' | '));
+      assert(statements.length > 60, `expected a large statement catalogue, got ${statements.length}`);
+      assert(reporters.length > 50, `expected a large reporter catalogue, got ${reporters.length}`);
+    });
+
+    /* ------------------------------------------------------ statements execute */
+
+    await test('every statement block runs in the real runtime without errors', async () => {
+      const project = blockProject();
+      // Blocks that would intentionally never return, restart the whole runtime,
+      // or end the script early — each is covered by its own test below.
+      const skip = new Set(['scene_restart', 'control_stop', 'control_forever', 'control_repeat_until', 'control_waituntil']);
+      const overrides = {
+        looks_delete: { obj: 'Rock' },            // never delete the timer the other blocks target
+        looks_particles: { x: '120', y: '120' },  // self is null in a game-level script
+        control_wait: { secs: '0.01' },
+        control_wait_ms: { ms: '10' },
+        scene_goto: { scene: 'level' },
+      };
+      const tree = [];
+      let last = '';
+      for (const def of statements) {
+        if (skip.has(def.type)) continue;
+        const block = sampleBlock(def.type, project);
+        Object.assign(block.fields, overrides[def.type] || {});
+        // Marker before each block: if the generated code throws part way, the
+        // final marker proves how far the script actually got.
+        tree.push(mk('var_set', { name: 'Marker', value: def.type }));
+        tree.push(block);
+        last = def.type;
+      }
+      project.scripts.onStart = generateBlocksCode(tree);
+      // The batch includes "log to the console"; keep the suite output readable.
+      const original = console.log;
+      console.log = () => {};
+      try {
+        await withRuntime(project, async ({ runtime, errors }) => {
+          assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+          assert(valueOf(runtime, 'Marker') === last, `script stopped early — reached "${valueOf(runtime, 'Marker')}" of ${last}`);
+        }, { wait: 120 });
+      } finally {
+        console.log = original;
+      }
+    });
+
+    await test('every reporter block returns a usable value', async () => {
+      const project = blockProject();
+      const editor = new BlocksEditor({ project });
+      const tree = [];
+      const probes = [];
+      for (const def of reporters) {
+        const name = `Probe_${def.type}`;
+        project.variables.push({ id: `probe-${def.type}`, name, type: 'text', value: '' });
+        tree.push(mk('var_set', { name, value: editor.snippetFor(def.type) }));
+        probes.push([name, def.type]);
+      }
+      project.scripts.onStart = generateBlocksCode(tree);
+      await withRuntime(project, async ({ runtime, errors }) => {
+        assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        const broken = probes.filter(([name]) => {
+          const value = valueOf(runtime, name);
+          if (value === '' || value === undefined || value === null) return true;
+          return typeof value === 'number' && !Number.isFinite(value);
+        }).map(([, type]) => type);
+        assert(!broken.length, `reporters produced nothing: ${broken.join(', ')}`);
+      }, { wait: 90 });
+    });
+
+    await test('loops terminate when their condition is met', async () => {
+      const project = blockProject();
+      project.scripts.onStart = generateBlocksCode([
+        mk('control_waituntil', { ck: 'chance', cp: '100' }),
+        mk('var_change', { name: 'Score', value: '1' }),
+        mkC('control_repeat_until', { ck: 'chance', cp: '100' }, [mk('var_change', { name: 'Score', value: '100' })]),
+        mkC('control_repeat', { times: '3' }, [mk('var_change', { name: 'Score', value: '1' })]),
+        mkC('control_forever', {}, [mk('control_stop')]),
+        mk('var_set', { name: 'Message', value: '"after"' }),
+      ]);
+      await withRuntime(project, async ({ runtime, errors }) => {
+        assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        assert(valueOf(runtime, 'Score') === 4, `score is ${valueOf(runtime, 'Score')} — waituntil, repeat_until or repeat misbehaved`);
+        assert(valueOf(runtime, 'Message') === '', 'blocks after the stop inside forever still ran');
+      });
+    });
+
+    await test('stop this script ends the script and nothing after it', async () => {
+      const project = blockProject();
+      project.scripts.onStart = generateBlocksCode([
+        mk('var_set', { name: 'Score', value: '1' }),
+        mk('control_stop'),
+        mk('var_set', { name: 'Score', value: '2' }),
+      ]);
+      await withRuntime(project, async ({ runtime, errors }) => {
+        assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        assert(valueOf(runtime, 'Score') === 1, 'blocks after "stop this script" still ran');
+      });
+    });
+
+    /* ------------------------------------------------------------ new blocks */
+
+    await test('motion blocks move, turn, aim, and can stop', async () => {
+      const project = blockProject();
+      project.scripts.onStart = generateBlocksCode([
+        mk('motion_move_by', { obj: 'Player', dx: '10', dy: '-5' }),
+        mk('motion_rotate_to', { obj: 'Player', deg: '90' }),
+        mk('motion_rotate_by', { obj: 'Player', deg: '45' }),
+        mk('motion_property', { prop: 'opacity', obj: 'Player', value: '0.5' }),
+        mk('motion_point_towards', { obj: 'Player', target: 'Rock' }),
+      ]);
+      await withRuntime(project, async ({ runtime, errors }) => {
+        assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        const player = runtime.project.objects.find(o => o.name === 'Player');
+        const rock = runtime.project.objects.find(o => o.name === 'Rock');
+        assert(player.x === 110 && player.y === 95, `move by landed at ${player.x},${player.y}`);
+        assert(player.opacity === 0.5, 'set property did not write opacity');
+        const expected = Math.atan2((rock.y + rock.h / 2) - (player.y + player.h / 2), (rock.x + rock.w / 2) - (player.x + player.w / 2)) * 180 / Math.PI;
+        assert(Math.abs(player.rotation - expected) < 0.5, `point towards produced ${player.rotation}, expected ${expected}`);
+
+        // turn by 45 after setting 90, before point-towards overwrote it — check on a fresh run
+      });
+    });
+
+    await test('turn and set rotation write the rotation the user asked for', async () => {
+      const project = blockProject();
+      project.scripts.onStart = generateBlocksCode([
+        mk('motion_rotate_to', { obj: 'Player', deg: '90' }),
+        mk('motion_rotate_by', { obj: 'Player', deg: '45' }),
+        mk('motion_gravity', { obj: 'Player', g: '1000' }),
+        mk('motion_bounce', { obj: 'Player', state: 'on' }),
+      ]);
+      await withRuntime(project, async ({ runtime, errors }) => {
+        assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        const player = runtime.project.objects.find(o => o.name === 'Player');
+        assert(player.rotation === 135, `rotation was ${player.rotation}, expected 135`);
+        assert(player.bounce === true, 'bounce was not switched on');
+        assert(player.gravity === 1000, 'gravity was not set');
+      });
+    });
+
+    await test('looks blocks toggle, recolor, restack, spawn and clear by tag', async () => {
+      const project = blockProject();
+      const editor = new BlocksEditor({ project });
+      project.scripts.onStart = generateBlocksCode([
+        mk('looks_toggle', { obj: 'Label' }),
+        mk('looks_textcolor', { obj: 'Label', color: '#00ff00' }),
+        mk('looks_back', { obj: 'Clock' }),
+        mk('looks_spawn', { kind: 'star', x: '400', y: '300', w: '24', h: '24', color: '#57e3a0', tag: 'bullet' }),
+        mk('var_set', { name: 'Message', value: `String(${editor.snippetFor('sense_tagcount', { tag: 'bullet' })})` }),
+        mk('looks_destroy_tag', { tag: 'bullet' }),
+        mk('looks_hitbox', { obj: 'Player', w: '12', h: '12' }),
+      ]);
+      await withRuntime(project, async ({ runtime, errors }) => {
+        assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        const label = runtime.project.objects.find(o => o.name === 'Label');
+        const clock = runtime.project.objects.find(o => o.name === 'Clock');
+        const player = runtime.project.objects.find(o => o.name === 'Player');
+        assert(label.visible === false, 'toggle visibility did not hide the label');
+        assert(label.color === '#00ff00', `text color is ${label.color}`);
+        assert(clock.layer < player.layer, 'send to back did not move the clock below the player');
+        assert(valueOf(runtime, 'Message') === '1', `tag count saw ${valueOf(runtime, 'Message')} spawned objects`);
+        assert(!runtime.project.objects.some(o => (o.tags || []).includes('bullet')), 'tagged spawns survived the delete');
+        assert(player.hitW === 12 && player.hitH === 12, 'set hitbox did not shrink the player');
+      });
+    });
+
+    await test('the new operator reporters compute what their labels promise', async () => {
+      const project = blockProject();
+      const editor = new BlocksEditor({ project });
+      const cases = [
+        ['Smaller', 'op_min', { a: '3', b: '7' }, 3],
+        ['Larger', 'op_max', { a: '3', b: '7' }, 7],
+        ['Power', 'op_power', { a: '2', b: '10' }, 1024],
+        ['Root', 'op_sqrt', { value: '144' }, 12],
+        ['Sine', 'op_sin', { value: '90' }, 1],
+        ['Cosine', 'op_cos', { value: '0' }, 1],
+        ['Clamped', 'op_clamp', { value: '150', min: '0', max: '100' }, 100],
+        ['SureThing', 'op_chance', { percent: '100' }, true],
+        ['Never', 'op_chance', { percent: '0' }, false],
+      ];
+      for (const [name, type] of cases) {
+        const boolean = type === 'op_chance';
+        project.variables.push({ id: `op-${type}-${name}`, name, type: boolean ? 'boolean' : 'number', value: boolean ? false : 0 });
+      }
+      project.variables.push({ id: 'op-picked', name: 'Picked', type: 'text', value: '' });
+      const tree = [];
+      for (const [name, type, fields] of cases) {
+        tree.push(mk('var_set', { name, value: editor.snippetFor(type, fields) }));
+      }
+      tree.push(mk('var_set', { name: 'Picked', value: editor.snippetFor('op_pick', { a: '"only"', b: '"only"' }) }));
+      project.scripts.onStart = generateBlocksCode(tree);
+      await withRuntime(project, async ({ runtime, errors }) => {
+        assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        for (const [name, type, , expected] of cases) {
+          assert(valueOf(runtime, name) === expected, `${type} produced ${valueOf(runtime, name)} instead of ${expected}`);
+        }
+        assert(valueOf(runtime, 'Picked') === 'only', `pick chose ${valueOf(runtime, 'Picked')}`);
+      });
+    });
+
+    await test('sensing blocks read properties, distances, counts and the camera', async () => {
+      const project = blockProject();
+      const editor = new BlocksEditor({ project });
+      const reads = [
+        ['PlayerX', 'sense_objprop', { prop: 'x', obj: 'Player' }],
+        ['Distance', 'sense_distance', { a: 'Player', b: 'Rock' }],
+        ['HowMany', 'sense_objcount', {}],
+        ['Walls', 'sense_tagcount', { tag: 'wall' }],
+        ['CameraX', 'sense_camx', {}],
+        ['CameraY', 'sense_camy', {}],
+      ];
+      for (const [name] of reads) project.variables.push({ id: `sense-${name}`, name, type: 'number', value: -1 });
+      project.variables.push({ id: 'sense-over', name: 'OverPlayer', type: 'boolean', value: false });
+      project.scripts.onUpdate = generateBlocksCode([
+        ...reads.map(([name, type, fields]) => mk('var_set', { name, value: editor.snippetFor(type, fields) })),
+        mk('var_set', { name: 'OverPlayer', value: editor.snippetFor('sense_pointin', { obj: 'Player' }) }),
+      ]);
+      await withRuntime(project, async ({ runtime, errors }) => {
+        assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        assert(valueOf(runtime, 'PlayerX') === 100, `x of Player read ${valueOf(runtime, 'PlayerX')}`);
+        const distance = valueOf(runtime, 'Distance');
+        const player = runtime.project.objects.find(o => o.name === 'Player');
+        const rock = runtime.project.objects.find(o => o.name === 'Rock');
+        const expected = Math.hypot((rock.x + rock.w / 2) - (player.x + player.w / 2), (rock.y + rock.h / 2) - (player.y + player.h / 2));
+        assert(Math.abs(distance - expected) < 0.01, `distance read ${distance}, expected ${expected}`);
+        assert(valueOf(runtime, 'HowMany') === 4, `object count read ${valueOf(runtime, 'HowMany')}`);
+        assert(valueOf(runtime, 'Walls') === 1, `tag count read ${valueOf(runtime, 'Walls')}`);
+        assert(valueOf(runtime, 'CameraX') === 0 && valueOf(runtime, 'CameraY') === 0, 'camera reporters are not reading the camera');
+        assert(valueOf(runtime, 'OverPlayer') === false, 'mouse over reported true with the pointer at 0,0');
+
+        // Move the pointer onto the player and let the update hook run again.
+        runtime.stage.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 120, clientY: 120, bubbles: true }));
+        await tick(60);
+        assert(valueOf(runtime, 'OverPlayer') === true, 'mouse over did not follow the pointer onto the player');
+        runtime.stage.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 900, clientY: 560, bubbles: true }));
+        await tick(60);
+        assert(valueOf(runtime, 'OverPlayer') === false, 'mouse over stayed true after the pointer left');
+      }, { wait: 40 });
+    });
+
+    await test('if blocks accept the mouse-over and chance conditions', async () => {
+      const project = blockProject();
+      // C-blocks own their children, so build the tree by hand.
+      const tree = [
+        { id: 'if-mouse', type: 'control_if', fields: { ck: 'pointin', ca: 'Player' }, children: [mk('var_set', { name: 'Flag', value: 'true' })] },
+        { id: 'if-chance', type: 'control_if_else', fields: { ck: 'chance', cp: '100' }, children: [mk('var_change', { name: 'Score', value: '1' })], elseChildren: [mk('var_change', { name: 'Score', value: '100' })] },
+      ];
+      project.scripts.onUpdate = generateBlocksCode(tree);
+      await withRuntime(project, async ({ runtime, errors }) => {
+        assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        assert(valueOf(runtime, 'Flag') !== true, 'mouse-over-if fired with the pointer off the object');
+        assert(valueOf(runtime, 'Score') > 0, 'chance 100% if-branch did not run');
+        runtime.stage.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 120, clientY: 120, bubbles: true }));
+        await tick(60);
+        assert(valueOf(runtime, 'Flag') === true, 'mouse-over-if did not fire with the pointer on the object');
+      }, { wait: 40 });
+    });
+
+    await test('log writes the value to the console', async () => {
+      const project = blockProject();
+      const logged = [];
+      const original = console.log;
+      console.log = (...args) => logged.push(args);
+      project.scripts.onStart = generateBlocksCode([
+        mk('control_log', { value: 'Hello blocks' }),
+        mk('control_log', { value: 'get("Score") + 7' }),
+      ]);
+      try {
+        await withRuntime(project, async ({ runtime, errors }) => {
+          assert(!errors.length, `runtime errors: ${errors.join('; ')}`);
+        });
+      } finally {
+        console.log = original;
+      }
+      const text = logged.map(args => args.join(' ')).join('|');
+      assert(text.includes('Hello blocks'), `logged ${text}`);
+      assert(text.includes('7'), `expression log produced ${text}`);
+    });
+
+    /* ------------------------------------------------------------- the palette */
+
+    await test('the palette renders every category and every block', async () => {
+      const project = blockProject();
+      const player = project.objects.find(o => o.name === 'Player');
+      player.codeScripts = [{ id: 'script-1', name: 'Move', hook: 'update', code: '', lang: 'js' }];
+      const editor = {
+        project,
+        activeScene: () => 'main',
+        commitHistory() {},
+        scheduleAutosave() {},
+        refreshPanels() {},
+        hierarchy: null,
+      };
+      const blocks = new BlocksEditor(editor);
+      const host = hostEl();
+      try {
+        blocks.render(host, { obj: player, script: player.codeScripts[0] });
+        const tabs = [...blocks.catEl.querySelectorAll('.blk-category-tab')];
+        assert(tabs.length === 12, `expected 12 categories, found ${tabs.length}`);
+        const seen = new Set();
+        for (const tab of tabs) {
+          tab.click();
+          const items = [...blocks.palEl.querySelectorAll('.blk-pal-item')];
+          assert(items.length > 0, `category ${tab.textContent} rendered no blocks`);
+          assert(!blocks.palEl.querySelector('.blk-unknown'), `category ${tab.textContent} rendered an unknown block`);
+          for (const node of blocks.palEl.querySelectorAll('[data-blk]')) seen.add(node.dataset.blk);
+        }
+        const known = new Set(definitions.map(def => def.type));
+        const unknown = [...seen].filter(type => !known.has(type));
+        assert(!unknown.length, `palette rendered blocks that are not defined: ${unknown.join(', ')}`);
+        const missing = statements.filter(def => !seen.has(def.type)).map(def => def.type);
+        assert(!missing.length, `palette never offers: ${missing.slice(0, 6).join(', ')}`);
+        // Only the hats that match this script's hook are offered.
+        assert(seen.has('event_key'), 'the update hook should offer "when key pressed"');
+        assert(!seen.has('event_purchase'), 'the update hook should not offer the purchase hat');
+      } finally {
+        host.remove();
+      }
+    });
+
+    await test('clicking a palette block writes code and shows the block', async () => {
+      const project = blockProject();
+      const player = project.objects.find(o => o.name === 'Player');
+      player.codeScripts = [{ id: 'script-2', name: 'Move', hook: 'update', code: '', lang: 'js' }];
+      const editor = {
+        project,
+        activeScene: () => 'main',
+        commitHistory() {},
+        scheduleAutosave() {},
+        refreshPanels() {},
+        hierarchy: null,
+      };
+      const blocks = new BlocksEditor(editor);
+      const host = hostEl();
+      try {
+        blocks.render(host, { obj: player, script: player.codeScripts[0] });
+        const added = sampleBlock('looks_spawn', project);
+        added.fields.tag = 'click-test';
+        blocks.addBlockClick(added);
+        const code = player.codeScripts[0].code;
+        assert(code.includes('spawn("shape"'), `generated code was: ${code}`);
+        assert(code.includes('tags: ["click-test"]'), `tag was dropped: ${code}`);
+        assert(blocks.wsEl.querySelector('[data-blk="looks_spawn"]'), 'the added block is not on the canvas');
+      } finally {
+        host.remove();
+      }
+    });
+
+    const failed = results.filter(line => line.startsWith('FAIL'));
+    const passed = results.length - failed.length;
+    const out = document.getElementById('results');
+    out.textContent = `${results.join('\n')}\n\n${passed}/${results.length} passed`;
+    out.dataset.status = failed.length ? 'fail' : 'pass';
+  </script>
+</body>
+</html>

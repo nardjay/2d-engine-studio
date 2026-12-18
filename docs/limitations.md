@@ -31,6 +31,10 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 - **DOM nodes, not canvas/WebGL.** Every object is an element. A few hundred
   moving objects are comfortable; thousands are not. Static scenes are cheap
   because the renderer diffs instead of rebuilding.
+- **Blocks are one vertical stack per hook.** There are no custom blocks, no
+  loops over object lists and no nested reporter editing — a reporter has to be
+  typed (or dragged) into a value field. Anything past that is a *Code* tab away,
+  and the generated JavaScript is plain enough to continue by hand.
 - **Hitboxes are shapes, not meshes.** Ellipses collide as circles, the six
   clipped kinds as their exact outline, everything else as a box. Rotation is
   opt-in per object (`hitboxRotate`), so a rotated sprite keeps an upright

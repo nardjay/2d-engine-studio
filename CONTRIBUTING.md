@@ -26,10 +26,16 @@ Open <http://127.0.0.1:8000>. Never test from `file://` — ES modules are block
 
 ## Test it
 
-Open both suites through the local server and check that every test is green:
+Open all three suites through the local server and check that every test is green:
 
 - <http://127.0.0.1:8000/tests/runtime-regressions.html> — 29 tests
 - <http://127.0.0.1:8000/tests/editor-regressions.html> — 8 tests
+- <http://127.0.0.1:8000/tests/blocks-regressions.html> — 15 tests
+
+The blocks suite is the safety net for the palette: it walks every definition in
+`DEFS`, compiles the generated code, runs every statement block in a real
+runtime and evaluates every reporter. If you add a block, it is covered
+automatically — no test list to update.
 
 Two Catch-the-Star runtime tests fetch `examples/catch-the-star.json` and only
 pass over HTTP.
@@ -82,15 +88,30 @@ inside the art and a point inside the bounding box but outside the art.
 
 ### Add a block
 
-`js/editor/blocks.js`: define the block and its generator. The generator is the
-only source of truth — the Code tab, Play and export all use it. Add the category
-if it is a new one, and update the category list in the docs.
+One entry in `DEFS` inside `js/editor/blocks.js`, and nothing else wires it up:
+the palette lists it under its `cat`, the generator emits its `gen()` lines (or
+its `snippet()` for a reporter), and `tests/blocks-regressions.html` picks it up
+automatically.
+
+The contract, which the suite enforces:
+
+- every `{ f: 'key' }` in `label` names a field in `fields`, and every field
+  appears in the label (otherwise it is unreachable in the UI);
+- a `select` field's default is one of its `opts`;
+- a statement has `gen()`, a reporter has `snippet()`, and a hat lists the
+  `hooks`/`gameKeys` it may be dropped into;
+- the generated text only calls API that exists in `runtime.js` — the suite runs
+  it for real, so a typo fails the build rather than a user's game.
+
+Generate code that keeps working after the object is renamed or deleted:
+reporters should look objects up with `objects().find(...)` rather than `obj()`,
+which throws on an unknown name.
 
 ### Fix a bug
 
 1. Reproduce it in a browser (not only in a harness).
 2. Write the failing test first if it is API-level.
-3. Fix it, then re-run **both** suites.
+3. Fix it, then re-run **all three** suites.
 4. Add an entry to `docs/BUGFIX-LOG.md` with the symptom, the cause and the test
    that now covers it.
 
