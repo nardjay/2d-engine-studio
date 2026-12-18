@@ -25,6 +25,13 @@ export class GameRuntime {
     this._fnCache = new Map();
     this._raf = null;
     this.time = 0;
+    // Debugger (v3.5): pause freezes simulation without stopping rendering;
+    // step advances exactly one 60 Hz frame while paused.
+    this.paused = false;
+    this._stepFrames = 0;
+    this._perf = { fps: 0, frames: 0, scripts: 0, errors: 0, since: 0 };
+    this._pointers = new Map();
+    this._dragGrab = new Map();
     this.resetState();
   }
 
@@ -64,6 +71,9 @@ export class GameRuntime {
     this._gameUpdateBroken = false; this._gameUpdateErrors = 0;
     // "brain" object for game-wide scripts: self._x in On start/On update persists across frames
     this.gameSelf = { name: 'Game' };
+    // Event bus (v3.5): on(name, fn) / fire(name, value). Listeners are dropped
+    // with the rest of the state so a Reset never runs handlers from the dead run.
+    this._listeners = new Map();
   }
 
   mount(host) {
@@ -97,6 +107,11 @@ export class GameRuntime {
     this._triggerIn = new Map();
     this.stage.addEventListener('click', e => this.onStageClick(e));
     this.mouse = { x: 0, y: 0, down: false }; // {x, y, down} in stage coords — ALWAYS an object, scripts can read it on frame 1
+    // Drag & multitouch (v3.5): one record per finger/mouse, keyed by pointer id.
+    // A press "grabs" the topmost hitbox under it and keeps it until release, so
+    // dragging() stays true even if the pointer slides off the object.
+    if (!this._pointers) this._pointers = new Map();
+    if (!this._dragGrab) this._dragGrab = new Map(); // pointerId -> objectId
     this._pointerOutside = false; // hover must start clean on every Play/Reset
     this._hoverId = null;
     this._hitboxDebug = this._hitboxDebug || false;
@@ -121,14 +136,49 @@ export class GameRuntime {
       if (t) this._onStageMove(t);
       if (e.cancelable) e.preventDefault(); // no page scroll while playing
     };
-    this._onTouchStart = e => { this._onTouchMove(e); this.mouse.down = true; };
-    this._onTouchEnd = e => { this._onTouchMove(e); this.mouse.down = false; };
+    this._onTouchEnd = e => {
+      this._onTouchMove(e);
+      this.mouse.down = false;
+      [...(e.changedTouches || [])].forEach((t, i) => this.releasePointer('t' + (t.identifier ?? i)));
+    };
     this.stage.addEventListener('touchstart', this._onTouchStart, { passive: false });
     this.stage.addEventListener('touchmove', this._onTouchMove, { passive: false });
     this.stage.addEventListener('touchend', this._onTouchEnd);
     this.stage.addEventListener('touchcancel', this._onTouchEnd);
     window.addEventListener('mouseup', this._onStageUp); // release outside the stage still counts
-    this.stage.addEventListener('mousedown', e => { this._onStageMove(e); this.mouse.down = true; });
+    this.stage.addEventListener('mousedown', e => { this._onStageMove(e); this.mouse.down = true; this.pressPointer('mouse', this.mouse.x, this.mouse.y); });
+    window.addEventListener('mouseup', this._onMouseUp = () => this.releasePointer('mouse'));
+    // Pointer events cover pen + multi-finger on modern browsers; the touch
+    // handlers above stay for old mobile Safari.
+    this._onPointerDown = e => {
+      const pt = this.stagePoint(e);
+      this.pressPointer('p' + (e.pointerId ?? 0), pt.x, pt.y);
+    };
+    this._onPointerMove = e => {
+      const rec = this._pointers.get('p' + (e.pointerId ?? 0));
+      if (!rec) return;
+      const pt = this.stagePoint(e);
+      rec.x = pt.x; rec.y = pt.y;
+    };
+    this._onPointerUp = e => this.releasePointer('p' + (e.pointerId ?? 0));
+    this.stage.addEventListener('pointerdown', this._onPointerDown);
+    this.stage.addEventListener('pointermove', this._onPointerMove);
+    window.addEventListener('pointerup', this._onPointerUp);
+    window.addEventListener('pointercancel', this._onPointerUp);
+    // a finger press also starts a drag
+    this._onTouchStart = e => {
+      this._onTouchMove(e);
+      this.mouse.down = true;
+      [...(e.changedTouches || [])].forEach((t, i) => {
+        const pt = this.stagePoint(t);
+        this.pressPointer('t' + (t.identifier ?? i), pt.x, pt.y);
+      });
+    };
+    this._onTouchEndDrag = e => {
+      this._onTouchMove(e);
+      this.mouse.down = false;
+      [...(e.changedTouches || [])].forEach((t, i) => this.releasePointer('t' + (t.identifier ?? i)));
+    };
     this.stage.addEventListener('mouseleave', this._onStageLeave);
     this.stage.addEventListener('input', e => this.onStageInput(e));
     host.appendChild(this.stage);
@@ -148,6 +198,56 @@ export class GameRuntime {
     this.runInitScripts();
     this.runStartEvents();
     this.startLoop();
+  }
+
+  /* ================= pointer & drag (v3.5) ================= */
+
+  /** Client/viewport coords → stage coords (accounts for the editor's scaling). */
+  stagePoint(event) {
+    if (!this.stage) return { x: 0, y: 0 };
+    const r = this.stage.getBoundingClientRect();
+    const sc = r.width / (this.dims().width || 1) || 1;
+    return {
+      x: ((event.clientX ?? 0) - r.left) / sc,
+      y: ((event.clientY ?? 0) - r.top) / sc,
+    };
+  }
+
+  /** Topmost visible object whose hitbox contains the point (draw order: last wins). */
+  objectAt(x, y) {
+    const ordered = this.orderedObjects();
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const o = ordered[i];
+      if (o.visible === false) continue;
+      if (pointInHitbox(hitboxOf(o), x, y)) return o;
+    }
+    return null;
+  }
+
+  pressPointer(id, x, y) {
+    const target = this.objectAt(x, y);
+    this._pointers.set(id, { x, y, down: true, targetId: target ? target.id : null });
+    if (target) this._dragGrab.set(id, target.id);
+  }
+
+  releasePointer(id) {
+    this._pointers.delete(id);
+    this._dragGrab.delete(id);
+  }
+
+  /** Is any finger/mouse currently holding this object? */
+  isDragging(obj) {
+    if (!obj) return false;
+    for (const [id, objectId] of this._dragGrab) {
+      if (objectId === obj.id && this._pointers.has(id)) return true;
+    }
+    return false;
+  }
+
+  pointerCount() {
+    let n = 0;
+    for (const p of this._pointers.values()) if (p.down) n++;
+    return n;
   }
 
   sceneByName(name) {
@@ -330,6 +430,14 @@ export class GameRuntime {
     this._audios = [];
     if (this._raf) cancelAnimationFrame(this._raf);
     this._raf = null;
+    if (this._onMouseUp) { window.removeEventListener('mouseup', this._onMouseUp); this._onMouseUp = null; }
+    if (this._onPointerUp) {
+      window.removeEventListener('pointerup', this._onPointerUp);
+      window.removeEventListener('pointercancel', this._onPointerUp);
+      this._onPointerUp = null;
+    }
+    if (this._pointers) this._pointers.clear();
+    if (this._dragGrab) this._dragGrab.clear();
     if (this._onKey) { window.removeEventListener('keydown', this._onKey); this._onKey = null; }
     if (this._onKeyUp) { window.removeEventListener('keyup', this._onKeyUp); this._onKeyUp = null; }
     if (this.stage) {
@@ -349,6 +457,8 @@ export class GameRuntime {
 
   reset() {
     if (this.destroyed) return;
+    this.paused = false;
+    this._stepFrames = 0;
     const host = this.mountHost;
     this.unmount();
     this.resetState();
@@ -491,6 +601,60 @@ export class GameRuntime {
 
   /* ================= game loop ================= */
 
+  /* ================= debugger & perf (v3.5) ================= */
+
+  /** Freeze simulation. Rendering, input and the pause overlay keep working. */
+  pause() {
+    if (this.destroyed) return false;
+    this.paused = true;
+    return true;
+  }
+
+  resume() {
+    this.paused = false;
+    this._stepFrames = 0;
+    return true;
+  }
+
+  togglePause() {
+    return this.paused ? this.resume() : this.pause();
+  }
+
+  /** Advance one frame while paused (a no-op while running). */
+  step() {
+    if (!this.paused) return false;
+    this._stepFrames += 1;
+    return true;
+  }
+
+  countFrame(stamp) {
+    const p = this._perf;
+    p.frames += 1;
+    if (!p.since) p.since = stamp;
+    const elapsed = stamp - p.since;
+    if (elapsed >= 500) {
+      p.fps = Math.round((p.frames * 1000) / elapsed);
+      p.frames = 0;
+      p.since = stamp;
+    }
+  }
+
+  /** Live numbers for the editor HUD: fps, objects, DOM nodes, script count. */
+  stats() {
+    let scripts = 0;
+    for (const o of this.project.objects) scripts += (o.codeScripts || []).filter(s => s.code && s.code.trim()).length;
+    scripts += Object.values(this.project.scripts || {}).filter(code => String(code || '').trim()).length;
+    return {
+      fps: this._perf.fps,
+      paused: this.paused,
+      objects: this.project.objects.length,
+      nodes: this.nodes ? this.nodes.size : 0,
+      scripts,
+      values: this.values ? this.values.size : 0,
+      time: Math.round(this.time * 10) / 10,
+    };
+  }
+
   startLoop() {
     // The rAF timestamp is the only clock this loop trusts: mixing it with
     // performance.now() lets the two drift apart (different time origins), and a
@@ -500,8 +664,14 @@ export class GameRuntime {
       if (this.destroyed || !this.stage) return;
       const stamp = typeof now === 'number' ? now : performance.now();
       if (last === null) last = stamp;
-      const dt = Math.max(0, Math.min(0.1, (stamp - last) / 1000));
+      let dt = Math.max(0, Math.min(0.1, (stamp - last) / 1000));
       last = stamp;
+      this.countFrame(stamp);
+      if (this.paused) {
+        if (this._stepFrames <= 0) { this._raf = requestAnimationFrame(step); return; }
+        this._stepFrames -= 1;
+        dt = 1 / 60; // a step is always one deterministic frame, never "however long it was paused"
+      }
       this.time += dt;
       this._prevValues.clear();
       for (const [id, value] of this.values) this._prevValues.set(id, value);
@@ -1224,6 +1394,8 @@ const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, t
   timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching, hitbox, pointIn, setHitbox,
   setFrame, nextFrame, prevFrame, playAnim, stopAnim, frameOf, frameCount,
+  on, off, fire, pushApart,
+  pauseGame, resumeGame, isPaused, dragging, pointerCount, pointer, objectAt,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
   self, other, dt, time, cancel, cam, emit, view } = api;
 return (async () => {
@@ -1471,6 +1643,86 @@ ${body}
       /** Current frame index / frame count — reporters for scripts and tests. */
       frameOf: sel => { const o = api.obj(sel); return o ? Math.max(0, Math.round(o.frameIndex || 0)) : 0; },
       frameCount: sel => { const o = api.obj(sel); return o && Array.isArray(o.frames) ? o.frames.length : 0; },
+      /* --- collision resolution (v3.5) --- */
+      /**
+       * Push two overlapping objects apart along the axis of least penetration.
+       * Detection only ever told you two things touched; this moves them.
+       * `solid` (on either object) pins it: only the other one moves.
+       * Returns { dx, dy } actually applied, or null when nothing overlapped.
+       */
+      pushApart: (a, b, opts = {}) => {
+        const oa = api.obj(a), ob = api.obj(b);
+        if (!oa || !ob || oa === ob) return null;
+        if (!runtime.overlap(oa, ob, opts.mode === 'boxes' ? 'boxes' : 'shapes')) return null;
+        const ha = hitboxOf(oa), hb = hitboxOf(ob);
+        const ox = (ha.aabb.x2 - ha.aabb.x1) / 2 + (hb.aabb.x2 - hb.aabb.x1) / 2
+          - Math.abs(ha.cx - hb.cx);
+        const oy = (ha.aabb.y2 - ha.aabb.y1) / 2 + (hb.aabb.y2 - hb.aabb.y1) / 2
+          - Math.abs(ha.cy - hb.cy);
+        const strength = Math.max(0, toNumber(opts.strength, 1));
+        const solidA = opts.solidA === true || oa.solid === true;
+        const solidB = opts.solidB === true || ob.solid === true;
+        const shareA = solidA ? 0 : (solidB ? 1 : 0.5);
+        const shareB = solidB ? 0 : (solidA ? 1 : 0.5);
+        let dx = 0, dy = 0;
+        if (ox < oy) {
+          const dir = ha.cx < hb.cx ? -1 : 1; // move a away from b on x
+          dx = dir * ox * strength;
+          oa.x = toNumber(oa.x, 0) + dx * shareA;
+          ob.x = toNumber(ob.x, 0) - dx * shareB;
+        } else {
+          const dir = ha.cy < hb.cy ? -1 : 1;
+          dy = dir * oy * strength;
+          oa.y = toNumber(oa.y, 0) + dy * shareA;
+          ob.y = toNumber(ob.y, 0) - dy * shareB;
+        }
+        markDirty();
+        return { dx: dx * (shareA || shareB), dy: dy * (shareA || shareB) };
+      },
+      /* --- event bus (v3.5) --- */
+      /** Listen for fire(name, value): returns an unsubscribe function. */
+      on: (name, fn) => {
+        const key = String(name ?? '');
+        if (typeof fn !== 'function') return () => {};
+        if (!runtime._listeners.has(key)) runtime._listeners.set(key, new Set());
+        runtime._listeners.get(key).add(fn);
+        return () => { const set = runtime._listeners.get(key); if (set) set.delete(fn); };
+      },
+      off: (name, fn) => {
+        const set = runtime._listeners.get(String(name ?? ''));
+        if (set) set.delete(fn);
+      },
+      /** Broadcast to every listener; a throwing listener is reported, not fatal. */
+      fire: (name, ...args) => {
+        const set = runtime._listeners.get(String(name ?? ''));
+        if (!set || !set.size) return 0;
+        let called = 0;
+        for (const fn of [...set]) {
+          called++;
+          try { fn(...args); }
+          catch (err) { runtime.onError(`event "${name}": ${err && err.message ? err.message : err}`); }
+        }
+        return called;
+      },
+      /* --- drag & multitouch (v3.5) --- */
+      /** True while a finger/mouse holds this object (the press must start on its hitbox). */
+      dragging: sel => runtime.isDragging(api.obj(sel)),
+      pointerCount: () => runtime.pointerCount(),
+      /** Position of finger `index` (0-based, in press order) — { x, y, down }. */
+      pointer: (index = 0) => {
+        const list = [...runtime._pointers.values()].filter(p => p.down);
+        const p = list[Math.max(0, Math.min(list.length - 1, Math.round(index)))];
+        return p ? { x: p.x, y: p.y, down: true } : { x: runtime.mouse.x, y: runtime.mouse.y, down: false };
+      },
+      /** Topmost object under a point, or null — the hitbox-exact pick. */
+      objectAt: (x, y) => {
+        const o = runtime.objectAt(toNumber(x, 0), toNumber(y, 0));
+        return o ? live(o) : null;
+      },
+      /* --- debugger hooks, also usable from game code (cutscenes, menus) --- */
+      pauseGame: () => runtime.pause(),
+      resumeGame: () => runtime.resume(),
+      isPaused: () => runtime.paused,
       gotoScene: name => runtime.gotoScene(name),
       currentScene: () => runtime._scene,
       nextScene: () => runtime.goToRelativeScene(1),

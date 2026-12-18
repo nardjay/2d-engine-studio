@@ -733,3 +733,22 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .frame-row .frame-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text-dim)}
 .frame-row .frame-idx{width:16px;flex:0 0 auto;text-align:center;font-family:var(--mono);font-size:11px;color:var(--text-faint)}
 .frame-row input:checked ~ .frame-idx{color:var(--accent)}
+
+/* ========================= Debugger HUD (v3.5) ========================== */
+.rt-hud{position:absolute;left:10px;bottom:10px;z-index:20;display:flex;align-items:center;gap:10px;
+  padding:5px 10px;border-radius:999px;background:rgba(10,14,20,.78);border:1px solid rgba(255,255,255,.09);
+  backdrop-filter:blur(6px);font-family:var(--mono);font-size:11px;color:var(--text-dim);pointer-events:none;
+  user-select:none}
+.rt-hud .hud-pill{padding:1px 8px;border-radius:999px;background:rgba(62,207,142,.16);color:#3ecf8e;font-weight:600}
+.rt-hud .hud-paused{background:rgba(245,165,36,.18);color:#f5a524}
+.rt-hud .hud-item{opacity:.85}
+.play-group button.active{color:var(--accent)}
+
+/* ===================== Block palette search (v3.5) ===================== */
+.blk-search{width:calc(100% - 8px);margin:4px 4px 6px;padding:5px 8px;border-radius:6px;
+  border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text);
+  font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.blk-search::placeholder{color:var(--text-faint)}
+.blk-search:focus{outline:none;border-color:var(--accent)}
+.blk-pal-items{display:flex;flex-direction:column;gap:6px}
+.blk-pal-cat{margin-left:8px;font-size:10px;text-transform:uppercase;letter-spacing:.06em;align-self:center}

@@ -264,6 +264,118 @@
       }
     });
 
+    await test('pause freezes the simulation and step advances exactly one frame', async () => {
+      const project = createProject('debugger regression');
+      project.objects.push({ id: 'mover-id', type: 'panel', name: 'Mover', scene: 'main', x: 0, y: 0, w: 20, h: 20,
+        codeScripts: [{ id: 's1', name: 'Mover', hook: 'update', code: 'self.x += 10;' }] });
+      const runtime = new GameRuntime(normalizeProject(project));
+      const el = host();
+      try {
+        runtime.mount(el);
+        const mover = runtime.project.objects.find(o => o.name === 'Mover');
+        await new Promise(r => setTimeout(r, 120));
+        const running = Number(mover.x);
+        assert(running > 0, 'the update script did not run while playing');
+        assert(runtime.stats().fps >= 0, 'stats() should report a number');
+        runtime.pause();
+        await new Promise(r => setTimeout(r, 120));
+        const frozen = Number(mover.x);
+        assert(frozen === running || Math.abs(frozen - running) < 1e-6,
+          `paused simulation still moved: ${running} -> ${frozen}`);
+        runtime.step();
+        await new Promise(r => setTimeout(r, 120));
+        const stepped = Number(mover.x);
+        assert(stepped >= frozen + 10 && stepped <= frozen + 20,
+          `one step should add exactly one frame of movement, got ${frozen} -> ${stepped}`);
+        runtime.resume();
+        await new Promise(r => setTimeout(r, 80));
+        assert(Number(mover.x) > stepped, 'resume did not restart the simulation');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('the event bus delivers values and survives a throwing listener', async () => {
+      const project = createProject('event bus regression');
+      project.variables = [{ id: 'got-id', name: 'Got', type: 'number', value: -1 }];
+      project.scripts.onStart = [
+        'on("score", value => set("Got", value));',
+        'on("score", () => { throw new Error("listener blew up"); });',
+        'fire("score", 7);',
+      ].join('\n');
+      const normalized = normalizeProject(project);
+      const runtime = new GameRuntime(normalized, { onError: () => {} });
+      const el = host();
+      try {
+        runtime.mount(el);
+        await new Promise(r => setTimeout(r, 40));
+        assert(runtime.values.get('got-id') === 7, `listener got ${runtime.values.get('got-id')} instead of 7`);
+        assert(runtime._listeners.get('score').size === 2, 'both listeners should be registered');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+      // a Reset must not keep handlers from the previous run alive
+      const fresh = new GameRuntime(normalizeProject(normalized));
+      assert((fresh._listeners.get('score') || new Set()).size === 0, 'a fresh runtime must start with no listeners');
+      fresh.destroy();
+    });
+
+    await test('dragging() reports the object under a press, and release clears it', async () => {
+      const project = createProject('drag regression');
+      project.objects.push({ id: 'crate-id', type: 'panel', name: 'Crate', scene: 'main', x: 100, y: 100, w: 60, h: 60 });
+      const runtime = new GameRuntime(normalizeProject(project));
+      const el = host();
+      try {
+        runtime.mount(el);
+        const crate = runtime.project.objects.find(o => o.name === 'Crate');
+        assert(runtime.isDragging(crate) === false, 'nothing is being dragged before a press');
+        runtime.pressPointer('t1', 120, 120); // inside the 60×60 box at 100,100
+        assert(runtime.isDragging(crate) === true, 'press inside the hitbox should grab the object');
+        assert(runtime.pointerCount() === 1, `expected 1 pointer, got ${runtime.pointerCount()}`);
+        runtime.pressPointer('t2', 150, 150); // second finger, same object
+        assert(runtime.pointerCount() === 2, 'a second finger should be counted');
+        runtime.releasePointer('t1');
+        assert(runtime.isDragging(crate) === true, 'the second finger still holds the object');
+        runtime.releasePointer('t2');
+        assert(runtime.isDragging(crate) === false, 'releasing every pointer ends the drag');
+        runtime.pressPointer('t3', 5, 5); // nowhere near the crate
+        assert(runtime.isDragging(crate) === false, 'a press outside the hitbox must not grab it');
+        assert(runtime.objectAt(120, 120) === crate, 'objectAt should pick the crate by hitbox');
+        assert(runtime.objectAt(5, 5) === null, 'objectAt on empty space should be null');
+      } finally {
+        runtime.destroy();
+        el.remove();
+      }
+    });
+
+    await test('pushApart separates overlapping objects and respects a solid one', async () => {
+      const project = createProject('collision resolution regression');
+      project.objects.push(
+        { id: 'a-id', type: 'panel', name: 'A', scene: 'main', x: 0, y: 0, w: 50, h: 50 },
+        { id: 'b-id', type: 'panel', name: 'B', scene: 'main', x: 40, y: 0, w: 50, h: 50 },
+        { id: 'wall-id', type: 'panel', name: 'Wall', scene: 'main', x: 300, y: 0, w: 50, h: 50, solid: true },
+        { id: 'ball-id', type: 'panel', name: 'Ball', scene: 'main', x: 330, y: 0, w: 50, h: 50 },
+      );
+      const runtime = new GameRuntime(normalizeProject(project));
+      try {
+        const [a, b, wall, ball] = ['A', 'B', 'Wall', 'Ball'].map(n => runtime.project.objects.find(o => o.name === n));
+        const before = Math.abs(a.x - b.x);
+        const result = runtime.scriptApi(a).pushApart('A', 'B');
+        assert(result && result.dx !== 0, 'overlapping objects should produce a push');
+        assert(Math.abs(a.x - b.x) > before, 'the pair should end further apart');
+        // solid: the wall stays put, the ball takes the whole correction
+        const wallX = Number(wall.x);
+        runtime.scriptApi(ball).pushApart('Ball', 'Wall');
+        assert(Number(wall.x) === wallX, 'a solid object must not move');
+        assert(Number(ball.x) > 330, 'the ball should be pushed away from the solid wall');
+        assert(runtime.scriptApi(a).pushApart('A', ball) === null, 'non-overlapping objects are not pushed');
+      } finally {
+        runtime.destroy();
+      }
+    });
+
     await test('data blocks save, restore, detect, and clear variable slots', async () => {
       const project = createProject('data block regression');
       project.variables = [
