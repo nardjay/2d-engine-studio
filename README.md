@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.7" src="https://img.shields.io/badge/version-3.7-7ad0ff?style=flat-square">
+  <img alt="version 3.8" src="https://img.shields.io/badge/version-3.8-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
@@ -177,6 +177,7 @@ node tools/verify.mjs      # static checks: syntax, imports, docs numbers, expor
 node tools/run-suites.mjs  # the four browser suites, one process per page
 node tools/boot-check.mjs  # boots index.html and proves the dashboard appears
 node tools/bench.mjs       # ms/frame for physics, the solver and particles
+node tools/page-check.mjs  # clicks through benchmark.html and fails if it goes blank
 ```
 
 `benchmark.html` measures the other half — real FPS with real DOM nodes — in a
@@ -225,6 +226,10 @@ boot reporter that waits for the dashboard and prints the failing URL plus a
 likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
+
+## 🆕 What's new in 3.8
+
+- **`benchmark.html` works, and is tested.** It counts its own frames (so a throttled tab is reported as such instead of `0.0 fps`), explains a `file://` module block instead of going blank, prints every error it hits, and accepts `?scene=500` / `?scene=tilemap`. `node tools/page-check.mjs` clicks through it and fails if it ever goes quiet.
 
 ## 🆕 What's new in 3.7
 

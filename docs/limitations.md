@@ -54,8 +54,11 @@ What that table deliberately leaves out is the renderer, because it cannot be
 measured without a browser: every object is a live DOM element, and layout/paint
 is the actual ceiling. `benchmark.html` measures it on your machine — pick a
 scene (250 / 500 / 1000 / 2000 sprites, or a 40×30 tilemap = 1,200 cells), and it
-reports the runtime's own FPS after three seconds. Numbers in this file are only
-ever pasted from that page, never estimated.
+reports the frame rate it measured over three seconds — it counts its own frames,
+so a throttled background tab is reported as "no frames, keep this tab visible"
+rather than a fake zero. Numbers in this file are only ever pasted from that page,
+never estimated. `node tools/page-check.mjs` clicks through the page and fails if it
+ever goes blank again.
 
 Node counts you can predict from the source: one element per object, one element
 per *painted* tile (a 40×30 map is 1,200), one pooled div per live particle (cap

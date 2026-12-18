@@ -4,6 +4,39 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.8] — 2026-12-18
+
+`benchmark.html` shipped in 3.7 and did not always work. It does now, and the page
+is tested.
+
+### Fixed
+
+- **`benchmark.html` could show a flat `0.0 fps` and look broken.** It only sampled
+  `runtime.stats()`, so in a background tab — where browsers pause
+  `requestAnimationFrame` — it reported zero instead of saying why. The page now
+  counts its own frames, prints a progress line every second, and when no frame
+  arrives says so explicitly ("this tab is hidden" / "the loop never ran") instead
+  of pretending to measure.
+- **Opening it from `file://` gave a blank page.** ES modules are blocked there, so
+  the module never ran and nothing said so. A classic script now watches for the
+  module and, if it does not appear, explains that the page must be served over
+  http(s) — with the live URL and the one-line local server command.
+- **Errors were swallowed.** A scene builder that threw left the panel stuck on two
+  lines. Every failure now prints the actual message from the runtime, the module
+  import, or the scene builder.
+- **The tilemap scene needed a canvas and never said so.** It now reports "this
+  browser has no 2D canvas" rather than silently doing nothing.
+- One `normalizeProject` reference survived the rewrite without being imported —
+  caught by the new page check on its first run, which is the point of it.
+
+### Added
+
+- **`tools/page-check.mjs`** — loads `benchmark.html`'s real inline module under
+  jsdom, clicks a sprite scene and the tilemap scene, and fails unless the panel
+  reaches a verdict. A page can no longer rot silently.
+- 250 / 500 / 1000 / 2000 sprites and the 40×30 tilemap are also reachable as
+  `benchmark.html?scene=500` / `?scene=tilemap`, so a measurement is one URL.
+
 ## [3.7] — 2026-12-18
 
 A review scored the project 8.2/10 and named three things: a 2,000-line runtime,

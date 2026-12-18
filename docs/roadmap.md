@@ -1,6 +1,6 @@
 # Roadmap & honest limits
 
-*Last updated for v3.7 — December 2026.*
+*Last updated for v3.8 — December 2026.*
 
 This page answers two questions: **what is missing today**, and **why doesn't it
 ship faster**? It is written for someone deciding whether to build with the
