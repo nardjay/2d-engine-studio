@@ -4,6 +4,77 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.14] — 2026-12-18
+
+The object library grows from 15 placeable types to **45**. Every new type is a
+real type — defaults, Inspector fields, renderer, runtime behaviour, export and
+tests — and they are grouped in Create so the list stays usable.
+
+### Added
+
+- **30 object types, declared once.** `js/object-kinds.js` is a registry: one record
+  per type with `{ label, icon, kind, defaults, fields, hint }`. `model.js` merges
+  it into `TYPE_DEFS`, the palette groups it, the Inspector generates its fields and
+  the runtime dispatches on the `kind` tag. Adding a type is one edit, not five
+  files that can drift.
+  - **Form widgets** — `dropdown` (click cycles, writes the option index),
+    `listbox` (click a row), `radio` (dot rows), `checkbox` (boolean toggle, also
+    works unbound) and `textarea` (a real textarea writing a text variable).
+  - **Readouts** — `progressring` (conic ring from a variable), `spinner` (CSS arc),
+    `clock` (stopwatch/countdown in `mmss`, `hms`, `mmss.t` or seconds).
+  - **Animated text** — `marquee`, `typewriter` (reveal, hold, restart), `badge`
+    and `icon` (74 built-in glyphs).
+  - **Decoration** — `divider`, `frame`, `gradient`, `glow`, `light`, `vignette`,
+    `frosted`, `gridoverlay`, `tooltip`. Pure CSS, nothing per frame.
+  - **Controls** — `dial` (270° knob: min lower-left, max lower-right, dead gap at
+    the bottom, `step` rounding) and `joystick` (unit-circle `x`/`y` scaled by
+    `range`).
+  - **Gameplay zones** — `windzone`, `conveyor`, `ladder`, `spring`, `teleport`,
+    `hazard`, `magnet`. They act on any object with `gravity` that overlaps them,
+    and contact fires the zone's **enter** events.
+- **`js/render-kinds.js`** draws all 30 (and returns `false` for anything unknown,
+  so a project from a newer version degrades to an empty box, not a crash).
+- **`js/runtime/zones.js`** — the zone maths as pure functions (`applyZones`,
+  `formatClock`, `typewriterCount`) so they can be tested without a browser.
+- **Runtime behaviour** — click handling for the four click widgets, live textarea
+  input, pointer drag for dial/joystick (multi-touch aware, released with the same
+  pointer bookkeeping as object dragging), per-frame zone pass and in-place text
+  updates for clock/typewriter. `WIDGET_TYPES` is built from the registry.
+- **Inspector generated from the registry** — `text | area | num | color | bool |
+  select | var | object | list | icon` fields, plus a **Create a variable for it**
+  shortcut on an unbound control.
+- **Create palette grouping** — base types, then six “new in v3.14” headings with
+  icons; search matches the new labels and types. The Explorer's context menu keeps
+  its short list and adds one “More objects…” entry.
+
+### Fixed
+
+- `tools/verify.mjs` ignored every hyphenated filename when checking exporter
+  coverage: `js/object-kinds.js` and `js/render-kinds.js` were reported as “omitted”
+  while sitting in the inline list. The regex now accepts `-`.
+- A magnet's pull radius collided with the shared `radius` (corner) property — the
+  duplicated key silently meant 180 px *and* a corner radius. It is now
+  `pullRadius`.
+- Hazard damage subtracted nothing: it **added** `damageAmount`. Damage subtracts.
+- Dial angles beyond ±180° were not wrapped, so the lower-left quarter read as
+  maximum.
+
+### Tests
+
+- 137 total (up from 118): runtime 64 (+7), editor 26 (+3), subsystems 28 (+9).
+  New coverage: all 30 types render a non-empty node (with and without variables),
+  registry/category/icon consistency, widget clicks and textarea input writing
+  variables, dial/joystick maths including the dead gap and clamping, wind/spring/
+  teleport/hazard behaviour and cooldowns, zone skipping of static objects, clock
+  formatting and typewriter looping, generated Inspector fields and the palette
+  groups.
+
+### Docs
+
+- `docs/objects.md` has a section per new type (properties, behaviour, the traps).
+- README “What's new in 3.14”, roadmap counts, banner version, `diagnostics.html`
+  probes all 43 modules, and `index.html` bumps to `?v=47`.
+
 ## [3.13] — 2026-12-18
 
 Part 2 of 2: the four scripting rows that were still ❌ in the audit — signals,

@@ -21,7 +21,7 @@
   <div id="modal-root"></div>
   <div id="toast-root"></div>
   <script type="module">
-    import { createProject, normalizeProject } from '../js/model.js?test=editor-regressions-v1';
+    import { createProject, normalizeProject, createObject } from '../js/model.js?test=editor-regressions-v1';
     import { Editor } from '../js/editor/editor.js?test=editor-regressions-v1';
     import { Workspace } from '../js/editor/workspace.js?test=editor-regressions-v1';
     import { EventsPanel } from '../js/editor/events.js?test=editor-regressions-v1';
@@ -709,6 +709,96 @@
         window.localStorage.removeItem(`2dengine-studio:watch:${editor.project?.id || editor.project?.name}`);
         cleanup(editor);
       }
+    });
+
+    /* ------------------------------------- v3.14 object types in the editor */
+
+    await test('the inspector builds fields for a new object type from the registry', async () => {
+      const editor = openEditor(project => {
+        project.variables.push({ id: 'pick-var', name: 'Pick', type: 'number', value: 0 });
+        project.objects.push(createObject('dropdown', project, {
+          name: 'Picker', x: 20, y: 20, w: 220, h: 40, options: 'Red,Green', variableId: 'pick-var',
+        }));
+      });
+      try {
+        const dropdown = editor.project.objects.find(o => o.type === 'dropdown');
+        editor.setSelection([dropdown.id]);
+        editor.inspector.render();
+        const text = editor.inspector.host.textContent;
+        assert(text.includes('Dropdown'), 'the inspector does not name the type');
+        assert(text.includes('Options (comma separated)'), 'the options field is missing');
+        assert(text.includes('Binds variable'), 'the variable binding field is missing');
+        assert(text.includes('Click cycles through its options'), 'the type hint is not shown');
+        const optionsSelect = [...editor.inspector.host.querySelectorAll('select')]
+          .find(sel => [...sel.options].some(o => o.textContent === 'Pick'));
+        assert(optionsSelect, 'the bound variable is not offered in the picker');
+        // editing a generated number field writes the object back
+        const row = [...editor.inspector.host.querySelectorAll('.field')]
+          .find(node => node.querySelector('.field-label')?.textContent === 'Font size');
+        assert(row, 'the generated “Font size” field is missing');
+        const fontInput = row.querySelector('input[type="number"]');
+        fontInput.value = '22';
+        fontInput.dispatchEvent(new window.Event('input'));
+        const updated = editor.project.objects.find(o => o.id === dropdown.id);
+        assert(updated.fontSize === 22, `font size stayed ${updated.fontSize}`);
+      } finally { cleanup(editor); }
+    });
+
+    await test('a widget with no variable offers to create one', async () => {
+      const editor = openEditor(project => {
+        project.objects.push(createObject('dial', project, { name: 'Throttle', x: 30, y: 30, w: 90, h: 90 }));
+      });
+      try {
+        const dial = editor.project.objects.find(o => o.type === 'dial');
+        editor.setSelection([dial.id]);
+        editor.inspector.render();
+        const offer = [...editor.inspector.host.querySelectorAll('button')]
+          .find(b => /Create a variable/i.test(b.textContent));
+        assert(offer, 'no “create a variable” shortcut for an unbound control');
+        const before = editor.project.variables.length;
+        offer.click();
+        await new Promise(resolve => setTimeout(resolve, 10));
+        const prompt = [...document.querySelectorAll('#modal-root .modal')]
+          .reverse()
+          .find(modal => [...modal.querySelectorAll('button')].some(b => b.textContent === 'Confirm'));
+        assert(prompt, 'no name dialog appeared');
+        prompt.querySelector('input').value = 'ThrottleValue';
+        [...prompt.querySelectorAll('button')].find(b => b.textContent === 'Confirm').click();
+        await new Promise(resolve => setTimeout(resolve, 10));
+        assert(editor.project.variables.length === before + 1, 'the shortcut created no variable');
+        const bound = editor.project.objects.find(o => o.id === dial.id).variableId;
+        const created = editor.project.variables.find(v => v.name === 'ThrottleValue');
+        assert(created && bound === created.id, 'the new variable was not bound to the control');
+      } finally { cleanup(editor); }
+    });
+
+    await test('the Create palette groups the 30 new types under headings', async () => {
+      const editor = openEditor();
+      try {
+        editor.openCreatePalette();
+        const modal = [...document.querySelectorAll('#modal-root .modal')]
+          .find(node => node.querySelector('.palette-list'));
+        assert(modal, 'the create palette did not open');
+        const cats = [...modal.querySelectorAll('.palette-cat')].map(n => n.textContent);
+        for (const heading of ['Form widgets', 'Readouts', 'Animated text', 'Decoration', 'Controls', 'Gameplay zones']) {
+          assert(cats.some(c => c.includes(heading)), `palette has no “${heading}” group (${cats.join(' | ')})`);
+        }
+        const items = [...modal.querySelectorAll('.palette-item')];
+        const conveyor = items.find(b => b.textContent.includes('Conveyor'));
+        assert(conveyor, 'no Conveyor entry in the palette');
+        assert(conveyor.querySelector('.palette-icon'), 'the new entries draw no icon');
+        const before = editor.project.objects.length;
+        conveyor.click();
+        assert(editor.project.objects.length === before + 1, 'clicking Conveyor added nothing');
+        assert(editor.project.objects.at(-1).type === 'conveyor', 'the wrong type was added');
+        // search still finds a new type by label
+        const search = modal.querySelector('.input[type="search"]');
+        search.value = 'joystick';
+        search.dispatchEvent(new window.Event('input'));
+        const hits = [...modal.querySelectorAll('.palette-item')];
+        assert(hits.length === 1 && hits[0].textContent.includes('Joystick'), `search returned ${hits.length} rows`);
+        [...modal.querySelectorAll('.modal-foot .btn')].forEach(b => b.click());
+      } finally { cleanup(editor); }
     });
 
     const failed = results.some(result => result.startsWith('FAIL'));

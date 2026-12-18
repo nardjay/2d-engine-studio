@@ -4,6 +4,8 @@ import { deepClone, toNumber, interpolate, uid } from '../util.js';
 import { coerceVarValue, createObject, cloneObject } from '../model.js';
 import { luaToJs } from './luac.js';
 import { effectiveWorld, stepPhysics } from './physics.js';
+import { applyZones, formatClock, typewriterCount } from './zones.js';
+import { DRAG_KINDS, WIDGET_KINDS, ZONE_KINDS, parseOptions } from '../object-kinds.js';
 import { overlapObjects, pushPairApart as separatePair, solveCollisions } from './collision.js';
 import { stepCamera, isOffscreen } from './camera.js';
 import { stepTimers, formatTimer } from './timers.js';
@@ -153,6 +155,7 @@ export class GameRuntime {
       const sc = r.width / this.dims().width || 1;
       this.mouse.x = (e.clientX - r.left) / sc;
       this.mouse.y = (e.clientY - r.top) / sc;
+      if (this.mouse.down) this.moveControls(this.mouse.x, this.mouse.y);
       this.updateHover();
     };
     // Leaving the stage ends the hover too: the pointer is no longer over any
@@ -216,6 +219,7 @@ export class GameRuntime {
       if (!rec) return;
       const pt = this.stagePoint(e);
       rec.x = pt.x; rec.y = pt.y;
+      this.moveControls(pt.x, pt.y);
     };
     this._onPointerUp = e => this.releasePointer('p' + (e.pointerId ?? 0));
 
@@ -296,11 +300,123 @@ export class GameRuntime {
     const target = this.objectAt(x, y);
     this._pointers.set(id, { x, y, down: true, targetId: target ? target.id : null });
     if (target) this._dragGrab.set(id, target.id);
+    // v3.14: a dial or joystick under the pointer takes the value immediately and
+    // keeps following until release (same pointer bookkeeping as object dragging).
+    if (target && DRAG_KINDS.has(target.type)) {
+      if (!this._controlGrab) this._controlGrab = new Map();
+      this._controlGrab.set(id, target.id);
+      this.dragControl(target, x, y);
+    }
+  }
+
+  /**
+   * Write a dial/joystick position into whatever variables it is bound to.
+   * Exported behaviour: dial → one number in [min,max]; joystick → x/y numbers
+   * scaled by `range` (1 = unit circle, which is what most games want).
+   */
+  dragControl(obj, x, y) {
+    const cx = obj.x + obj.w / 2, cy = obj.y + obj.h / 2;
+    if (obj.type === 'dial') {
+      const min = toNumber(obj.min, 0);
+      const max = Math.max(toNumber(obj.max, 100), min + 0.0001);
+      let deg = Math.atan2(y - cy, x - cx) * 180 / Math.PI + 90; // 0 = straight up
+      if (deg > 180) deg -= 360;
+      if (deg <= -180) deg += 360; // keep the angle in (-180, 180]
+      // A 270° dial: minimum at lower-left (-135°), maximum at lower-right (+135°),
+      // straight up is the middle. The 90° gap at the bottom is dead — a pointer
+      // there pins to the nearer end instead of snapping across the sweep.
+      if (deg > 135) deg = 135;
+      else if (deg < -135) deg = -135;
+      const t = Math.max(0, Math.min(1, (deg + 135) / 270));
+      let value = min + t * (max - min);
+      const step = toNumber(obj.step, 0);
+      if (step > 0) value = Math.round(value / step) * step;
+      value = Math.round(value * 100) / 100;
+      this.writeVariable(obj.variableId, value);
+      const node = this.nodes.get(obj.id);
+      if (node) node.setAttribute('data-value', String(value));
+    } else if (obj.type === 'joystick') {
+      const radius = Math.max(4, Math.min(obj.w, obj.h) / 2);
+      let dx = (x - cx) / radius, dy = (y - cy) / radius;
+      const len = Math.hypot(dx, dy);
+      if (len > 1) { dx /= len; dy /= len; }
+      const range = toNumber(obj.range, 1) || 1;
+      const rx = Math.round(dx * range * 100) / 100;
+      const ry = Math.round(dy * range * 100) / 100;
+      this.writeVariable(obj.varXId, rx);
+      this.writeVariable(obj.varYId, ry);
+      const node = this.nodes.get(obj.id);
+      if (node) { node.setAttribute('data-x', String(rx)); node.setAttribute('data-y', String(ry)); }
+    }
+    this.dirty = true;
+    this.refreshDynamic();
+  }
+
+  /** Set one bound variable by id, ignoring unbound/invalid ids. */
+  writeVariable(variableId, value) {
+    if (!variableId) return false;
+    const variable = this.project.variables.find(v => v.id === variableId);
+    if (!variable) return false;
+    this.values.set(variable.id, coerceVarValue(value, variable.type));
+    return true;
+  }
+
+  /** Release every control grabbed by this pointer. */
+  releaseControls(id) {
+    if (this._controlGrab) this._controlGrab.delete(id);
+  }
+
+  /** Feed the pointer position to every grabbed dial/joystick. */
+  moveControls(x, y) {
+    if (!this._controlGrab || this._controlGrab.size === 0) return;
+    for (const [pointerId, objId] of this._controlGrab) {
+      if (!this._pointers.has(pointerId)) {
+        // multi-touch: a finger that lifted elsewhere never released here
+        this._controlGrab.delete(pointerId);
+        continue;
+      }
+      const obj = this.project.objects.find(o => o.id === objId);
+      if (obj) this.dragControl(obj, x, y);
+    }
+  }
+
+  /**
+   * A click on a dropdown/listbox/radio/checkbox changes its bound variable.
+   * Returns true when the click was consumed by the widget itself.
+   */
+  activateWidget(obj, event) {
+    const options = parseOptions(obj.options);
+    const varId = obj.variableId;
+    const current = varId ? this.values.get(varId) : undefined;
+    const row = event && event.target && event.target.closest
+      ? event.target.closest('[data-index]') : null;
+    if (obj.type === 'dropdown') {
+      const count = Math.max(1, options.length);
+      const index = ((Math.floor(toNumber(current, -1)) + 1) % count + count) % count;
+      this.writeVariable(varId, index);
+      this.dirty = true;
+      return true;
+    }
+    if (obj.type === 'listbox' || obj.type === 'radio') {
+      const index = row ? Number(row.dataset.index) : NaN;
+      if (Number.isFinite(index)) this.writeVariable(varId, index);
+      this.dirty = true;
+      return true;
+    }
+    if (obj.type === 'checkbox') {
+      const on = typeof current === 'boolean' ? current : toNumber(current, 0) !== 0;
+      if (varId) this.writeVariable(varId, !on);
+      else obj.on = !on; // unbound checkbox still clicks, like an unbound toggle
+      this.dirty = true;
+      return true;
+    }
+    return false;
   }
 
   releasePointer(id) {
     this._pointers.delete(id);
     this._dragGrab.delete(id);
+    this.releaseControls(id);
   }
 
   /** Is any finger/mouse currently holding this object? */
@@ -821,6 +937,8 @@ export class GameRuntime {
       this.tickTriggers(dt);
       this.tickEmitters(dt);
       this.tickParticles(dt);
+      this.tickZones(dt);
+      this.tickKindText();
       this.checkBreakpoints();
       this._pressed.clear(); // pressed() is edge-triggered: valid only during the frame it happened
       const wasDirty = this.dirty;
@@ -906,6 +1024,60 @@ export class GameRuntime {
     });
     if (moved) this.dirty = true;
     return moved;
+  }
+
+  /**
+   * v3.14 gameplay zones. Wind, conveyors, ladders, springs, teleports, hazards and
+   * magnets move *dynamic* objects (anything with gravity) that overlap them; the
+   * maths lives in zones.js so it can be tested without a browser.
+   */
+  tickZones(dt) {
+    if (!this._zoneState) this._zoneState = new Map();
+    let hasZone = false;
+    for (const o of this.project.objects) {
+      if (o.onLadder) o.onLadder = false;
+      if (ZONE_KINDS.has(o.type)) hasZone = true;
+    }
+    if (!hasZone) return 0;
+    const { moved, effects } = applyZones(this.project.objects, dt, {
+      keys: this._keys,
+      state: this._zoneState,
+      values: this.values,
+      now: this.time,
+    });
+    for (const fx of effects) {
+      if (fx.type === 'warn') { this.onError(fx.message); continue; }
+      // Contact fires the zone's own enter events, so damage/teleport logic stays
+      // in the visual event editor instead of hidden in here.
+      this.fireEvents('enter', fx.zone.id);
+      this.runHookScripts(fx.zone, 'enter', { other: fx.actor });
+    }
+    if (moved) this.dirty = true;
+    return moved;
+  }
+
+  /** Clock and typewriter text, updated in place (no node rebuild, no flicker). */
+  tickKindText() {
+    for (const obj of this.project.objects) {
+      if (obj.type !== 'clock' && obj.type !== 'typewriter') continue;
+      const node = this.nodes.get(obj.id);
+      if (!node) continue;
+      if (obj.type === 'clock') {
+        const label = node.querySelector('.dk-clock-text');
+        if (!label) continue;
+        const seconds = obj.mode === 'countdown'
+          ? toNumber(obj.seconds, 60) - this.time
+          : this.time;
+        const next = formatClock(seconds, obj.mode);
+        if (label.textContent !== next) label.textContent = next;
+      } else {
+        const label = node.querySelector('.dk-tw-text');
+        if (!label) continue;
+        const full = node.dataset.full ?? '';
+        const next = full.slice(0, typewriterCount(full, this.time, obj.charsPerSecond, obj.pause));
+        if (label.textContent !== next) label.textContent = next;
+      }
+    }
   }
 
   /* ================= camera ================= */
@@ -1129,6 +1301,14 @@ export class GameRuntime {
 
     if (obj.type === 'toggle') {
       this.flipToggle(obj);
+      this.runClickScripts(obj);
+      this.refreshDynamic();
+      return;
+    }
+
+    // v3.14 widgets: dropdown cycles, listbox/radio pick the clicked row,
+    // checkbox toggles — each writes straight into its bound variable.
+    if (WIDGET_KINDS.has(obj.type) && this.activateWidget(obj, e)) {
       this.runClickScripts(obj);
       this.refreshDynamic();
       return;

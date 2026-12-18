@@ -1,15 +1,16 @@
 # Object types
 
-Everything on the canvas is an object. There are 14 playable types plus an
-editor-only **Folder**, and they all share the same coordinate system: the
-scene origin `(0, 0)` is the **top-left corner**, `x` grows right, `y` grows
-down, and every position is in **scene pixels** — the same units you set in
-**Scene → Size**.
+Everything on the canvas is an object. There are **45 placeable types** (30 of
+them added in 3.14) plus an editor-only **Folder**, and they all share the same
+coordinate system: the scene origin `(0, 0)` is the **top-left corner**, `x` grows
+right, `y` grows down, and every position is in **scene pixels** — the same units
+you set in **Scene → Size**.
 
 **Jump to:** [button](#button) · [text](#text) · [image](#image) · [video](#video) ·
 [panel](#panel) · [shape](#shape) · [progressbar](#progressbar) · [counter](#counter) ·
 [timer](#timer) · [input / slider / toggle](#input--slider--toggle) · [trigger](#trigger) ·
-[emitter](#emitter) · [folder](#folder) · [script hooks](#script-hooks-per-type)
+[emitter](#emitter) · [folder](#folder) ·
+[30 new types (3.14)](#the-30-new-types-314) · [script hooks](#script-hooks-per-type)
 
 ## Common properties (every object)
 
@@ -195,6 +196,154 @@ A continuous particle fountain.
 
 Particles are pooled DOM dots with a hard cap of **260** across the whole game.
 For a one-shot burst from any script, use `emit(x, y, count, opts)`.
+
+## The 30 new types (3.14)
+
+Every one of these is a real object type: it appears in **Create** under its
+category, has generated Inspector fields, renders in the editor, in Play and in
+an export, and is covered by tests. They are declared in one record each in
+`js/object-kinds.js`, drawn in `js/render-kinds.js`, and the ones with behaviour
+are driven from `js/runtime/runtime.js` + `js/runtime/zones.js`.
+
+Two ways they differ from the first 14: most bind a **variable** (pick one in the
+Inspector, or press **Create a variable for it**), and the seven zone types act on
+any *dynamic* object — an object with a non-zero `gravity` — that overlaps them.
+
+### Form widgets
+
+Click-driven controls. Each writes its bound variable; scripts read it with
+`get("Name")`.
+
+#### dropdown
+| Property | Notes |
+|---|---|
+| `options` | Comma separated, up to 24 entries of 40 characters |
+| `variableId` | Holds the **index** of the chosen option |
+| `loop` | Wrap from the last option back to the first |
+| `text` | Placeholder shown until something is chosen |
+
+Clicking cycles to the next option and writes the index (0, 1, 2 …). The label
+shows the chosen text, so `get("Pick")` is a number and the dropdown is a menu.
+
+#### listbox
+Rows from `options`; clicking a row writes that row's index into `variableId`.
+`rowHeight`, `fillColor` (selection) and `fontSize` style it. Rows are drawn as
+elements with `data-index`, which is how the click is matched.
+
+#### radio
+Same rows as a listbox, drawn as dots. Use one radio group per question; the
+selected dot follows the variable, so setting `set("Mode", 1)` from a script
+selects the second option.
+
+#### checkbox
+Toggles `variableId` between `true` / `false` (number variables flip 0 ⇄ 1). With
+no variable bound it flips its own `on` flag, exactly like an unbound toggle.
+`text` is the label.
+
+#### textarea
+A real `<textarea>` inside the object. Typing writes the bound variable live
+(text variable), so a name field needs no script. It is read-only in the editor
+canvas and editable in Play.
+
+### Readouts
+
+#### progressring
+A conic-gradient ring filled by `variableId` against `maxValue`, with the
+percentage in the middle (`showText`). `thickness` is the ring width,
+`trackColor` the unfilled part.
+
+#### spinner
+A CSS-only spinning arc (`speed`, `thickness`, `fillColor`). Costs no JavaScript
+per frame and keeps spinning in a throttled tab.
+
+#### clock
+Displays the run clock. `mode` is `mmss`, `hms`, `mmss.t` or `seconds`;
+`countdown` counts down from `seconds` instead of up from zero. The text is
+updated in place (~no node rebuild), so it never flickers.
+
+### Animated text
+
+#### marquee
+Scrolling label (`text`, `speed` px/s, `fontSize`, `color`). CSS animation with
+the text drawn twice for a seamless loop — again, zero cost per frame.
+
+#### typewriter
+Reveals `text` at `charsPerSecond`, holds for `pause` seconds, then starts over.
+Useful for dialogue boxes; drive the line from a variable with `{{name}}`.
+
+#### badge
+A small pill label for "NEW", "×3" or a status — `text`, `fontSize`, `color`,
+`align`.
+
+#### icon
+Any built-in glyph at a chosen size: `iconName` picks from the 74 icons the editor
+ships, `iconScale` sizes it inside the object box.
+
+### Decoration
+
+Painted with inline CSS; nothing runs at runtime.
+
+| Type | What it draws | Key properties |
+|---|---|---|
+| `divider` | A horizontal rule | `thickness`, `style` (solid/dashed/dotted), `lineColor` |
+| `frame` | A box with a title bar — group panels without nesting | `title`, `showTitle`, `borderColor` |
+| `gradient` | Two-colour linear gradient background | `from`, `to`, `angle` |
+| `glow` | Outer or inner glow (a box-shadow) | `color`, `blur`, `spread`, `inner` |
+| `light` | Soft radial pool of light | `color`, `intensity`, `blend` |
+| `vignette` | Darkened corners over the scene | `strength`, `color` |
+| `frosted` | Backdrop-blurred glass panel | `blur`, `tint` |
+| `gridoverlay` | A grid drawn over the scene | `cell`, `lineWidth`, `lineColor` |
+| `tooltip` | Small hint label | `text`, `fontSize` |
+
+`vignette`, `light` and `gridoverlay` are usually large, `locked` and on the top
+layer; they are ordinary objects, so they also work on a single panel.
+
+### Controls
+
+Both are **drag** objects: press and move, and the values are written while you
+drag (no code, no `onUpdate`).
+
+#### dial
+A 270° knob. The minimum sits at the lower-left, the maximum at the lower-right,
+straight up is the middle; the 90° gap at the bottom is dead and pins to the
+nearest end instead of snapping across.
+
+| Property | Notes |
+|---|---|
+| `variableId` | The number it writes |
+| `min` / `max` / `step` | Range and rounding (step 0 = continuous) |
+| `fillColor`, `ringColor`, `fontSize`, `color` | Styling; the value is printed in the middle |
+
+#### joystick
+Writes two numbers, `varXId` and `varYId`, scaled by `range` (1 = a unit circle,
+so `x²+y² ≤ 1`). The knob is clamped to the ring, which is what makes a stick feel
+like a stick. Typical use: feed `get("MoveX") * speed * dt` in an onUpdate script.
+
+### Gameplay zones
+
+Zones act every frame on dynamic objects overlapping them (`gravity ≠ 0`). Contact
+also fires the zone's own **enter** events, so damage and teleports can live in the
+visual event editor. A disabled zone (`enabled = false`) does nothing.
+
+| Type | Effect | Key properties |
+|---|---|---|
+| `windzone` | Adds a constant force: `vx += forceX·dt`, `vy += forceY·dt` | `forceX`, `forceY`, `showArrow` |
+| `conveyor` | Sets horizontal speed on whatever stands on it | `speed` (px/s), `direction` (−1/1), `showStripes` |
+| `ladder` | Cancels most of gravity and lets `W`/`↑` climb up, `S`/`↓` down | `climbSpeed` |
+| `spring` | Launches the object upward at `power`, once per `cooldown` | `power`, `cooldown` |
+| `teleport` | Moves the object to the object named `targetName` | `targetName`, `cooldown` |
+| `hazard` | Subtracts `damageAmount` from `damageVariableId`, once per `cooldown` | `damageAmount`, `damageVariableId`, `cooldown` |
+| `magnet` | Pulls objects inside `pullRadius` toward its centre | `pullRadius`, `strength` |
+
+Notes that stop surprises:
+
+- A conveyor **sets** `vx` rather than adding to it, so two overlapping belts do
+  not stack into a rocket.
+- A hazard's damage is subtracted, and its cooldown is per object-and-zone pair —
+  two players standing in lava both take damage.
+- A teleport with no matching `targetName` reports one error and does nothing.
+- Zones never move static decoration: a wind zone does not blow your background
+  away.
 
 ## Hitboxes
 

@@ -50,6 +50,9 @@ index.html
 | File | Role |
 |---|---|
 | `js/model.js` | Schema, defaults (`TYPE_DEFS`), factories, `normalizeProject` migration |
+| `js/object-kinds.js` | The 30 types added in 3.14 — one record each (`label`, `icon`, `kind`, `defaults`, `fields`, `hint`) plus the behaviour sets and Create-panel groups |
+| `js/render-kinds.js` | Drawing for those 30 types; returns `false` for an unknown type so `render.js` can fall back |
+| `js/runtime/zones.js` | Zone maths (`applyZones`), plus `formatClock` / `typewriterCount` — pure functions, tested without a browser |
 | `js/hitboxes.js` | Shape outlines + hit testing: `SHAPE_POINTS`, `hitboxOf`, `pointInHitbox`, `hitboxesOverlap`, debug drawing |
 | `js/render.js` | `createRenderContext`, `buildObjectElement`, transforms — one renderer for editor, Play and export |
 | `js/runtime/runtime.js` | `GameRuntime`: mount, loop, scenes, triggers, events, script API — the orchestrator |
@@ -238,7 +241,8 @@ the output uses `new Function` — a strict CSP needs `unsafe-eval`.
 |---|---|
 | New object property | `model.js` (defaults) → `inspector.js` (field) → `render.js` (draw) → runtime `NUMBER_PROPS`/signature if numeric → `exporter` (nothing, it shares render) |
 | New collision shape | `hitboxes.js` (`SHAPE_POINTS` + `resolveHitShape`) → `render.js` paints it automatically → `inspector.js` kind list → tests |
-| New object type | `model.js` `TYPE_DEFS` → `inspector.js` section → `render.js` builder → `runtime.js` interaction (click/hover/physics) → palette icon in `icons.js` → docs |
+| New object type (3.14+) | One record in `object-kinds.js` → a `case` in `render-kinds.js` → an icon in `icons.js` → behaviour by `kind` (`widget`/`input`/`drag`/`tick`/`zone`/`render`), already wired in `runtime.js` → a test |
+| New object type (pre-3.14 style) | `model.js` `TYPE_DEFS` → `inspector.js` section → `render.js` builder → `runtime.js` interaction (click/hover/physics) → palette icon in `icons.js` → docs |
 | New API function | `runtime.js` `api` object **and** the destructuring list → autocomplete list in `scriptEditor.js` → `scripting-api.md` + `CHEATSHEET.md` → a regression test |
 | New block | `blocks.js` `DEFS` entry (label + fields + `gen`/`snippet`) → `CATEGORIES` if it needs a new one → a test in `tests/blocks-regressions.html` |
 | New editor tool | the owning panel + `editor.js` wiring + a keyboard shortcut if needed |
@@ -252,9 +256,10 @@ render, runtime, exporter* is probably only half-wired.
 
 | Suite | Covers |
 |---|---|
-| `tests/runtime-regressions.html` | API surface, blocks, events, physics, camera, scenes, hover, hitboxes, timers (29 tests) |
-| `tests/editor-regressions.html` | Groups, scene rename/duplicate, canvas repaint, Play-mode shortcuts, Events → Script, hitbox overlay (8 tests) |
+| `tests/runtime-regressions.html` | API surface, blocks, events, physics, camera, scenes, hover, hitboxes, timers, plus widget clicks, dial/joystick drag, zones and the clock/typewriter text (64 tests) |
+| `tests/editor-regressions.html` | Groups, scene rename/duplicate, canvas repaint, Play-mode shortcuts, Events → Script, hitbox overlay, generated Inspector fields and the Create palette groups (26 tests) |
 | `tests/blocks-regressions.html` | Every block definition: valid code, runs in the runtime, reporters return values, palette completeness, plus behaviour of the newest blocks (15 tests) |
+| `tests/subsystems-regressions.html` | The pure modules, including `object-kinds` inventory, `zones` maths and "all 30 types render a non-empty node" (28 tests) |
 
 Suites are plain HTML files with no runner: they import the modules, mount the
 real runtime/editor into a container, and print pass/fail. Serve them over HTTP so

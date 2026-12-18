@@ -81,9 +81,11 @@ destroy(rock);                  // or destroy("Bullet3")
 const twin = clone("Star");     // deep copy incl. scripts, offset +24px, auto-named Star2
 ```
 
-`spawn(type, opts)` accepts any object type (`button text image video panel shape
-progressbar counter timer input slider toggle trigger emitter`) plus any property
-from [objects.md](objects.md). Defaults: `x: 40, y: 40`, unique name, current
+`spawn(type, opts)` accepts any object type — the 15 base types plus the 30 added
+in 3.14 (`dropdown listbox radio checkbox textarea progressring spinner clock
+marquee typewriter badge icon divider frame gradient glow light vignette frosted
+gridoverlay tooltip dial joystick windzone conveyor ladder spring teleport hazard
+magnet`) — plus any property from [objects.md](objects.md). Defaults: `x: 40, y: 40`, unique name, current
 scene.
 
 `destroy()` marks the object gone (`handle.__gone === true`), clears it as a
@@ -181,6 +183,37 @@ if (mouse.down) shoot(mouse.x, mouse.y);
 Key names: `a`–`z`, `0`–`9`, `space enter escape tab shift control alt
 arrowup arrowdown arrowleft arrowright`. Keys typed into an input field while
 editing code never reach the game.
+
+### Widgets, controls and zones
+
+The 3.14 types are ordinary objects to a script: they read and write **variables**,
+which is the same channel `get`/`set` already uses. That means one script can drive
+a whole form, and the form can drive the script.
+
+```js
+// a dropdown writes the chosen index; read it like any variable
+const speedIndex = get("SpeedChoice");
+self.speed = 60 + speedIndex * 40;
+
+// an unbound checkbox flips its own flag; a bound one writes the variable
+obj("Sound").on;                      // display state, no variable needed
+
+// a dial/joystick is just two numbers while the player drags
+self.x += get("MoveX") * 240 * dt;
+self.y += get("MoveY") * 240 * dt;
+```
+
+| Type group | What a script sees |
+|---|---|
+| dropdown / listbox / radio | The bound variable holds the **index** (0-based) of the chosen entry |
+| checkbox | `true`/`false`, or 0/1 when the variable is a number |
+| textarea | The typed text, in a `text` variable |
+| dial | One number between `min` and `max`, rounded to `step` |
+| joystick | Two numbers scaled by `range`; the pair never leaves a unit circle |
+| zones | They change `vx`/`vy`/`x`/`y` and (hazard) the damage variable; contact fires the zone's **enter** events, so `events` and `onEnter` hooks see it too |
+
+`enabled = false` on a zone turns it off without deleting it, which is how you
+make a bridge appear after a switch.
 
 ### Drag & multitouch
 

@@ -25,6 +25,10 @@ async function fetchEngineSources() {
     dom: 'js/dom.js',
     util: 'js/util.js',
     hitbox: 'js/hitboxes.js',
+    icons: 'js/icons.js',
+    objectKinds: 'js/object-kinds.js',
+    zones: 'js/runtime/zones.js',
+    renderKinds: 'js/render-kinds.js',
     render: 'js/render.js',
     model: 'js/model.js',
     constants: 'js/runtime/constants.js',
@@ -108,6 +112,10 @@ ${EXPORT_CSS}
 ${sources.dom}
 ${sources.util}
 ${sources.hitbox}
+${sources.icons}
+${sources.objectKinds}
+${sources.zones}
+${sources.renderKinds}
 ${sources.render}
 ${sources.model}
 ${sources.constants}
@@ -192,6 +200,12 @@ const EXPORT_CSS = `
   #tap-to-start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#dde4f0;
     font-size:20px;background:#0b0e14;cursor:pointer}
   .rt-stage{position:relative;overflow:hidden}
+  /* v3.14 object animations — same keyframes as css/styles.css, inlined so an
+     exported game animates with no network and no extra JS per frame */
+  @keyframes dk-spin{to{transform:rotate(360deg)}}
+  @keyframes dk-conveyor{from{background-position:0 0}to{background-position:22px 0}}
+  @keyframes dk-marquee{from{transform:translateX(0)}to{transform:translateX(calc(-50% - 24px))}}
+  @keyframes dk-blink{50%{opacity:0}}
   .rt-clickable{cursor:pointer}
   .ui-object{position:absolute;box-sizing:border-box;user-select:none}
   .ui-object-button{display:flex;align-items:center;justify-content:center;text-align:center;border-radius:8px;

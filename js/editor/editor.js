@@ -1,6 +1,7 @@
 import { el, clear, toast, iconBtn, contextMenu, promptDialog, confirmDialog, openModal } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeProject, createProject, createObject, TYPE_DEFS, getObjectById, cloneObject } from '../model.js';
+import { OBJECT_KINDS, KIND_CATEGORIES } from '../object-kinds.js';
 import { PRESETS, PRESET_CATEGORIES, createFromPreset, searchPresets } from './presets.js';
 import { PREF_DEFS, allPrefs, setPref, resetPrefs, getPref } from './prefs.js';
 import { ModulesPanel } from './modules.js';
@@ -983,9 +984,10 @@ export class Editor {
     const query = this.createQuery.trim().toLowerCase();
 
     if (this.createTab === 'types') {
-      // raw types keep their old behaviour: click adds, drag drops on the canvas
-      for (const [type, def] of Object.entries(TYPE_DEFS)) {
-        if (query && !def.label.toLowerCase().includes(query) && !type.includes(query)) continue;
+      // raw types keep their old behaviour: click adds, drag drops on the canvas.
+      // v3.14 groups them, because 46 unlabelled chips is a wall.
+      const matches = (type, def) => !query || def.label.toLowerCase().includes(query) || type.includes(query);
+      const typeButton = (type, def) => {
         const button = el('button', { title: `Add ${def.label} — click or drag onto the canvas`, draggable: 'true' });
         button.innerHTML = icon(def.icon, 15);
         button.appendChild(el('span', { text: def.label }));
@@ -994,7 +996,17 @@ export class Editor {
           e.dataTransfer.setData('text/clicker-type', type);
           e.dataTransfer.effectAllowed = 'copy';
         });
-        this.createBody.appendChild(button);
+        return button;
+      };
+      for (const [type, def] of Object.entries(TYPE_DEFS)) {
+        if (OBJECT_KINDS[type] || !matches(type, def)) continue;
+        this.createBody.appendChild(typeButton(type, def));
+      }
+      for (const [cat, types] of Object.entries(KIND_CATEGORIES)) {
+        const shown = types.filter(type => TYPE_DEFS[type] && matches(type, TYPE_DEFS[type]));
+        if (!shown.length) continue;
+        this.createBody.appendChild(el('div', { class: 'create-cat create-cat-types', text: cat }));
+        for (const type of shown) this.createBody.appendChild(typeButton(type, TYPE_DEFS[type]));
       }
       if (!this.createBody.children.length) this.createBody.appendChild(el('div', { class: 'create-empty', text: 'No object type matches that.' }));
       return;
@@ -1035,21 +1047,45 @@ export class Editor {
     const search = el('input', { class: 'input', type: 'search', placeholder: 'Search — “enemy”, “button”, “platform”…' });
     search.addEventListener('keydown', e => e.stopPropagation());
     const list = el('div', { class: 'palette-list' });
-    const add = (label, hint, onClick) => {
+    const add = (label, hint, onClick, iconName) => {
       const b = el('button', { class: 'palette-item' }, [
         el('span', { class: 'palette-label', text: label }),
         el('span', { class: 'palette-hint', text: hint }),
       ]);
+      if (iconName) {
+        const glyph = el('span', { class: 'palette-icon' });
+        glyph.innerHTML = icon(iconName, 15);
+        b.insertBefore(glyph, b.firstChild);
+      }
       b.addEventListener('click', () => { onClick(); });
       return b;
     };
     const render = () => {
       const q = search.value.trim().toLowerCase();
       clear(list);
-      list.appendChild(el('div', { class: 'palette-cat', text: `Objects (${Object.keys(TYPE_DEFS).length})` }));
-      for (const [type, def] of Object.entries(TYPE_DEFS)) {
+      // Base types first, then the v3.14 groups. Listing all 46 flat pushed the
+      // ready-made presets out of view and made the new types hard to find.
+      const baseTypes = Object.entries(TYPE_DEFS).filter(([type]) => !OBJECT_KINDS[type]);
+      list.appendChild(el('div', { class: 'palette-cat', text: `Objects (${baseTypes.length})` }));
+      for (const [type, def] of baseTypes) {
         if (q && !def.label.toLowerCase().includes(q) && !type.includes(q)) continue;
         list.appendChild(add(def.label, type, () => { this.addObject(type); toast(`Added ${def.label}`); }));
+      }
+      for (const [cat, types] of Object.entries(KIND_CATEGORIES)) {
+        const shown = types.filter(type => {
+          const def = TYPE_DEFS[type];
+          if (!def) return false;
+          return !q || def.label.toLowerCase().includes(q) || type.includes(q);
+        });
+        if (!shown.length) continue;
+        list.appendChild(el('div', { class: 'palette-cat', text: `${cat} — new in v3.14 (${shown.length})` }));
+        for (const type of shown) {
+          const def = TYPE_DEFS[type];
+          list.appendChild(add(def.label, q ? type : `${type} · ${OBJECT_KINDS[type].hint || ''}`, () => {
+            this.addObject(type);
+            toast(`Added ${def.label}`, 'success');
+          }, OBJECT_KINDS[type].icon));
+        }
       }
       const presets = searchPresets(q);
       for (const cat of PRESET_CATEGORIES) {

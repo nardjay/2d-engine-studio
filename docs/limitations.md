@@ -1,6 +1,6 @@
 # Limitations, guarantees & lessons
 
-*Applies to v3.13 (December 2026).* This page is the honest boundary of the
+*Applies to v3.14 (December 2026).* This page is the honest boundary of the
 engine: hard numbers, what it deliberately cannot do, the scripting checklist
 that drove development, and the mistakes that shaped the codebase.
 
@@ -36,6 +36,9 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 | Ready-made objects / snippets | **43** presets in 6 categories, **134** snippets in 14 | `js/editor/presets.js`, `js/editor/snippets.js` |
 | Custom modules | **40** per project, **synchronous** (no top-level `await`) | `js/model.js`, `js/runtime/runtime.js` (`requireModule`) |
 | Breakpoints / watches | `once` by default, hit history keeps **5**; up to **8** watch expressions, persisted per project | `js/runtime/debugger.js`, `js/editor/editor.js` |
+| Object types (3.14) | **45** placeable types (15 base + 30 new) plus the editor-only Folder | `js/model.js` (`TYPE_DEFS`), `js/object-kinds.js` |
+| Widget options | **24** entries per dropdown/listbox/radio, **40** characters each | `js/object-kinds.js` (`MAX_OPTIONS`) |
+| Built-in icons | **74** glyphs for the Icon object | `js/icons.js` (`ICON_NAMES`) |
 
 ## Measured performance (not claimed)
 
@@ -117,6 +120,23 @@ node tools/page-check.mjs     # proves that page still works
   streaming.
 - **Exports inline everything.** Asset-heavy games produce large single files.
 - **No networking.** No multiplayer, leaderboards or cloud saves.
+- **Widgets are drawn, not native.** A dropdown is a box that cycles its options on
+  click — there is no OS popup menu, no keyboard navigation inside a listbox and no
+  scrollbar on a long list (use `rowHeight` or fewer rows). `textarea` is a real
+  `<textarea>` (`Tab` inserts focus, not a tab character).
+- **Zones only push physics.** Wind, conveyors, ladders, springs and magnets act on
+  objects with `gravity` — a static shape is never moved, so "conveyor" means
+  velocity, not literal transport of decoration. There are no slopes, no friction
+  and no momentum transfer between bodies.
+- **Ladders follow key names, not a controller map.** `W`/`↑` climb, `S`/`↓` descend;
+  rebinding keys means an `onUpdate` script instead.
+- **Teleport matches by object name** (one target, no scene travel). Crossing scenes
+  is still `gotoScene()`.
+- **A dial is a 270° knob** with a fixed dead gap at the bottom; the value pins to
+  the nearest end there instead of wrapping.
+- **Duplicate ids in a hand-edited file** are reset by `normalizeObject`, so an
+  unknown widget type from a newer version renders as an empty box rather than a
+  crash.
 
 ## The 55-point scripting checklist
 

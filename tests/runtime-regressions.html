@@ -1712,6 +1712,169 @@
       } finally { runtime.destroy(); el.remove(); }
     });
 
+    /* --------------------------------------- v3.14 interactive object types */
+
+    const kindsRuntime = (project) => {
+      const el = host();
+      const runtime = new GameRuntime(normalizeProject(project));
+      runtime.mount(el);
+      return { runtime, el, done: () => { runtime.destroy(); el.remove(); } };
+    };
+    const valueOf = (runtime, name) => runtime.values.get(runtime.project.variables.find(v => v.name === name).id);
+
+    await test('dropdown cycles its options into the bound variable', async () => {
+      const project = createProject('dropdown');
+      const v = { id: 'dd-var', name: 'Pick', type: 'number', value: 0 };
+      project.variables.push(v);
+      project.objects.push(createObject('dropdown', project, { name: 'Pick one', x: 0, y: 0, options: 'Red,Green,Blue', variableId: v.id }));
+      const { runtime, done } = kindsRuntime(project);
+      try {
+        const node = runtime.nodes.get(runtime.project.objects.find(o => o.type === 'dropdown').id);
+        node.click();
+        assert(valueOf(runtime, 'Pick') === 1, `first click gave ${valueOf(runtime, 'Pick')}`);
+        node.click();
+        assert(valueOf(runtime, 'Pick') === 2, `second click gave ${valueOf(runtime, 'Pick')}`);
+        node.click();
+        assert(valueOf(runtime, 'Pick') === 0, `third click must wrap to 0, gave ${valueOf(runtime, 'Pick')}`);
+      } finally { done(); }
+    });
+
+    await test('listbox and radio pick the clicked row by index', async () => {
+      const project = createProject('rows');
+      const listVar = { id: 'list-var', name: 'Slot', type: 'number', value: 0 };
+      const radioVar = { id: 'radio-var', name: 'Mode', type: 'number', value: 0 };
+      project.variables.push(listVar, radioVar);
+      const listbox = createObject('listbox', project, { name: 'Slots', x: 0, y: 0, options: 'A,B,C', variableId: listVar.id });
+      const radio = createObject('radio', project, { name: 'Modes', x: 0, y: 200, options: 'Easy,Hard', variableId: radioVar.id });
+      project.objects.push(listbox, radio);
+      const { runtime, done } = kindsRuntime(project);
+      try {
+        const row = runtime.nodes.get(listbox.id).querySelector('.dk-list-row[data-index="2"]');
+        assert(row, 'listbox drew no rows');
+        row.click();
+        assert(valueOf(runtime, 'Slot') === 2, `row click gave ${valueOf(runtime, 'Slot')}`);
+        const option = runtime.nodes.get(radio.id).querySelector('.dk-radio-row[data-index="1"]');
+        assert(option, 'radio drew no rows');
+        option.click();
+        assert(valueOf(runtime, 'Mode') === 1, `radio click gave ${valueOf(runtime, 'Mode')}`);
+      } finally { done(); }
+    });
+
+    await test('checkbox toggles a boolean and survives being unbound', async () => {
+      const project = createProject('checkbox');
+      const flag = { id: 'flag-var', name: 'Flag', type: 'boolean', value: false };
+      project.variables.push(flag);
+      const bound = createObject('checkbox', project, { name: 'Sound', x: 0, y: 0, text: 'Sound', variableId: flag.id });
+      const loose = createObject('checkbox', project, { name: 'Loose', x: 0, y: 60, text: 'Loose' });
+      project.objects.push(bound, loose);
+      const { runtime, done } = kindsRuntime(project);
+      try {
+        runtime.nodes.get(bound.id).click();
+        assert(valueOf(runtime, 'Flag') === true, 'checkbox did not set the flag');
+        runtime.nodes.get(bound.id).click();
+        assert(valueOf(runtime, 'Flag') === false, 'checkbox did not clear the flag');
+        runtime.nodes.get(loose.id).click(); // used to throw on a missing variable
+        const looseObj = runtime.project.objects.find(o => o.id === loose.id);
+        assert(looseObj.on === true, 'unbound checkbox does not flip its own flag');
+      } finally { done(); }
+    });
+
+    await test('typing in a textarea writes the bound text variable', async () => {
+      const project = createProject('textarea');
+      const name = { id: 'name-var', name: 'PlayerName', type: 'text', value: '' };
+      project.variables.push(name);
+      const area = createObject('textarea', project, { name: 'Notes', x: 0, y: 0, variableId: name.id, placeholder: 'Type…' });
+      project.objects.push(area);
+      const { runtime, done } = kindsRuntime(project);
+      try {
+        const field = runtime.nodes.get(area.id).querySelector('textarea');
+        assert(field, 'textarea object drew no <textarea>');
+        field.value = 'Ada Lovelace';
+        field.dispatchEvent(new window.Event('input', { bubbles: true }));
+        assert(valueOf(runtime, 'PlayerName') === 'Ada Lovelace', `variable holds ${valueOf(runtime, 'PlayerName')}`);
+      } finally { done(); }
+    });
+
+    await test('dial drag maps pointer angle to its bound value, joystick writes x and y', async () => {
+      const project = createProject('controls');
+      const angle = { id: 'dial-var', name: 'Throttle', type: 'number', value: 0 };
+      const jx = { id: 'jx-var', name: 'MoveX', type: 'number', value: 0 };
+      const jy = { id: 'jy-var', name: 'MoveY', type: 'number', value: 0 };
+      project.variables.push(angle, jx, jy);
+      const dial = createObject('dial', project, { name: 'Throttle', x: 0, y: 0, w: 100, h: 100, min: 0, max: 10, step: 1, variableId: angle.id });
+      const stick = createObject('joystick', project, { name: 'Stick', x: 200, y: 0, w: 100, h: 100, range: 1, varXId: jx.id, varYId: jy.id });
+      project.objects.push(dial, stick);
+      const { runtime, done } = kindsRuntime(project);
+      try {
+        const live = runtime.project.objects.find(o => o.id === dial.id);
+        // 270° dial: min sits at lower-left, top is the middle, max at lower-right.
+        runtime.dragControl(live, 0, 1000);
+        assert(valueOf(runtime, 'Throttle') === 0, `lower-left of dial gave ${valueOf(runtime, 'Throttle')}`);
+        runtime.dragControl(live, 50, 0);
+        assert(valueOf(runtime, 'Throttle') === 5, `top of dial gave ${valueOf(runtime, 'Throttle')}`);
+        runtime.dragControl(live, 1000, 50);
+        assert(valueOf(runtime, 'Throttle') === 8, `right of dial gave ${valueOf(runtime, 'Throttle')}`);
+        runtime.dragControl(live, 0, 50);
+        assert(valueOf(runtime, 'Throttle') === 2, `left of dial gave ${valueOf(runtime, 'Throttle')}`);
+        // straight down is the dead gap: it pins to the maximum rather than jumping
+        runtime.dragControl(live, 50, 1000);
+        assert(valueOf(runtime, 'Throttle') === 10, `bottom of dial gave ${valueOf(runtime, 'Throttle')}`);
+        const liveStick = runtime.project.objects.find(o => o.id === stick.id);
+        runtime.dragControl(liveStick, 250, 50); // centre: no movement
+        assert(valueOf(runtime, 'MoveX') === 0 && valueOf(runtime, 'MoveY') === 0, 'joystick centre is not zero');
+        runtime.dragControl(liveStick, 400, 50); // far right, clamped to the unit circle
+        assert(valueOf(runtime, 'MoveX') === 1, `joystick x ${valueOf(runtime, 'MoveX')}`);
+        runtime.dragControl(liveStick, 250, 0); // far up
+        assert(valueOf(runtime, 'MoveY') === -1, `joystick y ${valueOf(runtime, 'MoveY')}`);
+      } finally { done(); }
+    });
+
+    await test('a wind zone moves a falling object, and a hazard fires its enter events', async () => {
+      const project = createProject('zones');
+      const hp = { id: 'hp-var', name: 'HP', type: 'number', value: 100 };
+      const hits = { id: 'hits-var', name: 'Hits', type: 'number', value: 0 };
+      project.variables.push(hp, hits);
+      const actor = createObject('panel', project, { name: 'Player', x: 20, y: 20, w: 20, h: 20, gravity: 300 });
+      const wind = createObject('windzone', project, { name: 'Gust', x: 0, y: 0, w: 240, h: 160, forceX: 300, forceY: 0 });
+      const lava = createObject('hazard', project, { name: 'Lava', x: 0, y: 0, w: 100, h: 100, damageVariableId: hp.id, damageAmount: 15, cooldown: 0.2 });
+      project.objects.push(actor, wind, lava);
+      project.events.push({
+        id: 'lava-hit', name: 'Lava hit', trigger: 'enter', targetId: lava.id, conditions: [],
+        actions: [{ id: 'count', type: 'code', code: 'set("Hits", get("Hits") + 1);' }],
+      });
+      const { runtime, done } = kindsRuntime(project);
+      try {
+        const moved = runtime.tickZones(0.5);
+        assert(moved > 0, 'tickZones reported no movement');
+        const live = runtime.project.objects.find(o => o.id === actor.id);
+        assert(live.vx > 0, `wind did not push the actor (vx ${live.vx})`);
+        const hpNow = valueOf(runtime, 'HP');
+        assert(hpNow === 85, `hazard should take 15 HP once, HP is ${hpNow}`);
+        assert(valueOf(runtime, 'Hits') === 1, `enter event ran ${valueOf(runtime, 'Hits')} times`);
+        runtime.tickZones(0.01); // inside the cooldown: no second hit
+        assert(valueOf(runtime, 'HP') === 85, 'cooldown did not stop a second hit');
+      } finally { done(); }
+    });
+
+    await test('clock and typewriter animate their own text without a rebuild', async () => {
+      const project = createProject('text kinds');
+      const clock = createObject('clock', project, { name: 'Timer', x: 0, y: 0, mode: 'countup' });
+      const tw = createObject('typewriter', project, { name: 'Line', x: 0, y: 100, text: 'Hello world', charsPerSecond: 20, pause: 1 });
+      project.objects.push(clock, tw);
+      const { runtime, done } = kindsRuntime(project);
+      try {
+        const clockNode = runtime.nodes.get(clock.id);
+        runtime.time = 65;
+        runtime.tickKindText();
+        assert(clockNode.querySelector('.dk-clock-text').textContent === '1:05', `clock reads ${clockNode.querySelector('.dk-clock-text').textContent}`);
+        const twText = runtime.nodes.get(tw.id).querySelector('.dk-tw-text');
+        runtime.time = 0.15;
+        runtime.tickKindText();
+        const typed = twText.textContent;
+        assert(typed.length === 3 && 'Hello world'.startsWith(typed), `typewriter showed "${typed}"`);
+      } finally { done(); }
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';

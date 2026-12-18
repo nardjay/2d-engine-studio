@@ -76,6 +76,11 @@ obj("Ball")._vy = 200       // custom state lives on the object
 
 ```js
 hide("Ball")  show("Ball")  toggleVisible("X")
+
+// widgets & zones (3.14): they write variables, you read them
+get("SpeedChoice")     // dropdown/listbox/radio write the option index
+get("MoveX"), get("MoveY")   // joystick, unit circle
+obj("Gust").enabled = false  // a zone without deleting it
 setText("Label", "Score " + get("Score"))
 setSize("Ball", 80, 80)     setOpacity("Ghost", 0.4)
 setColor("Btn", "#ff5555")  setTextColor("Lbl", "#fff")

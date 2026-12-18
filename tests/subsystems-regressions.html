@@ -26,6 +26,11 @@
     import { BreakpointSet } from '../js/runtime/debugger.js?test=subsystems-v1';
     import { createProject, createObject } from '../js/model.js?test=subsystems-v1';
     import { hitboxOf, hitboxesOverlap } from '../js/hitboxes.js?test=subsystems-v1';
+    import { OBJECT_KINDS, KIND_CATEGORIES, WIDGET_KINDS, TICK_KINDS, ZONE_KINDS, DRAG_KINDS, parseOptions } from '../js/object-kinds.js?test=subsystems-v1';
+    import { applyZones, formatClock, typewriterCount } from '../js/runtime/zones.js?test=subsystems-v1';
+    import { TYPE_DEFS } from '../js/model.js?test=subsystems-v1';
+    import { ICON_NAMES } from '../js/icons.js?test=subsystems-v1';
+    import { buildObjectElement, createRenderContext } from '../js/render.js?test=subsystems-v1';
 
     const results = [];
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -317,6 +322,150 @@
       bus.fire('sweep');
       assert(seen.join(',') === 'a,b', `delivery snapshot broken: ${seen.join(',')}`);
       assert(bus.recentNames(3).includes('sweep'), 'recentNames() lost the fired signal');
+    });
+
+    /* ------------------------------------------------ v3.14 object registry */
+
+    await test('every new object type is registered, categorised and drawable', () => {
+      const kinds = Object.keys(OBJECT_KINDS);
+      assert(kinds.length === 30, `expected 30 new types, found ${kinds.length}`);
+      for (const type of kinds) {
+        assert(TYPE_DEFS[type], `${type} is missing from TYPE_DEFS`);
+        assert(TYPE_DEFS[type].label === OBJECT_KINDS[type].label, `${type} label drifts between files`);
+        assert(TYPE_DEFS[type].defaults.w > 0 && TYPE_DEFS[type].defaults.h > 0, `${type} has no size`);
+        assert(Array.isArray(OBJECT_KINDS[type].fields) && OBJECT_KINDS[type].fields.length, `${type} has no inspector fields`);
+        // every icon a type names must exist, or the palette renders blank squares
+        assert(ICON_NAMES.includes(OBJECT_KINDS[type].icon), `${type} names missing icon “${OBJECT_KINDS[type].icon}”`);
+      }
+      const categorised = Object.values(KIND_CATEGORIES).flat();
+      assert(categorised.length === kinds.length, `categories list ${categorised.length} of ${kinds.length}`);
+      for (const type of kinds) assert(categorised.includes(type), `${type} is in no Create-panel group`);
+    });
+
+    await test('behaviour sets match the registry kinds', () => {
+      const byKind = kind => Object.entries(OBJECT_KINDS).filter(([, d]) => d.kind === kind).map(([k]) => k).sort();
+      assert(WIDGET_KINDS.size === 4 && [...WIDGET_KINDS].sort().join() === byKind('widget').join(), `widgets: ${[...WIDGET_KINDS]}`);
+      assert(TICK_KINDS.size === 3, `ticks: ${[...TICK_KINDS]}`);
+      assert(ZONE_KINDS.size === 7, `zones: ${[...ZONE_KINDS]}`);
+      assert(DRAG_KINDS.size === 2, `drags: ${[...DRAG_KINDS]}`);
+    });
+
+    await test('parseOptions trims, drops blanks and caps the list', () => {
+      assert(parseOptions('a, b ,,c').join('|') === 'a|b|c', 'basic list');
+      assert(parseOptions('').length === 0, 'empty stays empty');
+      assert(parseOptions(null).length === 0, 'null stays empty');
+      assert(parseOptions('x'.repeat(60)).every(o => o.length <= 40), 'long option not clipped');
+      assert(parseOptions(Array.from({ length: 40 }, (_, i) => 'o' + i).join(',')).length === 24, 'option cap');
+    });
+
+    await test('applyZones: wind pushes, conveyor drives, ladder cancels gravity', () => {
+      const actor = box('actor', 20, 20, 20, 20, { gravity: 600 });
+      const wind = { id: 'w', type: 'windzone', name: 'Wind', x: 0, y: 0, w: 200, h: 200, forceX: 300, forceY: -100, visible: true };
+      const before = { vx: actor.vx || 0, vy: actor.vy || 0 };
+      applyZones([actor, wind], 0.5, { now: 1 });
+      assert(Math.abs((actor.vx - before.vx) - 150) < 1e-6, `wind vx ${actor.vx}`);
+      assert(Math.abs((actor.vy - before.vy) + 50) < 1e-6, `wind vy ${actor.vy}`);
+      const belt = { id: 'c', type: 'conveyor', name: 'Belt', x: 0, y: 0, w: 200, h: 200, speed: 90, direction: -1, visible: true };
+      applyZones([actor, belt], 0.016, { now: 1 });
+      assert(actor.vx === -90, `conveyor vx ${actor.vx}`);
+      const ladder = { id: 'l', type: 'ladder', name: 'Ladder', x: 0, y: 0, w: 200, h: 200, climbSpeed: 120, visible: true };
+      actor.vy = 400;
+      applyZones([actor, ladder], 0.016, { now: 1 });
+      assert(Math.abs(actor.vy) < 60, `ladder left gravity at ${actor.vy}`);
+      assert(actor.onLadder === true, 'ladder did not flag the actor');
+      actor.vy = 0;
+      applyZones([actor, ladder], 0.016, { now: 1, keys: new Set(['w']) });
+      assert(actor.vy === -120, `climb up gave ${actor.vy}`);
+    });
+
+    await test('applyZones: spring bounces once per cooldown, teleport lands on its target, hazard damages', () => {
+      const actor = box('dude', 10, 10, 20, 20, { gravity: 600 });
+      const spring = { id: 's', type: 'spring', name: 'Spring', x: 0, y: 0, w: 100, h: 100, power: 500, cooldown: 0.3, visible: true };
+      actor.vy = 200;
+      const state = new Map();
+      applyZones([actor, spring], 0.016, { now: 1, state });
+      assert(actor.vy === -500, `first bounce ${actor.vy}`);
+      actor.vy = 100;
+      applyZones([actor, spring], 0.016, { now: 1.1, state });
+      assert(actor.vy === 100, 'spring fired again inside its cooldown');
+
+      const pad = { id: 'p', type: 'teleport', name: 'Pad', x: 0, y: 0, w: 50, h: 50, targetName: 'Exit', cooldown: 0.5, visible: true };
+      const exit = { id: 'e', type: 'panel', name: 'Exit', x: 400, y: 300, w: 40, h: 60, visible: true };
+      const walker = box('walker', 5, 5, 20, 20, { gravity: 600 });
+      const effects = applyZones([walker, pad, exit], 0.016, { now: 2, state: new Map() }).effects;
+      assert(walker.x === 400 + 10 && walker.y === 300 + 20, `landed at ${walker.x},${walker.y}`);
+      assert(effects.some(e => e.type === 'teleport'), 'no teleport effect reported');
+
+      const lava = { id: 'h', type: 'hazard', name: 'Lava', x: 0, y: 0, w: 100, h: 100, damageVariableId: 'hp', damageAmount: 5, cooldown: 0.2, visible: true };
+      const values = new Map([['hp', 100]]);
+      const hitState = new Map();
+      applyZones([box('vic', 10, 10, 20, 20, { gravity: 1 }), lava], 0.016, { now: 3, state: hitState, values });
+      assert(values.get('hp') === 95, `hp after hit ${values.get('hp')}`);
+      applyZones([box('vic', 10, 10, 20, 20, { gravity: 1 }), lava], 0.016, { now: 3.05, state: hitState, values });
+      // a new object instance has a different id, so this must damage again — the
+      // cooldown is per actor, not global.
+      assert(values.get('hp') === 90, `hp after second actor ${values.get('hp')}`);
+    });
+
+    await test('applyZones ignores static objects and disabled zones', () => {
+      const staticShape = box('wall', 10, 10, 20, 20);
+      const belt = { id: 'c2', type: 'conveyor', name: 'Belt', x: 0, y: 0, w: 200, h: 200, speed: 90, direction: 1, visible: true };
+      applyZones([staticShape, belt], 0.016, { now: 1 });
+      assert(!staticShape.vx, `a static object was moved: ${staticShape.vx}`);
+      const offBelt = { ...belt, enabled: false };
+      const mover = box('mover', 10, 10, 20, 20, { gravity: 5 });
+      applyZones([mover, offBelt], 0.016, { now: 1 });
+      assert(!mover.vx, 'a disabled zone still ran');
+    });
+
+    await test('clock and typewriter helpers produce readable output', () => {
+      assert(formatClock(65) === '1:05', `clock ${formatClock(65)}`);
+      assert(formatClock(-5) === '0:00', `negative clock ${formatClock(-5)}`);
+      assert(formatClock(3725, 'hms') === '1:02:05', `hms ${formatClock(3725, 'hms')}`);
+      assert(formatClock(12.34, 'seconds') === '12.3', `seconds ${formatClock(12.34, 'seconds')}`);
+      assert(typewriterCount('hello', 0) === 0, 'nothing typed yet');
+      assert(typewriterCount('hello', 0.5) === 5, `full text at ${typewriterCount('hello', 0.5)}`);
+      // after the line is done it holds for `pause` seconds and starts again
+      assert(typewriterCount('hello', 0.5 + 1.6, 12, 1.5) === 2, 'typewriter does not loop after the pause');
+      const partial = typewriterCount('hello world', 0.4, 10, 1);
+      assert(partial > 0 && partial < 11, `partial count ${partial}`);
+    });
+
+    await test('all 30 new types render a non-empty node', () => {
+      const project = createProject('render kinds');
+      const variable = { id: 'var-num', name: 'Score', type: 'number', value: 42 };
+      const textVar = { id: 'var-text', name: 'Name', type: 'text', value: 'Ada' };
+      const boolVar = { id: 'var-bool', name: 'On', type: 'boolean', value: true };
+      project.variables.push(variable, textVar, boolVar);
+      const ctx = createRenderContext(project);
+      const bound = { variableId: variable.id, varXId: variable.id, varYId: variable.id, damageVariableId: variable.id };
+      for (const type of Object.keys(OBJECT_KINDS)) {
+        const obj = createObject(type, project, { name: 'Probe ' + type, x: 10, y: 10, ...bound });
+        let node;
+        try {
+          node = buildObjectElement(obj, ctx);
+        } catch (error) {
+          throw new Error(`${type} threw while rendering: ${error.message}`);
+        }
+        assert(node, `${type} rendered nothing`);
+        assert(node.classList.contains('ui-object'), `${type} lost its ui-object class`);
+        // Decoration types (gradient, glow, vignette, frosted, grid overlay) paint
+        // with inline CSS alone, so "has children OR has a painted background".
+        const style = node.getAttribute('style') || '';
+        const painted = node.childNodes.length > 0 ||
+          /gradient|rgba\(|url\(|box-shadow|backdrop-filter/.test(style);
+        assert(painted, `${type} drew an empty, unpainted box`);
+      }
+    });
+
+    await test('no new type crashes on a stripped-down project', () => {
+      // A project with no variables at all is the common case right after File → New.
+      const project = createProject('empty');
+      const ctx = createRenderContext(project);
+      for (const type of Object.keys(OBJECT_KINDS)) {
+        const obj = createObject(type, project);
+        assert(buildObjectElement(obj, ctx), `${type} crashed without variables`);
+      }
     });
 
     /* --------------------------------------------------------------- report */

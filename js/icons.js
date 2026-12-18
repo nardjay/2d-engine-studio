@@ -45,7 +45,46 @@ const P = {
   slider: `<path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.2"/><circle cx="15" cy="16" r="2.2"/>`,
   toggle: `<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16.5" cy="12" r="2.8"/>`,
   timer: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>`,
+
 };
+
+/**
+ * Icons for the v3.14 object types. Kept as a second block so the original list
+ * stays readable; both end up in the same lookup table.
+ */
+Object.assign(P, {
+  star: `<path d="M12 3l2.7 5.6 6.3.9-4.5 4.4 1.1 6.1L12 17l-5.6 2.9 1.1-6.1L3 9.5l6.3-.9L12 3z"/>`,
+  list: `<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>`,
+  radio: `<circle cx="8" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/><path d="M8 7h.01M8 17h.01M14 7h7M14 17h7"/>`,
+  checkbox: `<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7.5 12.5l3 3 6-6.5"/>`,
+  textbox: `<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 9h8M6 13h12M6 17h7"/>`,
+  gauge: `<circle cx="12" cy="12" r="9"/><path d="M12 12l4-4"/><circle cx="12" cy="12" r="1.4"/>`,
+  spinner: `<path d="M12 3a9 9 0 1 0 9 9" /><path d="M12 7a5 5 0 1 0 5 5"/>`,
+  clock: `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`,
+  marquee: `<rect x="2" y="8" width="20" height="8" rx="2"/><path d="M6 12h6M16 12h3"/>`,
+  typewriter: `<path d="M5 20h14M6 16h12V9H6v7z"/><path d="M9 9V5h6v4"/>`,
+  badge: `<path d="M3 12l3-7h12l3 7-9 8-9-8z"/>`,
+  divider: `<path d="M3 12h18"/><path d="M3 6h4M17 6h4M3 18h4M17 18h4"/>`,
+  frame: `<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18"/>`,
+  gradient: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l18-8"/>`,
+  glow: `<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19"/>`,
+  light: `<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9V16h-7v-2.1A6 6 0 0 1 12 3z"/>`,
+  vignette: `<rect x="2" y="3" width="20" height="18" rx="2"/><ellipse cx="12" cy="12" rx="6" ry="5"/>`,
+  frosted: `<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h6"/>`,
+  tooltip: `<path d="M4 4h16v12H12l-4 4v-4H4z"/>`,
+  dial: `<circle cx="12" cy="12" r="9"/><path d="M12 12l3-3"/><circle cx="12" cy="12" r="1.6"/>`,
+  joystick: `<circle cx="12" cy="13" r="6"/><circle cx="12" cy="13" r="2.2"/><path d="M12 7V4M10 4h4"/>`,
+  wind: `<path d="M3 8h9a3 3 0 1 0-3-3"/><path d="M3 13h13a3 3 0 1 1-3 3"/><path d="M3 18h6"/>`,
+  conveyor: `<rect x="2" y="9" width="20" height="6" rx="3"/><circle cx="7" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="17" cy="12" r="1.4"/>`,
+  ladder: `<path d="M8 3v18M16 3v18M8 7h8M8 12h8M8 17h8"/>`,
+  spring: `<path d="M4 18h16"/><path d="M7 18c0-3 10-3 10-6S7 9 7 6h10"/>`,
+  portal: `<ellipse cx="12" cy="12" rx="6" ry="9"/><ellipse cx="12" cy="12" rx="3" ry="5"/>`,
+  hazard: `<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.01"/>`,
+  magnet: `<path d="M6 4v7a6 6 0 0 0 12 0V4h-4v7a2 2 0 0 1-4 0V4H6z"/>`,
+});
+
+/** Every icon name the editor knows — used by the Icon object's picker. */
+export const ICON_NAMES = Object.keys(P);
 
 export function icon(name, size = 16) {
   const path = P[name] || '';
