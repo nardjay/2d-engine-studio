@@ -3,10 +3,12 @@ import { buildObjectElement, createRenderContext, objTransform } from '../render
 import { deepClone, toNumber, interpolate, uid } from '../util.js';
 import { coerceVarValue, createObject, cloneObject } from '../model.js';
 import { luaToJs } from './luac.js';
+import { hitboxOf, hitboxesOverlap, pointInHitbox, hitboxElement, hitboxColor, createHitboxSvg, describeHitbox } from '../hitbox.js';
 
 const NUMBER_PROPS = new Set(['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'seconds', 'min', 'max', 'step', 'rotation', 'z', 'rotX', 'rotY']);
 const MAX_ACTIONS_PER_EVENT = 200; // guard against accidental cascades
 const WIDGET_TYPES = new Set(['input', 'slider', 'toggle']);
+const pointInHitboxSafe = (obj, x, y) => pointInHitbox(hitboxOf(obj), x, y);
 
 /**
  * Play-mode runtime: private clone of the project, rAF game loop, per-object
@@ -78,6 +80,14 @@ export class GameRuntime {
     this.world = el('div', { class: 'rt-world', style: { position: 'absolute', left: '0', top: '0', width: '0', height: '0' } });
     this.particleLayer = el('div', { class: 'rt-particles', style: { position: 'absolute', left: '0', top: '0', width: '0', height: '0' } });
     this.world.appendChild(this.particleLayer);
+    // Hitbox debug overlay (F2 in the editor) lives in world space so it follows
+    // the camera and stays glued to the objects it describes.
+    this.hitboxLayer = el('div', {
+      class: 'rt-hitboxes',
+      style: { position: 'absolute', left: '0', top: '0', pointerEvents: 'none', zIndex: '9000' },
+    });
+    this.hitboxLayer.style.display = this._hitboxDebug ? '' : 'none';
+    this.world.appendChild(this.hitboxLayer);
     this.stage.appendChild(this.world);
     this.camera = { x: 0, y: 0, shake: 0, _target: null, _smooth: 5 };
     this.particles = [];
@@ -86,6 +96,7 @@ export class GameRuntime {
     this.mouse = { x: 0, y: 0, down: false }; // {x, y, down} in stage coords — ALWAYS an object, scripts can read it on frame 1
     this._pointerOutside = false; // hover must start clean on every Play/Reset
     this._hoverId = null;
+    this._hitboxDebug = this._hitboxDebug || false;
     this._onStageMove = e => {
       this._pointerOutside = false;
       const r = this.stage.getBoundingClientRect();
@@ -225,15 +236,49 @@ export class GameRuntime {
     if (!opts.silent) this.fireEvents('scene');
   }
 
-  /** Shape-aware overlap: ellipses use a circular hitbox, everything else a box. */
-  overlap(a, b) {
-    if (a.kind === 'ellipse' && b.kind === 'ellipse') {
-      const dx = (a.x + a.w / 2) - (b.x + b.w / 2);
-      const dy = (a.y + a.h / 2) - (b.y + b.h / 2);
-      const r1 = Math.min(a.w, a.h) / 2, r2 = Math.min(b.w, b.h) / 2;
-      return dx * dx + dy * dy < (r1 + r2) * (r1 + r2);
+  /**
+   * Shape-aware overlap.
+   *
+   * mode 'shapes' (default): each object's hitbox — circle for ellipses,
+   * polygon for triangles/stars/diamonds/hexagons/pentagons/arrows, box for
+   * everything else — plus any per-object override (hitShape/hitW/hitH/
+   * hitOffset/hitboxRotate).
+   * mode 'boxes': the legacy axis-aligned box test, for games that tuned their
+   * collisions around it. Kept one argument away, never in the way.
+   */
+  overlap(a, b, mode = 'shapes') {
+    if (!a || !b) return false;
+    if (mode === 'boxes') {
+      return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     }
-    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    return hitboxesOverlap(hitboxOf(a), hitboxOf(b));
+  }
+
+  /* ================= hitbox debug overlay ================= */
+
+  /** Toggle the outline overlay (editor's F2). Works before or after mount. */
+  setHitboxDebug(on) {
+    this._hitboxDebug = !!on;
+    if (this.hitboxLayer) this.hitboxLayer.style.display = this._hitboxDebug ? '' : 'none';
+    this.renderHitboxOverlay();
+  }
+
+  /** Draw every visible object's resolved hitbox as one SVG. Debug only. */
+  renderHitboxOverlay() {
+    const layer = this.hitboxLayer;
+    if (!layer) return;
+    layer.innerHTML = '';
+    if (!this._hitboxDebug) return;
+    const world = this.worldDims();
+    const svg = createHitboxSvg(world.width, world.height, { className: 'rt-hitbox-svg' });
+    let drawn = 0;
+    for (const obj of this.project.objects) {
+      if (obj.type === 'folder' || obj.visible === false) continue;
+      if (drawn++ >= 500) break; // the debug overlay must never be why a frame is slow
+      const hb = hitboxOf(obj);
+      svg.appendChild(hitboxElement(hb, { color: hitboxColor(obj, hb), width: 1.5 }));
+    }
+    layer.appendChild(svg);
   }
 
   updateHover() {
@@ -243,14 +288,10 @@ export class GameRuntime {
     let top = null;
     for (const o of this._pointerOutside ? [] : this._hoverObjects) {
       if (o.visible === false) continue;
-      if (x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h) {
-        if (o.kind === 'ellipse') { // round shapes: hover only inside the circle
-          const rx = o.w / 2, ry = o.h / 2, cx = o.x + rx, cy = o.y + ry;
-          const dx = (x - cx) / rx, dy = (y - cy) / ry;
-          if (dx * dx + dy * dy > 1) continue;
-        }
-        if (!top || (o.layer || 0) > (top.layer || 0)) top = o;
-      }
+      // Same geometry the player sees: a star's hover follows its points, and
+      // an object with a shrunken/offset hitbox hovers where it collides.
+      if (!pointInHitboxSafe(o, x, y)) continue;
+      if (!top || (o.layer || 0) > (top.layer || 0)) top = o;
     }
     const id = top ? top.id : null;
     if (id === this._hoverId) return;
@@ -464,7 +505,9 @@ export class GameRuntime {
       this.tickEmitters(dt);
       this.tickParticles(dt);
       this._pressed.clear(); // pressed() is edge-triggered: valid only during the frame it happened
+      const wasDirty = this.dirty;
       if (this.dirty) this.refreshDynamic();
+      if (this._hitboxDebug && wasDirty) this.renderHitboxOverlay();
       this._raf = requestAnimationFrame(step);
     };
     this._raf = requestAnimationFrame(step);
@@ -1129,7 +1172,7 @@ const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, t
   hide, show, toggleVisible, setText, moveTo, moveBy, setSize, setProperty,
   setColor, setTextColor, setOpacity, setVideo, bring, spawn, destroy,
   timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
-  rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching,
+  rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching, hitbox, pointIn, setHitbox,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
   self, other, dt, time, cancel, cam, emit, view } = api;
 return (async () => {
@@ -1291,10 +1334,27 @@ ${body}
         markDirty();
         return live(copy);
       },
-      touching: (a, b) => {
+      touching: (a, b, mode) => {
         const oa = api.obj(a), ob = api.obj(b);
         if (!oa || !ob) return false;
-        return runtime.overlap(oa, ob);
+        return runtime.overlap(oa, ob, mode === 'boxes' ? 'boxes' : 'shapes');
+      },
+      /** Read the resolved hitbox (shape, size, offset, rotation, outline). */
+      hitbox: sel => describeHitbox(hitboxOf(api.obj(sel))),
+      /** Point-in-object against the hitbox, not the bounding box. */
+      pointIn: (sel, x, y) => pointInHitbox(hitboxOf(api.obj(sel)), toNumber(x, 0), toNumber(y, 0)),
+      /** Override the hitbox at runtime: { shape, w, h, offsetX, offsetY, rotate }. */
+      setHitbox: (sel, opts = {}) => {
+        const o = api.obj(sel);
+        if (!o) return null;
+        if (['auto', 'box', 'circle', 'polygon'].includes(opts.shape)) o.hitShape = opts.shape;
+        if (opts.w !== undefined) o.hitW = Math.max(0, toNumber(opts.w, 0));
+        if (opts.h !== undefined) o.hitH = Math.max(0, toNumber(opts.h, 0));
+        if (opts.offsetX !== undefined) o.hitOffsetX = toNumber(opts.offsetX, 0);
+        if (opts.offsetY !== undefined) o.hitOffsetY = toNumber(opts.offsetY, 0);
+        if (opts.rotate !== undefined) o.hitboxRotate = opts.rotate === true;
+        markDirty();
+        return describeHitbox(hitboxOf(o));
       },
       gotoScene: name => runtime.gotoScene(name),
       currentScene: () => runtime._scene,

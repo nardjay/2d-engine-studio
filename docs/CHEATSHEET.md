@@ -27,6 +27,7 @@ Never open `index.html` from disk — ES modules need HTTP.
 | `Alt` + drag | Bypass snapping |
 | Wheel / `Shift`+wheel | Zoom at cursor / pan |
 | Middle-drag | Pan |
+| `F2` | Show / hide every hitbox (works in Play too) |
 
 ## Hooks
 
@@ -73,11 +74,21 @@ bring("Ball")                                 // top layer
 ## Motion & physics
 
 ```js
-moveTo("Ball", 100, 200)   moveBy("Ball", 10, 0)   touching("A", "B")
+moveTo("Ball", 100, 200)   moveBy("Ball", 10, 0)
+touching("A", "B")              // shape-aware: circles + polygons
+touching("A", "B", "boxes")     // legacy axis-aligned box test
+hitbox("Boss")                  // { shape, kind, width, height, points… }
+pointIn("Boss", mouse.x, mouse.y)
+setHitbox("Boss", { shape: "circle", w: 60, h: 60 })
+setHitbox("Car", { w: 80, h: 40, offsetY: 10, rotate: true })
 ```
 
 Inspector fields, no code: **Gravity** (px/s²) · **Vel X/Y** · **Bounce** ·
 **Rotation** · **Z / RotX / RotY** (3D look with `cam.persp()`).
+
+**Hitbox** (Inspector): shape auto/box/circle/polygon · Hit W/H (0 = full size) ·
+Off X/Y · Rotate with object. Defaults follow the art — stars and triangles
+already collide as their outline.
 
 ## Input
 

@@ -31,8 +31,12 @@ in [BUGFIX-LOG.md](BUGFIX-LOG.md); future work lives in [roadmap.md](roadmap.md)
 - **DOM nodes, not canvas/WebGL.** Every object is an element. A few hundred
   moving objects are comfortable; thousands are not. Static scenes are cheap
   because the renderer diffs instead of rebuilding.
-- **Axis-aligned hit testing.** Ellipse-vs-ellipse uses real circle math, but
-  rotated rectangles keep a box hitbox.
+- **Hitboxes are shapes, not meshes.** Ellipses collide as circles, the six
+  clipped kinds as their exact outline, everything else as a box. Rotation is
+  opt-in per object (`hitboxRotate`), so a rotated sprite keeps an upright
+  hitbox until you ask for it. There is no per-pixel collision and no convex
+  decomposition — a star's outline is exact, but two stars do not push each
+  other apart, they only report overlap.
 - **Box culling only** with the camera — rotated objects cull by their box.
 - **Particles are pooled DOM divs**, capped at 260; beyond that new particles are
   dropped rather than slowing the frame.

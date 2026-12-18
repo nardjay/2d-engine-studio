@@ -2,6 +2,7 @@ import { el, clear, toast } from '../ui.js';
 import { TYPE_DEFS, getVariableById } from '../model.js';
 import { toNumber } from '../util.js';
 import { icon } from '../icons.js';
+import { hitboxOf, describeHitbox } from '../hitbox.js';
 
 const ALIGN_OPTIONS = [['left', 'Left'], ['center', 'Center'], ['right', 'Right']];
 
@@ -309,6 +310,35 @@ export class Inspector {
     physics.appendChild(el('div', { class: 'faint', style: { fontSize: '10px', lineHeight: '1.5' },
       text: 'Gravity + velocity are integrated automatically every frame (px/s, px/s²). Bounce = walls & floor. Code can set obj.vx / obj.vy anytime.' }));
     wrap.appendChild(physics);
+
+    // Hitbox — shape-aware collision (js/hitbox.js)
+    const hit = section('Hitbox');
+    hit.appendChild(field('Shape', selectInput(
+      [['auto', 'Auto (follow art)'], ['box', 'Box'], ['circle', 'Circle'], ['polygon', 'Polygon']],
+      obj.hitShape || 'auto',
+      v => update({ hitShape: v }),
+    )));
+    const hbSizeRow = el('div', { class: 'grid2' });
+    hbSizeRow.append(
+      el('div', { class: 'mini-field' }, [el('span', { text: 'Hit W' }), numberInput(obj.hitW || 0, v => update({ hitW: Math.max(0, v) }), { min: 0 })]),
+      el('div', { class: 'mini-field' }, [el('span', { text: 'Hit H' }), numberInput(obj.hitH || 0, v => update({ hitH: Math.max(0, v) }), { min: 0 })]),
+    );
+    hit.appendChild(hbSizeRow);
+    const hbOffRow = el('div', { class: 'grid2' });
+    hbOffRow.append(
+      el('div', { class: 'mini-field' }, [el('span', { text: 'Off X' }), numberInput(obj.hitOffsetX || 0, v => update({ hitOffsetX: v }))]),
+      el('div', { class: 'mini-field' }, [el('span', { text: 'Off Y' }), numberInput(obj.hitOffsetY || 0, v => update({ hitOffsetY: v }))]),
+    );
+    hit.appendChild(hbOffRow);
+    hit.appendChild(field('Rotate with object', checkboxInput(obj.hitboxRotate === true, v => update({ hitboxRotate: v }))));
+    const resolved = describeHitbox(hitboxOf(obj));
+    const hbLabel = resolved.shape === 'polygon'
+      ? `polygon · ${resolved.kind}`
+      : resolved.shape === 'circle' ? `circle · radius ${Math.round(resolved.radius)}` : 'box';
+    hit.appendChild(el('div', { class: 'faint', style: { fontSize: '10px', lineHeight: '1.6' },
+      text: `Resolved: ${hbLabel} — ${Math.round(resolved.width)}×${Math.round(resolved.height)} px${resolved.rotation ? `, rotated ${resolved.rotation}°` : ''}. `
+        + 'Hit W/H of 0 means the full object size; offsets move it from the centre. F2 draws every hitbox.' }));
+    wrap.appendChild(hit);
 
     // Appearance
     const appearance = section('Appearance');

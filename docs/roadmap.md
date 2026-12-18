@@ -11,7 +11,7 @@ engine, not for a release announcement.
 | Limitation | What it means in practice | What you can do now |
 |---|---|---|
 | DOM rendering, not canvas/WebGL | A few hundred moving objects are fine; thousands are not | Keep visible object counts modest, use culling (automatic with the camera), avoid per-frame `setProperty` spam |
-| Axis-aligned hitboxes | Rotated or angled art has a boxy hitbox; ellipses use circle math | Design collision around boxes, offset invisible trigger zones |
+| Shapes collide exactly, but nothing resolves | Overlap is reported (`touching`, triggers, hover); rotated art needs **Rotate hitbox** ticked per object | Use `hitW/hitH`+offsets, or `touching(a,b,"boxes")` for the old boxy feel |
 | Gravity/velocity/bounce, not rigid bodies | No joints, friction, torque, stacking or rolling contact | Hand-roll movement in an update script (`docs/scripting-api.md#patterns`) |
 | No sprite-sheet animation | Characters don't animate from a strip | Swap `image` objects on a timer, or move/scale/rotate shapes |
 | No tilemap editor | Platformer levels are placed object by object | Duplicate a tile, then `Ctrl+D` and nudge; multi-select and align |
@@ -44,6 +44,7 @@ Ordered by "how many games does this unblock per week of work".
 
 ## Later (v4 and beyond)
 
+- Collision resolution (pushing apart, slope handling) on top of the shape hitboxes
 - Rigid-body features: friction, rotation inertia, joints, static bodies
 - More Lua: multi-return values, modules, `string.*` helpers
 - Sprite-sheet importer with slicing UI
@@ -69,7 +70,7 @@ Ordered by "how many games does this unblock per week of work".
 - **Everything must survive three paths**: the editor canvas, live Play, and the
   standalone export. A property wired into only one of them is a bug factory.
 - **Honest limits beat optimistic ones.** Every number on this page was measured
-  or copied from source, and each shipped release gets 30 regression tests.
+  or copied from source, and each shipped release gets a browser regression suite (37 tests today).
 
 The benefit of all that friction: you can open any file and change any part of the
 engine. That is not possible in a closed engine.

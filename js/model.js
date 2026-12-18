@@ -1,4 +1,5 @@
 import { uid, deepClone, toNumber } from './util.js';
+import { HIT_SHAPE_MODES } from './hitbox.js';
 
 export const VARIABLE_TYPES = ['number', 'text', 'boolean'];
 const EVENT_TRIGGERS = ['click', 'purchase', 'broke', 'start', 'key', 'scene', 'enter', 'exit', 'timer'];
@@ -123,6 +124,8 @@ export function createObject(type, project, overrides = {}) {
     opacity: 1,
     ...deepClone(def.defaults),
     scene: 'main', groupId: null, persist: false, gravity: 0, vx: 0, vy: 0, bounce: false, rotation: 0, z: 0, rotX: 0, rotY: 0,
+    // Hitbox overrides (see js/hitbox.js): 0 size = full object, shape 'auto' follows the art.
+    hitShape: 'auto', hitW: 0, hitH: 0, hitOffsetX: 0, hitOffsetY: 0, hitboxRotate: false,
     locked: false, folderId: null,
     ...overrides,
   };
@@ -215,7 +218,8 @@ export function createProject(name = 'Untitled Game') {
   };
 }
 
-const OBJECT_NUMBER_FIELDS = ['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'min', 'max', 'step', 'seconds', 'rotation', 'gravity', 'vx', 'vy', 'letterSpacing', 'lineSpacing', 'strokeWidth', 'z', 'rotX', 'rotY', 'rate', 'life', 'speed', 'spread', 'angle', 'size'];
+const OBJECT_NUMBER_FIELDS = ['x', 'y', 'w', 'h', 'layer', 'opacity', 'borderWidth', 'radius', 'fontSize', 'maxValue', 'costAmount', 'min', 'max', 'step', 'seconds', 'rotation', 'gravity', 'vx', 'vy', 'letterSpacing', 'lineSpacing', 'strokeWidth', 'z', 'rotX', 'rotY', 'rate', 'life', 'speed', 'spread', 'angle', 'size',
+  'hitW', 'hitH', 'hitOffsetX', 'hitOffsetY'];
 
 /** Block trees (Scratch-style): light validation, unknown fields pass through untouched. */
 function normalizeBlocks(raw) {
@@ -249,6 +253,13 @@ function normalizeObject(raw) {
   }
   object.w = Math.max(1, object.w);
   object.h = Math.max(1, object.h);
+  // Hitbox fields are additive: projects saved before them keep full-size boxes.
+  object.hitShape = HIT_SHAPE_MODES.includes(object.hitShape) ? object.hitShape : 'auto';
+  object.hitW = Math.max(0, toNumber(object.hitW, 0));
+  object.hitH = Math.max(0, toNumber(object.hitH, 0));
+  object.hitOffsetX = toNumber(object.hitOffsetX, 0);
+  object.hitOffsetY = toNumber(object.hitOffsetY, 0);
+  object.hitboxRotate = object.hitboxRotate === true;
   object.visible = object.visible !== false;
   object.rotation = ((object.rotation % 360) + 360) % 360;
   object.opacity = Math.min(1, Math.max(0, object.opacity ?? 1));

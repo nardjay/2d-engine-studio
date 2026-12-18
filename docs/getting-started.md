@@ -165,6 +165,7 @@ Its scripts cover clicks, score, random movement, sound, timers and scene change
 | `Ctrl+Space` | Autocomplete in the script editor (API, keywords, your names) |
 | `Alt` (dragging) | Temporarily disable snapping |
 | `Shift+wheel` | Pan horizontally |
+| `F2` | Show / hide every hitbox |
 
 ## Troubleshooting
 

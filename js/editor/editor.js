@@ -24,6 +24,7 @@ export class Editor {
     this.selection = [];
     this.built = false;
     this.runtime = null;
+    this.showHitboxes = false;
     this.saveState = 'saved';
     this.autosave = debounce(() => this.save(), 900);
   }
@@ -565,6 +566,7 @@ export class Editor {
       { label: 'New Folder', onClick: () => { this.newFolder(); this.hierarchy.render(); } },
       { label: 'Paste', disabled: !this._clipboard?.length, onClick: () => this.pasteClipboard() },
       { label: project.settings.showGrid ? 'Hide grid' : 'Show grid', onClick: () => this.toggleGrid() },
+      { label: this.showHitboxes ? 'Hide hitboxes (F2)' : 'Show hitboxes (F2)', onClick: () => this.toggleHitboxes() },
       { label: project.settings.snap === false ? 'Enable snapping' : 'Disable snapping', onClick: () => {
           project.settings.snap = project.settings.snap === false;
           this.onSettingsChanged();
@@ -1088,6 +1090,13 @@ export class Editor {
     this.debouncedCommit();
   }
 
+  toggleHitboxes(force) {
+    this.showHitboxes = force === undefined ? !this.showHitboxes : !!force;
+    this.workspace.setHitboxes(this.showHitboxes);
+    if (this.runtime) this.runtime.setHitboxDebug(this.showHitboxes);
+    toast(this.showHitboxes ? 'Hitboxes visible — F2 to hide' : 'Hitboxes hidden');
+  }
+
   toggleGrid() {
     this.project.settings.showGrid = !this.project.settings.showGrid;
     this.workspace.applyGrid();
@@ -1164,6 +1173,7 @@ export class Editor {
       },
     });
     this.runtime = runtime;
+    runtime.setHitboxDebug(this.showHitboxes);
 
     if (windowed) {
       // Floating preview window (old behavior)
@@ -1269,6 +1279,8 @@ export class Editor {
       // Play mode owns the keyboard: otherwise Delete deleted the selected
       // object and the arrow keys nudged (and autosaved) the scene behind the
       // running game, because both the runtime and the editor listen on document.
+      // F2 is a viewer toggle, not an edit: it must work while a game runs too.
+      if (e.key === 'F2') { e.preventDefault(); this.toggleHitboxes(); return; }
       if (this.runtime) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();

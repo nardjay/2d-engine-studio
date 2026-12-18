@@ -32,6 +32,10 @@ down, and every position is in **scene pixels** — the same units you set in
 | `cursor` | CSS cursor while hovering in Play |
 | `gravity`, `vx`, `vy`, `bounce` | Built-in physics, auto-integrated each frame |
 | `groupId` | Set by grouping (`Ctrl+G`); groups move and rotate as one |
+| `hitShape` | Collision shape: `auto` (follows the art), `box`, `circle`, `polygon` |
+| `hitW` / `hitH` | Hitbox size; **0 = the full object size** — shrink it to make a boss fair |
+| `hitOffsetX` / `hitOffsetY` | Nudge the hitbox from the object's centre |
+| `hitboxRotate` | Rotate the hitbox with the object (off by default — opt in per object) |
 
 **Physics, no code required:** set `gravity` (px/s²) and `bounce`, and the object
 falls, hits the world floor, and bounces with 62% energy on the floor and 80% on
@@ -120,8 +124,9 @@ The workhorse: players, balls, enemies, bullets, UI icons.
 | `bg` | Fill colour (any CSS colour) |
 | `assetId` + `fit` | Picture clipped by the shape — perfect for circular avatars or star tokens |
 
-Collision respects the curve: two `ellipse` objects use circle-vs-ellipse math,
-everything else is an axis-aligned box.
+Collision follows the art: an `ellipse` collides as a circle, and the six clipped
+kinds (triangle, diamond, pentagon, hexagon, star, arrow) collide as their exact
+outline — including the concave star. See [Hitboxes](#hitboxes) below.
 
 ## progressbar
 
@@ -190,6 +195,36 @@ A continuous particle fountain.
 
 Particles are pooled DOM dots with a hard cap of **260** across the whole game.
 For a one-shot burst from any script, use `emit(x, y, count, opts)`.
+
+## Hitboxes
+
+Every object has a hitbox derived from its art, used by `touching()`, trigger
+zones, and hover events (clicks use the drawn shape, so a star's arm is
+clickable too).
+
+| Object | Default hitbox |
+|---|---|
+| `ellipse` | Circle (radius = half the shorter side) |
+| `triangle`, `diamond`, `pentagon`, `hexagon`, `star`, `arrow` | Its exact polygon, concave points included |
+| Everything else, and every non-shape object | Box |
+
+**Overrides** (Inspector → Hitbox, or `setHitbox()` from code):
+
+- **Shape** — force `box`, `circle` or `polygon`, or leave `auto`.
+- **Hit W / Hit H** — `0` means the full size. Set `40×40` on a `200×200` sprite
+  and only the middle collides.
+- **Off X / Off Y** — move the hitbox away from the object's centre (heads that
+  sit high in their sprite, car hitboxes that should ignore the roof).
+- **Rotate with object** — off by default: a rotated sprite still collides as an
+  upright box unless you tick this. Turn it on and the hitbox turns with it.
+
+Press **F2** in the editor (or during Play) to outline every hitbox: blue = box,
+green = circle, amber = polygon, purple = trigger zone. The selected object always
+shows its hitbox as a dashed outline, so you can tune it without leaving the
+canvas.
+
+> Need the old behaviour? `touching(a, b, "boxes")` forces the axis-aligned box
+> test that earlier versions used.
 
 ## folder
 

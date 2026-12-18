@@ -7,7 +7,7 @@
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
-  <img alt="30 regression tests" src="https://img.shields.io/badge/regression%20tests-30-ffd76e?style=flat-square">
+  <img alt="37 regression tests" src="https://img.shields.io/badge/regression%20tests-37-ffd76e?style=flat-square">
 </p>
 
 <h3 align="center">A game engine that is just a folder of JavaScript.</h3>
@@ -42,7 +42,9 @@ Lua compiler and the exporter. Open any file, read it, change the engine itself.
 | 🎬 **A real scene editor** — drag, snap, align, group, layer, zoom at the cursor, multi-select, 60-step undo | 🧩 **Blocks that become code** — every block compiles to readable JavaScript; the generated code is yours to edit |
 | ⚡ **Three ways to script** — Blocks, JavaScript and Lua, swappable per script tab | 🎥 **Camera, worlds, particles** — follow-cam with shake, worlds up to 8192×8192, pooled particles, 3D perspective |
 | 💾 **Projects that survive refresh** — IndexedDB autosave, 100 projects, JSON backup import/export | 📦 **One-file export** — the project, runtime and assets inline into a single offline `.html` |
-| 🖱️ **Mouse and touch** — the same `mouse.x/y/down` API reads fingers and pointers | 🛠️ **Honest engineering** — 30 regression tests, documented limits, a bug log that keeps its scars |
+| 🖱️ **Mouse and touch** — the same `mouse.x/y/down` API reads fingers and pointers | 🎯 **Shape-accurate collision** — ellipses collide as circles, stars as their outline; shrink, offset or rotate any hitbox, `F2` to see them |
+| 🛠️ **Honest engineering** — 37 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
+| 🔍 **Nothing hidden** — no `node_modules`, no build step; open `runtime.js` and change the engine | ⌨️ **Keyboard-first** — every command has a menu entry, and the everyday ones have shortcuts (`Space`, `F2`, `Ctrl+Z`, `Ctrl+G`) |
 
 ---
 
@@ -161,7 +163,7 @@ Two self-contained browser suites — no test runner, no install:
 
 Open them through the local server (`http://127.0.0.1:8000/tests/…`): two
 Catch-the-Star tests `fetch()` a fixture and cannot run from `file://`.
-Expected result: **30 passing**.
+Expected result: **37 passing**.
 
 ---
 
@@ -170,7 +172,7 @@ Expected result: **30 passing**.
 | Limit | Today |
 |---|---|
 | Rendering | DOM nodes, not canvas/WebGL — thousands of objects get heavy |
-| Hitboxes | Axis-aligned boxes; ellipses use circle math, rotated objects stay boxy |
+| Hitboxes | Exact for circles and the 8 shape kinds (rotation is opt-in); no per-pixel or mesh collision |
 | Physics | Gravity / velocity / bounce fields, not a rigid-body engine |
 | Animation | No sprite sheets — animate by swapping images or moving/scaling |
 | Sound | WebAudio beeps + imported files; no mixer or effects |
@@ -193,6 +195,13 @@ The long version — including the 55-point scripting checklist — is in
 - Found a vulnerability? See [SECURITY.md](SECURITY.md) — please report privately, not in a public issue.
 
 ---
+
+## 🆕 What's new in 3.1
+
+- **Shape-accurate hitboxes** — ellipses collide as circles, triangles/stars/diamonds/hexagons/pentagons/arrows as their exact outline, and `touching()`, triggers and hover all use them.
+- **Per-object hitbox overrides** — shrink, offset and rotate a hitbox independently of the art (Inspector → Hitbox).
+- **`F2` hitbox overlay** — outline every hitbox in the editor and in Play, colour-coded by shape.
+- **New API** — `hitbox()`, `pointIn()`, `setHitbox()`, and `touching(a, b, "boxes")` for the legacy box test.
 
 ## 🆕 What's new in 3.0
 

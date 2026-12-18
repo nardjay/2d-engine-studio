@@ -4,6 +4,41 @@ Notable changes to 2D Engine Studio, newest first. Version numbers mark feature
 rounds rather than strict SemVer. Bug-level detail — reproductions, root causes,
 what the tests missed — lives in [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md).
 
+## [3.1] — 2026-12-18
+
+Hitboxes become real shapes, with overrides and a debug view.
+
+### Added
+
+- **Shape-accurate collision.** `ellipse` collides as a circle, `triangle`,
+  `diamond`, `pentagon`, `hexagon`, `star` and `arrow` collide as their exact
+  outline (concave points included), everything else as a box. Used by
+  `touching()`, trigger zones and hover.
+- **Per-object hitbox overrides** — `hitShape` (`auto`/`box`/`circle`/`polygon`),
+  `hitW`/`hitH` (0 = full size), `hitOffsetX`/`hitOffsetY`, and `hitboxRotate`
+  for rotation-aware collision (off by default). Inspector → **Hitbox**.
+- **`F2` debug overlay** — every hitbox outlined in the Scene view and during
+  Play, colour-coded (box / circle / polygon / trigger). The selected object
+  always shows a dashed hitbox preview while editing.
+- **API:** `hitbox(sel)`, `pointIn(sel, x, y)`, `setHitbox(sel, {...})`, and
+  `touching(a, b, "boxes")` for the legacy test. All three new names are in
+  autocomplete and the script scope.
+
+### Changed
+
+- `js/render.js` no longer owns the clip-path polygon literals; they moved to the
+  new `js/hitbox.js`, which the renderer and the runtime both read. The shape you
+  see and the shape that collides are now one definition.
+- `touching()` and trigger zones use the accurate shapes by default. Games that
+  tuned collisions around bounding boxes can pass `"boxes"` as the third
+  argument to get the old behaviour back per call.
+- The exporter inlines `hitbox.js`; exported games get the same collision.
+
+### Fixed
+
+- Hover ignored the drawn shape: a star's empty corners hovered, and a shrunken
+  hitbox had no effect on hover. Both now use the resolved hitbox.
+
 ## [3.0] — 2026-12-18
 
 A bug-fix release: one hunt through the runtime and the editor, no new surface
