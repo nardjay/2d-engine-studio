@@ -116,6 +116,15 @@ export class GameRuntime {
     this.hitboxLayer.style.display = this._hitboxDebug ? '' : 'none';
     this.world.appendChild(this.hitboxLayer);
     this.stage.appendChild(this.world);
+    // Settings → "Show FPS": a small readout inside the play surface. It lives in
+    // the stage, so the exported game shows it too when the author wants it.
+    this._wantFpsBadge = !!this.project.settings.showFps;
+    if (this._wantFpsBadge) {
+      this._fpsBadge = el('div', { class: 'rt-fps', text: '0 fps' });
+      this.stage.appendChild(this._fpsBadge);
+    } else {
+      this._fpsBadge = null;
+    }
     this.camera = { x: 0, y: 0, shake: 0, _target: null, _smooth: 5 };
     this.particles = [];
     this._triggerIn = new Map();
@@ -208,7 +217,13 @@ export class GameRuntime {
       if (this._pressed) this._pressed.clear();
       this.mouse.down = false;
     };
-    this._onVisibility = () => { if (document.hidden) this._onBlur(); };
+    this._onVisibility = () => {
+      if (!document.hidden) return;
+      this._onBlur();
+      // Settings → "Pause when the tab is hidden": a background tab must not keep
+      // the game running where the player cannot see it.
+      if ((this.project.settings || {}).autoPauseOnBlur !== false) this.pause();
+    };
 
     this.stage.addEventListener('mousedown', this._onStageDown);
     this.stage.addEventListener('mouseup', this._onStageUp);
@@ -509,6 +524,7 @@ export class GameRuntime {
     }
     if (this.stage) this.stage.remove();
     this.stage = null;
+    this._fpsBadge = null;
   }
 
   reset() {
@@ -550,6 +566,8 @@ export class GameRuntime {
     this.world.innerHTML = '';
     this.world.appendChild(this.particleLayer);
     this.stage.appendChild(this.world); // keep world + particle layer across full rebuilds
+    // a full rebuild wipes the stage, so the FPS badge has to be put back
+    if (this._wantFpsBadge) this.stage.appendChild(this._fpsBadge = el('div', { class: 'rt-fps', text: (this._fpsBadge?.textContent) || '0 fps' }));
     this._objMapStale = true;
     this.nodes = new Map();
     const ctx = this.ctx();
@@ -726,6 +744,7 @@ export class GameRuntime {
       p.fps = Math.round((p.frames * 1000) / elapsed);
       p.frames = 0;
       p.since = stamp;
+      if (this._fpsBadge) this._fpsBadge.textContent = `${p.fps} fps`;
     }
   }
 
@@ -755,9 +774,22 @@ export class GameRuntime {
     const step = now => {
       if (this.destroyed || !this.stage) return;
       const stamp = typeof now === 'number' ? now : performance.now();
+      const settings = this.project.settings || {};
       if (last === null) last = stamp;
-      let dt = Math.max(0, Math.min(0.1, (stamp - last) / 1000));
+      // Settings → Frame cap: 0 is uncapped, otherwise this is the shortest gap
+      // between frames. Skipping the work keeps the loop alive while idling.
+      const cap = Number(settings.frameCap) || 0;
+      if (cap > 0 && stamp - last < 1000 / cap - 1) {
+        this._raf = requestAnimationFrame(step);
+        return;
+      }
+      // Settings → "Largest time step": one hitch must not become one giant frame
+      // that teleports objects through walls.
+      const maxDt = Math.min(0.5, Math.max(1 / 240, Number(settings.maxDt) || 0.1));
+      let dt = Math.max(0, Math.min(maxDt, (stamp - last) / 1000));
       last = stamp;
+      // Settings → game speed: 1 normal, 0.5 half speed, 2 double.
+      dt *= Math.min(4, Math.max(0.05, Number(settings.timeScale) || 1));
       this.countFrame(stamp);
       if (this.paused) {
         if (this._stepFrames <= 0) { this._raf = requestAnimationFrame(step); return; }
@@ -769,8 +801,12 @@ export class GameRuntime {
       for (const [id, value] of this.values) this._prevValues.set(id, value);
       this.tickAnimations(dt);
       this.tickTimers(dt);
-      this.tickPhysics(dt);
-      this.resolveAllCollisions();
+      // Settings → Physics: off means scripts still run (hand-rolled movement) but
+      // nothing falls and nothing collides.
+      if (settings.physicsEnabled !== false) {
+        this.tickPhysics(dt);
+        this.resolveAllCollisions();
+      }
       this.runUpdateScripts(dt);
       this.tickCamera(dt);
       this.tickTriggers(dt);

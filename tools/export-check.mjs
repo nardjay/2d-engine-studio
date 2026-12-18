@@ -86,6 +86,9 @@ add('trigger', { name: 'Zone', x: 300, y: 200, w: 60, h: 60 });
 const map = add('tilemap', { name: 'Map', x: 0, y: 400, cols: 6, rows: 3, tileW: 20, tileH: 20, tilesetId: 'sheet' });
 map.tiles[0] = '1'; map.tiles[7] = '3';
 project.scripts.onStart = 'set("Score", 5); log("[game] export booted");';
+// v3.12 runtime settings must survive the export and be honoured by the bundled loop
+project.settings.showFps = true;
+project.settings.timeScale = 1;
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -131,6 +134,10 @@ check('the exported game boots', logs.some(line => line.includes('export booted'
 check('objects render in the export', nodes >= 10, `${nodes} object nodes`);
 check('the tilemap renders its painted cells', cells === 2, `${cells} cells`);
 check('no runtime errors in the export', errors.length === 0, errors.slice(0, 2).join(' | '));
+const badge = root ? root.querySelector('.rt-fps') : null;
+check('the exported game honours Show FPS', !!badge && /fps/.test(badge.textContent), 'no .rt-fps badge');
+const embedded = (html.match(/"showFps":\s*true/) || [])[0];
+check('the exported JSON carries the runtime settings', !!embedded, 'showFps missing from the export');
 
 server.close();
 const passed = results.every(Boolean);

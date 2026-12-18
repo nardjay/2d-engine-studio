@@ -2,6 +2,7 @@ import { el, clear, iconBtn, promptDialog, confirmDialog, toast, contextMenu } f
 import { icon } from '../icons.js';
 import { deepClone, uid } from '../util.js';
 import { TYPE_DEFS, createVariable } from '../model.js';
+import { PRESETS } from './presets.js';
 
 /** Bottom-panel "Hierarchy" tab: scene objects, top-most first, with per-row actions. */
 export class Hierarchy {
@@ -53,6 +54,15 @@ export class Hierarchy {
         class: 'btn', style: { fontSize: '10px', padding: '2px 8px' }, text: 'Select all',
         onclick: () => this.editor.setSelection(project.objects.filter(o => !o.locked && o.type !== 'folder').map(o => o.id)),
       }),
+      el('button', {
+        class: 'btn', style: { fontSize: '10px', padding: '2px 8px' }, text: 'Collapse',
+        title: 'Collapse every folder and group',
+        onclick: () => {
+          for (const o of project.objects) if (o.type === 'folder') this.expanded.add(o.id);
+          for (const g of project.groups || []) this.expanded.add(g.id);
+          this.render();
+        },
+      }),
     ]);
     this.host.appendChild(head);
 
@@ -74,6 +84,8 @@ export class Hierarchy {
     plus.addEventListener('click', () => {
       const r = plus.getBoundingClientRect();
       const items = [
+        { label: `＋ Add anything… (${Object.keys(TYPE_DEFS).length} types, ${PRESETS.length} ready-made)`, onClick: () => this.editor.openCreatePalette() },
+        '-',
         { label: '📁 New Folder', onClick: () => this.editor.newFolder() },
         { label: 'Paste', disabled: !this.editor._clipboard?.length, onClick: () => this.editor.pasteClipboard() },
         '-',

@@ -230,7 +230,7 @@ export function createProject(name = 'Untitled Game') {
     schemaVersion: 1,
     createdAt: now,
     updatedAt: now,
-    settings: { width: 960, height: 600, background: '#12161f', showGrid: true, gridSize: 10, snap: true, volume: 1, gravityScale: 1, startScene: '', worldWidth: 0, worldHeight: 0 },
+    settings: { width: 960, height: 600, background: '#12161f', showGrid: true, gridSize: 10, snap: true, volume: 1, gravityScale: 1, startScene: '', worldWidth: 0, worldHeight: 0, showFps: false, frameCap: 0, timeScale: 1, maxDt: 0.1, physicsEnabled: true, autoPauseOnBlur: true },
     scripts: { onStart: '', onUpdate: '', onClick: '', onKey: '', onScene: '' },
     scenes: [{ id: 'main', name: 'main', width: 960, height: 600, background: '#12161f' }],
     groups: [],
@@ -365,7 +365,7 @@ export function normalizeProject(raw) {
   project.createdAt = project.createdAt || Date.now();
   project.updatedAt = project.updatedAt || project.createdAt;
   project.settings = Object.assign(
-    { width: 960, height: 600, background: '#12161f', showGrid: true, gridSize: 10, snap: true, volume: 1, gravityScale: 1, startScene: '', worldWidth: 0, worldHeight: 0 },
+    { width: 960, height: 600, background: '#12161f', showGrid: true, gridSize: 10, snap: true, volume: 1, gravityScale: 1, startScene: '', worldWidth: 0, worldHeight: 0, showFps: false, frameCap: 0, timeScale: 1, maxDt: 0.1, physicsEnabled: true, autoPauseOnBlur: true },
     project.settings || {}
   );
   project.settings.width = Math.max(160, toNumber(project.settings.width, 960));
@@ -375,6 +375,14 @@ export function normalizeProject(raw) {
   project.settings.volume = Math.min(1, Math.max(0, toNumber(project.settings.volume, 1)));
   project.settings.gravityScale = Math.min(3, Math.max(0, toNumber(project.settings.gravityScale, 1)));
   project.settings.startScene = String(project.settings.startScene ?? '');
+  // v3.12 runtime settings: every one of these is read by the game loop
+  const st = project.settings;
+  st.showFps = st.showFps === true;
+  st.physicsEnabled = st.physicsEnabled !== false;
+  st.autoPauseOnBlur = st.autoPauseOnBlur !== false;
+  st.frameCap = Math.min(240, Math.max(0, toNumber(st.frameCap, 0)));
+  st.timeScale = Math.min(4, Math.max(0.05, toNumber(st.timeScale, 1)));
+  st.maxDt = Math.min(0.5, Math.max(1 / 240, toNumber(st.maxDt, 0.1)));
 
   // dashboard organization metadata (v2.7)
   project.favorite = project.favorite === true;

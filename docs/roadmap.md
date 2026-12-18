@@ -1,6 +1,6 @@
 # Roadmap & honest limits
 
-*Last updated for v3.11 — December 2026.*
+*Last updated for v3.12 — December 2026.*
 
 This page answers two questions: **what is missing today**, and **why doesn't it
 ship faster**? It is written for someone deciding whether to build with the
@@ -19,7 +19,7 @@ engine, not for a release announcement.
 | Conditional breakpoints, not line breakpoints | Scripts compile to functions, so `addBreakpoint("HP <= 7")` freezes on the frame a condition is true — there is no per-line stepping and no call stack | Breakpoints plus the Debug panel watch list; `log(vars())` for anything else |
 | Event bus without schemas | `on()` / `fire()` carry any value; no typed payloads, no queueing across scenes, and listeners are dropped on Reset | Re-register in `onStart`; shared variables and `changed()` still work |
 | No networking | Single-player only | — |
-| Undo capped at 60 snapshots | Deep history is lost | `Ctrl+S` often; exports and JSON backups for milestones |
+| Undo is snapshot-based (60 by default, 10–500 in Preferences) | More undo steps mean more memory, so it is a knob rather than unlimited history | Raise **Undo steps kept** in Settings → Editor; `Ctrl+S` often; exports and JSON backups for milestones |
 | Assets capped (8 MB images/audio, 12 MB video) | Big media libraries make big exports | Compress, or host video externally and embed a URL |
 | Scripts run via `new Function` | Hosting exports on a strict CSP needs `unsafe-eval` | Ship the file, or relax CSP for the export only |
 
@@ -33,7 +33,8 @@ Ordered by "how many games does this unblock per week of work".
 Shipped and removed from this list: frame animation, drag and multi-touch, the
 pause/step debugger with a live HUD, the event bus, `pushApart()`, **tilemaps**,
 **sheet slicing**, **conditional breakpoints**, the **automatic collision solver**
-and **prefabs** (3.5 and 3.6).
+and **prefabs** (3.5 and 3.6); **43 ready-made objects**, **134 snippets**, typed
+zoom, wired runtime settings and per-browser editor preferences (3.12).
 
 Still next:
 
@@ -75,7 +76,7 @@ Still next:
 - **Everything must survive three paths**: the editor canvas, live Play, and the
   standalone export. A property wired into only one of them is a bug factory.
 - **Honest limits beat optimistic ones.** Every number on this page was measured
-  or copied from source, and each shipped release gets a browser regression suite (100 tests today: 50 runtime, 13 editor, 15 blocks, 18 subsystems, plus 4 storage) plus `node tools/verify.mjs`, which needs no browser at all — and which now reads those same numbers out of the code, so this sentence cannot go stale silently.
+  or copied from source, and each shipped release gets a browser regression suite (111 tests today: 54 runtime, 20 editor, 15 blocks, 18 subsystems, plus 4 storage) plus `node tools/verify.mjs`, which needs no browser at all — and which now reads those same numbers out of the code, so this sentence cannot go stale silently.
 
 The benefit of all that friction: you can open any file and change any part of the
 engine. That is not possible in a closed engine.

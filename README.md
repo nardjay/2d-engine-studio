@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <img alt="version 3.11" src="https://img.shields.io/badge/version-3.11-7ad0ff?style=flat-square">
+  <img alt="version 3.12" src="https://img.shields.io/badge/version-3.12-7ad0ff?style=flat-square">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
   <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
   <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
-  <img alt="100 regression tests" src="https://img.shields.io/badge/regression%20tests-100-ffd76e?style=flat-square">
+  <img alt="111 regression tests" src="https://img.shields.io/badge/regression%20tests-111-ffd76e?style=flat-square">
 </p>
 
 <h3 align="center">A game engine that is just a folder of JavaScript.</h3>
@@ -72,7 +72,7 @@ Lua compiler and the exporter. Open any file, read it, change the engine itself.
 | ⚡ **Three ways to script** — Blocks, JavaScript and Lua, swappable per script tab | 🎥 **Camera, worlds, particles** — follow-cam with shake, worlds up to 8192×8192, pooled particles, 3D perspective |
 | 💾 **Projects that survive refresh** — IndexedDB autosave, 100 projects, JSON backup import/export | 📦 **One-file export** — the project, runtime and assets inline into a single offline `.html` |
 | 🖱️ **Mouse and touch** — the same `mouse.x/y/down` API reads fingers and pointers | 🎯 **Shape-accurate collision** — ellipses collide as circles, stars as their outline; shrink, offset or rotate any hitbox, `F2` to see them |
-| 🛠️ **Honest engineering** — 100 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
+| 🛠️ **Honest engineering** — 111 regression tests, documented limits, a bug log that keeps its scars | 🧱 **Play mode is isolated** — editor shortcuts go inert while a game runs, and a crashing script disables itself instead of killing the game |
 | 🔍 **Nothing hidden** — no `node_modules`, no build step; open `runtime.js` and change the engine | ⌨️ **Keyboard-first** — every command has a menu entry, and the everyday ones have shortcuts (`Space`, `F2`, `Ctrl+Z`, `Ctrl+G`) |
 
 ---
@@ -200,7 +200,7 @@ prove the docs quote the real number, so tests are never generated in a loop.
 
 Open them through the local server (`http://127.0.0.1:8000/tests/…`): two
 Catch-the-Star tests `fetch()` a fixture and cannot run from `file://`.
-Expected result: **100 passing**.
+Expected result: **111 passing**.
 
 From a terminal (dev-only, needs `npm install jsdom`):
 
@@ -262,6 +262,15 @@ boot reporter that waits for the dashboard and prints the failing URL plus a
 likely-cause list (module 404, wrong MIME type, `file://`, stale cache).
 Hard-reload with `Ctrl+Shift+R` before filing a bug — `?v=` numbers change with
 each shell revision.
+
+## 🆕 What's new in 3.12
+
+- **43 ready-made objects** — Player, Enemies, World, UI, Effects, Logic: a hero that jumps, a chaser, a turret, a moving platform, a coin, a locked door, a health bar, a mute button, a burst emitter, a victory check. Click one in **Create → Ready-made** (or drag it onto the canvas) and it arrives with its defaults, its script and the variables that script reads.
+- **134 ready-made code snippets** in the script editor's new **Snippets** panel: search, pick a category, click to insert at the caret. The runtime suite compiles every one of them and checks every API name they call.
+- **Type the zoom you want** — `137` is a valid zoom now. The field clamps at 10–600 %, snaps back on junk, and the step buttons use your own step size.
+- **Six runtime settings that actually run**: FPS counter, frame cap, physics on/off, pause when the tab is hidden, game speed and a maximum time step.
+- **Eight editor preferences** (autosave interval, undo depth, zoom step, duplicate offset, confirm-delete…) stored per browser, never inside the project — a preference cannot leak into the exported game.
+- **A calmer Inspector and Explorer** — sections stay folded, a filter box finds any property by name, selected objects get quick Duplicate/Lock/Hide/Focus/Delete buttons, and the Explorer's ＋ opens the whole library.
 
 ## 🆕 What's new in 3.11
 

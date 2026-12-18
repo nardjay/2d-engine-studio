@@ -1,6 +1,8 @@
 import { el, clear, toast, iconBtn, contextMenu, promptDialog, confirmDialog, openModal } from '../ui.js';
 import { icon } from '../icons.js';
 import { normalizeProject, createProject, createObject, TYPE_DEFS, getObjectById, cloneObject } from '../model.js';
+import { PRESETS, PRESET_CATEGORIES, createFromPreset, searchPresets } from './presets.js';
+import { PREF_DEFS, allPrefs, setPref, resetPrefs, getPref } from './prefs.js';
 import { History } from '../history.js';
 import { sliceRects, sliceImageToFrames, loadImage } from '../sheet.js';
 import { putProject } from '../storage.js';
@@ -27,7 +29,8 @@ export class Editor {
     this.runtime = null;
     this.showHitboxes = false;
     this.saveState = 'saved';
-    this.autosave = debounce(() => this.save(), 900);
+    // debounce window follows the "Autosave every" preference (seconds)
+    this.autosave = debounce(() => this.save(), Math.max(2, getPref('autosaveSeconds')) * 100);
   }
 
   /* ================= lifecycle ================= */
@@ -37,6 +40,7 @@ export class Editor {
     this.root.classList.remove('hidden');
     if (!this.built) this.buildUI();
     this.history = new History({
+      limit: Math.round(getPref('undoDepth')),
       getState: () => this.project,
       setState: state => {
         this.project = state;
@@ -51,7 +55,12 @@ export class Editor {
     this.scriptEditor.close();
     this.renderScriptTabs();
     this.setView('scene');
-    this.workspace.fitView();
+    const startZoom = Number(getPref('defaultZoom'));
+    // 0 means "fit the whole scene in view"; any other value is a typed percentage
+    if (startZoom > 0) this.workspace.setZoom(startZoom / 100, null, false);
+    else this.workspace.fitView();
+    const wantHitboxes = getPref('hitboxesOnOpen') === true;
+    if (wantHitboxes !== this.showHitboxes) this.toggleHitboxes(wantHitboxes);
     this.log(`Opened project "${this.project.name}"`, 'ok');
     this.setSaveState('saved');
     if (!this._unloadGuard) { // flush pending autosave when the tab closes/refreshes with unsaved edits
@@ -89,22 +98,41 @@ export class Editor {
 
     const main = el('div', { class: 'editor-main' });
 
-    // left sidebar: create palette (Unity "GameObject / Toolbox" style)
+    // left sidebar: two libraries — the raw object types, and ready-made objects
+    // that are an existing type plus useful defaults and a small script.
     this.leftSidebar = el('div', { class: 'left-sidebar' });
     this.leftSidebar.appendChild(el('div', { class: 'panel-title', text: 'Create' }));
-    const createWrap = el('div', { class: 'obj-create' });
-    for (const [type, def] of Object.entries(TYPE_DEFS)) {
-      const button = el('button', { title: `Add ${def.label} — click or drag onto the canvas`, draggable: 'true' });
-      button.innerHTML = icon(def.icon, 15);
-      button.appendChild(el('span', { text: def.label }));
-      button.addEventListener('click', () => this.addObject(type));
-      button.addEventListener('dragstart', e => {
-        e.dataTransfer.setData('text/clicker-type', type);
-        e.dataTransfer.effectAllowed = 'copy';
-      });
-      createWrap.appendChild(button);
-    }
-    this.leftSidebar.appendChild(createWrap);
+    this.createTab = 'presets';
+    this.createQuery = '';
+
+    const tabs = el('div', { class: 'create-tabs' });
+    const tabBtn = (id, label, title) => el('button', {
+      class: 'create-tab', text: label, title,
+      onclick: () => {
+        this.createTab = id;
+        // a filter typed for one library must not leave the other one blank
+        this.createQuery = '';
+        if (this.createSearchInput) this.createSearchInput.value = '';
+        this.renderCreatePanel();
+      },
+    });
+    this.createTabs = {
+      presets: tabBtn('presets', 'Ready-made', 'Complete objects: defaults and a working script attached'),
+      types: tabBtn('types', 'Objects', 'The raw object types — everything here is also used by the ready-made list'),
+    };
+    tabs.append(this.createTabs.presets, this.createTabs.types);
+
+    const search = el('input', {
+      class: 'input create-search', type: 'search', placeholder: 'Search…',
+      title: 'Filter by name — works on both tabs',
+    });
+    this.createSearchInput = search;
+    search.addEventListener('input', () => { this.createQuery = search.value; this.renderCreatePanelBody(); });
+    search.addEventListener('keydown', e => e.stopPropagation());
+
+    this.createBody = el('div', { class: 'obj-create' });
+    this.leftSidebar.append(tabs, search, this.createBody);
+    this.renderCreatePanel();
 
     // center: Scene / Game view tabs (Unity style)
     const center = el('div', { class: 'center-col' });
@@ -357,6 +385,11 @@ export class Editor {
     bar.appendChild(playGroup);
     bar.appendChild(el('div', { class: 'spacer' }));
 
+    bar.appendChild(el('button', {
+      class: 'btn topbar-add', title: 'Add an object or a ready-made one (Ctrl+Shift+A)',
+      text: '＋ Add',
+      onclick: () => this.openCreatePalette(),
+    }));
     bar.appendChild(iconBtn('code', 'Game code', () => this.openGameScript('onUpdate')));
     bar.appendChild(iconBtn('upload', 'Export standalone HTML game', () => this.exportGame()));
     bar.appendChild(iconBtn('settings', 'Project settings', () => this.openSettingsModal()));
@@ -428,6 +461,17 @@ export class Editor {
     const worldW = numField('World width', s.worldWidth, '0 = same as view');
     const worldH = numField('World height', s.worldHeight, '0 = same as view');
 
+    // --- v3.12 runtime settings (each one is read by the game loop itself) ---
+    const showFps = el('input', { type: 'checkbox' }); showFps.checked = s.showFps === true;
+    const physicsOn = el('input', { type: 'checkbox' }); physicsOn.checked = s.physicsEnabled !== false;
+    const pauseHidden = el('input', { type: 'checkbox' }); pauseHidden.checked = s.autoPauseOnBlur !== false;
+    const frameCap = el('select', { class: 'input' });
+    for (const cap of [0, 30, 60, 120, 144, 240]) {
+      frameCap.appendChild(el('option', { value: String(cap), text: cap ? cap + ' fps' : 'uncapped', selected: Number(s.frameCap) === cap }));
+    }
+    const speed = slider('Game speed', s.timeScale ?? 1, 0.25, 2, 0.05, '×');
+    const maxStep = el('input', { class: 'input', type: 'number', step: '0.01', min: '0.004', max: '0.5', value: String(s.maxDt ?? 0.1) });
+
     const presets = el('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, [
       ...[['Phone 390×844', 390, 844], ['Square 600×600', 600, 600], ['Desktop 960×600', 960, 600], ['Wide 1280×720', 1280, 720]]
         .map(([label, pw, ph]) => el('button', {
@@ -448,13 +492,66 @@ export class Editor {
       el('div', { class: 'faint', style: { fontSize: '10px', marginBottom: '6px' }, text: 'GAMEPLAY' }),
       vol.row, grav.row, worldW.row, worldH.row,
       el('div', { class: 'cond-row' }, [el('span', { class: 'field-label', text: 'Start scene' }), startScene, dl]),
+      el('div', { style: { height: '10px' } }),
+      el('div', { class: 'faint', style: { fontSize: '10px', marginBottom: '6px' }, text: 'RUNTIME — HOW THE GAME RUNS' }),
+      chk('Show FPS counter', showFps),
+      el('div', { class: 'cond-row' }, [el('span', { class: 'field-label', text: 'Frame cap' }), frameCap]),
+      chk('Physics (gravity & collisions)', physicsOn),
+      chk('Pause when the tab is hidden', pauseHidden),
+      speed.row,
+      el('div', { class: 'cond-row' }, [
+        el('span', { class: 'field-label', text: 'Largest time step' }),
+        el('div', { class: 'row', style: { gap: '6px', flex: '1' } }, [maxStep, el('span', { class: 'faint', style: { fontSize: '11px' }, text: 's' })]),
+      ]),
     ]);
+    const prefSection = el('div', {});
     const editorTab = el('div', { class: 'hidden' }, [
       el('div', { class: 'faint', style: { fontSize: '10px', marginBottom: '6px' }, text: 'WORKSPACE HELPERS (never affect the exported game)' }),
       grid.row,
       chk('Show grid', showGrid),
       chk('Snap objects to grid & edges', snap),
+      el('div', { style: { height: '12px' } }),
+      el('div', { class: 'faint', style: { fontSize: '10px', marginBottom: '6px' }, text: 'PREFERENCES (this browser, not this project)' }),
+      prefSection,
     ]);
+    // One control per declared preference, generated from PREF_DEFS so the dialog
+    // can never drift from what the editor actually reads.
+    const prefValues = allPrefs();
+    const prefInputs = {};
+    const prefRows = Object.entries(PREF_DEFS).map(([name, def]) => {
+      const id = `pref-${name}`;
+      if (def.kind === 'bool') {
+        const input = el('input', { type: 'checkbox', id }); input.checked = prefValues[name] === true;
+        prefInputs[name] = () => input.checked;
+        return chk(def.label, input);
+      }
+      const input = el('input', {
+        class: 'input', type: 'number', id, value: String(prefValues[name]),
+        min: String(def.min), max: String(def.max), style: { maxWidth: '90px' },
+      });
+      prefInputs[name] = () => toNumber(input.value, def.def);
+      return el('div', { class: 'cond-row' }, [
+        el('span', { class: 'field-label', text: def.label + (def.unit ? ` (${def.unit})` : '') }),
+        input,
+      ]);
+    });
+    const resetPrefsBtn = el('button', {
+      class: 'btn', text: 'Reset preferences to defaults',
+      onclick: () => {
+        const defaults = resetPrefs();
+        for (const [name, def] of Object.entries(PREF_DEFS)) {
+          const input = content.querySelector(`#pref-${name}`);
+          if (!input) continue;
+          if (def.kind === 'bool') input.checked = defaults[name] === true;
+          else input.value = String(defaults[name]);
+        }
+        this.applyPrefs();
+        toast('Preferences reset to defaults');
+      },
+    });
+    prefRows.push(el('div', { class: 'row', style: { marginTop: '8px' } }, [resetPrefsBtn]));
+    prefSection.append(...prefRows);
+
     const gameBtn = el('button', { class: 'btn settings-tab primary', text: '🎮 Game', onclick: () => pick('game') });
     const editorBtn = el('button', { class: 'btn settings-tab', text: '🛠 Editor', onclick: () => pick('editor') });
     const pick = which => {
@@ -489,6 +586,14 @@ export class Editor {
       s.worldWidth = Math.max(0, toNumber(worldW.i.value, 0));
       s.worldHeight = Math.max(0, toNumber(worldH.i.value, 0));
       s.startScene = startScene.value.trim();
+      s.showFps = showFps.checked;
+      s.frameCap = toNumber(frameCap.value, 0);
+      s.physicsEnabled = physicsOn.checked;
+      s.autoPauseOnBlur = pauseHidden.checked;
+      s.timeScale = Math.round(speed.get() * 100) / 100;
+      s.maxDt = Math.min(0.5, Math.max(1 / 240, toNumber(maxStep.value, 0.1)));
+      for (const [name, read] of Object.entries(prefInputs)) setPref(name, read());
+      this.applyPrefs();
       this.onSettingsChanged();
       this.inspector.render();
       this.debouncedCommit();
@@ -537,11 +642,11 @@ export class Editor {
       { label: this.selection.length > 1 && this.selection.includes(obj.id) ? `Delete ${this.selection.length} objects` : 'Delete', danger: true, onClick: async () => {
           // multi-selection aware: delete ALL selected, not just the right-clicked one
           if (this.selection.length > 1 && this.selection.includes(obj.id)) {
-            if (!(await confirmDialog('Delete objects', `Delete all ${this.selection.length} selected objects?`))) return;
+            if (getPref('confirmDelete') && !(await confirmDialog('Delete objects', `Delete all ${this.selection.length} selected objects?`))) return;
             this.deleteSelection();
             return;
           }
-          if (!(await confirmDialog('Delete object', `Delete "${obj.name}"? Events targeting it will be detached.`))) return;
+          if (getPref('confirmDelete') && !(await confirmDialog('Delete object', `Delete "${obj.name}"? Events targeting it will be detached.`))) return;
           const project = this.project;
           project.objects = project.objects.filter(o => o.id !== obj.id);
           for (const event of project.events) {
@@ -846,6 +951,150 @@ export class Editor {
     this.workspace.applyTransform();
   }
 
+  /**
+   * Re-read the preferences after the settings dialog changed them. Only the two
+   * that live in long-lived objects (the autosave debounce and the history limit)
+   * need work here — the rest are read at the moment they are used.
+   */
+  applyPrefs() {
+    this.autosave = debounce(() => this.save(), Math.max(2, getPref('autosaveSeconds')) * 100);
+    if (this.history) this.history.limit = Math.round(getPref('undoDepth'));
+  }
+
+  /* ================= the Create panel ================= */
+
+  /** Repaint the tab highlight and the list (call after switching or searching). */
+  renderCreatePanel() {
+    if (this.createTabs) {
+      for (const [id, button] of Object.entries(this.createTabs)) {
+        button.classList.toggle('active', id === this.createTab);
+      }
+    }
+    this.renderCreatePanelBody();
+  }
+
+  /** Category label + its buttons, one block per category. */
+  renderCreatePanelBody() {
+    if (!this.createBody) return;
+    clear(this.createBody);
+    const query = this.createQuery.trim().toLowerCase();
+
+    if (this.createTab === 'types') {
+      // raw types keep their old behaviour: click adds, drag drops on the canvas
+      for (const [type, def] of Object.entries(TYPE_DEFS)) {
+        if (query && !def.label.toLowerCase().includes(query) && !type.includes(query)) continue;
+        const button = el('button', { title: `Add ${def.label} — click or drag onto the canvas`, draggable: 'true' });
+        button.innerHTML = icon(def.icon, 15);
+        button.appendChild(el('span', { text: def.label }));
+        button.addEventListener('click', () => this.addObject(type));
+        button.addEventListener('dragstart', e => {
+          e.dataTransfer.setData('text/clicker-type', type);
+          e.dataTransfer.effectAllowed = 'copy';
+        });
+        this.createBody.appendChild(button);
+      }
+      if (!this.createBody.children.length) this.createBody.appendChild(el('div', { class: 'create-empty', text: 'No object type matches that.' }));
+      return;
+    }
+
+    const matches = searchPresets(query);
+    if (!matches.length) {
+      this.createBody.appendChild(el('div', { class: 'create-empty', text: 'No ready-made object matches that.' }));
+      return;
+    }
+    const known = new Set(PRESET_CATEGORIES);
+    const cats = [...PRESET_CATEGORIES, ...[...new Set(matches.map(m => m.cat))].filter(c => !known.has(c))];
+    for (const cat of cats) {
+      const inCat = matches.filter(m => m.cat === cat);
+      if (!inCat.length) continue;
+      this.createBody.appendChild(el('div', { class: 'create-cat', text: cat }));
+      for (const preset of inCat) {
+        const button = el('button', { title: `${preset.hint}\n\n${TYPE_DEFS[preset.type]?.label || preset.type} · click or drag onto the canvas`, draggable: 'true' });
+        button.append(el('span', { class: 'create-dot', style: { background: presetColor(preset) } }));
+        button.appendChild(el('span', { text: preset.label }));
+        button.addEventListener('click', () => this.addPreset(preset));
+        button.addEventListener('dragstart', e => {
+          e.dataTransfer.setData('text/clicker-preset', preset.id);
+          e.dataTransfer.effectAllowed = 'copy';
+        });
+        this.createBody.appendChild(button);
+      }
+    }
+  }
+
+  /**
+   * The full "what can I add" palette: every raw type plus every ready-made
+   * object, searchable and grouped. Opened from the Explorer's ＋ button and the
+   * top bar, so the whole library is one click from anywhere.
+   */
+  openCreatePalette() {
+    const body = el('div', {});
+    const search = el('input', { class: 'input', type: 'search', placeholder: 'Search — “enemy”, “button”, “platform”…' });
+    search.addEventListener('keydown', e => e.stopPropagation());
+    const list = el('div', { class: 'palette-list' });
+    const add = (label, hint, onClick) => {
+      const b = el('button', { class: 'palette-item' }, [
+        el('span', { class: 'palette-label', text: label }),
+        el('span', { class: 'palette-hint', text: hint }),
+      ]);
+      b.addEventListener('click', () => { onClick(); });
+      return b;
+    };
+    const render = () => {
+      const q = search.value.trim().toLowerCase();
+      clear(list);
+      list.appendChild(el('div', { class: 'palette-cat', text: `Objects (${Object.keys(TYPE_DEFS).length})` }));
+      for (const [type, def] of Object.entries(TYPE_DEFS)) {
+        if (q && !def.label.toLowerCase().includes(q) && !type.includes(q)) continue;
+        list.appendChild(add(def.label, type, () => { this.addObject(type); toast(`Added ${def.label}`); }));
+      }
+      const presets = searchPresets(q);
+      for (const cat of PRESET_CATEGORIES) {
+        const inCat = presets.filter(item => item.cat === cat);
+        if (!inCat.length) continue;
+        list.appendChild(el('div', { class: 'palette-cat', text: `${cat} — ready-made (${inCat.length})` }));
+        for (const preset of inCat) {
+          list.appendChild(add(preset.label, `${TYPE_DEFS[preset.type]?.label || preset.type} · ${preset.hint}`, () => {
+            this.addPreset(preset);
+            toast(`Added “${preset.label}”`, 'success');
+          }));
+        }
+      }
+      if (!list.children.length) list.appendChild(el('div', { class: 'palette-empty', text: 'Nothing matches that.' }));
+    };
+    search.addEventListener('input', render);
+    body.append(search, list);
+    render();
+    openModal({
+      title: 'Add to the scene',
+      content: body,
+      width: 520,
+      actions: [{ label: 'Done', value: true, primary: true }],
+    });
+  }
+
+  /** Add a ready-made object at the centre of the view (or at `stagePoint`). */
+  addPreset(preset, stagePoint = null) {
+    const sc = this.activeScene();
+    const point = stagePoint || this.workspace.clientToStage(
+      this.workspace.viewport.getBoundingClientRect().left + 60,
+      this.workspace.viewport.getBoundingClientRect().top + 60,
+    );
+    const obj = createFromPreset(preset, this.project, {
+      x: Math.round(point.x - preset.w / 2),
+      y: Math.round(point.y - preset.h / 2),
+      scene: sc.name,
+    });
+    obj.x = Math.round(Math.max(0, Math.min(obj.x, sc.width - obj.w)));
+    obj.y = Math.round(Math.max(0, Math.min(obj.y, sc.height - obj.h)));
+    this.workspace.render();
+    this.commitHistory(`Add ${preset.label}`);
+    this.setSelection([obj.id]);
+    this.scheduleAutosave();
+    this.log(`Added “${preset.label}” — ${preset.hint}`);
+    return obj;
+  }
+
   /* ================= object CRUD ================= */
   addObject(type, stagePoint = null, extra = null) {
     const obj = createObject(type, this.project, extra || {});
@@ -1125,6 +1374,21 @@ export class Editor {
     this.scheduleAutosave();
   }
 
+  /**
+   * Delete with the user's confirmation rule. Preferences → "Ask before
+   * deleting objects" off means the Delete key acts at once (still undoable).
+   */
+  async requestDeleteSelection() {
+    if (!this.project || !this.selection.length) return; // editor closed mid-keystroke
+    if (getPref('confirmDelete')) {
+      const n = this.selection.length;
+      const what = n === 1 ? (getObjectById(this.project, this.selection[0])?.name || 'object') : `${n} objects`;
+      if (!(await confirmDialog('Delete', `Delete ${what}? You can undo this.`))) return;
+    }
+    this.deleteSelection();
+    toast('Deleted — Ctrl+Z to undo');
+  }
+
   deleteSelection() {
     if (!this.selection.length) return;
     const ids = new Set(this.selection);
@@ -1237,8 +1501,9 @@ export class Editor {
       const copy = deepClone(source);
       copy.id = uid('obj');
       copy.name = source.name + ' Copy';
-      copy.x = source.x + 16;
-      copy.y = source.y + 16;
+      const off = Math.round(getPref('duplicateOffset'));
+      copy.x = source.x + off;
+      copy.y = source.y + off;
       const maxLayer = this.project.objects.reduce((m, o) => Math.max(m, o.layer || 0), 0);
       copy.layer = maxLayer + 1;
       this.project.objects.push(copy);
@@ -1606,13 +1871,14 @@ export class Editor {
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); return; }
       if (typing) return;
 
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'a') { e.preventDefault(); this.openCreatePalette(); return; }
       if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicateSelection(); return; }
       if (mod && e.key.toLowerCase() === 'c') { e.preventDefault(); this.copySelection(false); return; }
       if (mod && e.key.toLowerCase() === 'x') { e.preventDefault(); this.copySelection(true); return; }
       if (mod && e.key.toLowerCase() === 'v') { e.preventDefault(); this.pasteClipboard(); return; }
       if (mod && e.key.toLowerCase() === 'l') { e.preventDefault(); this.toggleLock(); return; }
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (this.selection.length) { e.preventDefault(); this.deleteSelection(); }
+        if (this.selection.length) { e.preventDefault(); this.requestDeleteSelection(); }
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'g' && !this.scriptEditor.isOpen) {
         e.preventDefault(); this.groupSelection();
@@ -1646,4 +1912,11 @@ function freshObjectName(project, base) {
   let i = 2;
   while (taken.has(`${base} ${i}`)) i++;
   return `${base} ${i}`;
+}
+
+/** A quick colour hint for a preset button: its own fill, or the type's accent. */
+function presetColor(preset) {
+  const own = preset.overrides?.bg || preset.overrides?.fillColor;
+  if (typeof own === 'string' && own.startsWith('#') && own.length <= 9) return own;
+  return { trigger: '#b197fc', emitter: '#ffd76e', timer: '#9be89b', button: '#4f8cff', toggle: '#4f8cff' }[preset.type] || '#8fa6c8';
 }

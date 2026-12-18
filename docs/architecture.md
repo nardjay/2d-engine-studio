@@ -35,6 +35,9 @@ index.html
             ├─ events.js        visual event blocks
             ├─ variables.js     variable list
             ├─ assets.js        images/sounds/videos, backgrounds
+            ├─ presets.js       43 ready-made objects (type + defaults + script)
+            ├─ snippets.js      134 code snippets, grouped by category
+            ├─ prefs.js         per-browser editor preferences
             ├─ bottomPanel.js   dock tabs
             └─ debug.js         Console
 ```
