@@ -14,7 +14,7 @@
  *   node tools/make-demo-gif.mjs            # writes docs/demo.gif
  *   node tools/make-demo-gif.mjs --frames   # keeps the PNG frames in /tmp
  */
-import { readFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -40,9 +40,8 @@ const collected = new Set();
 hero.x = 70; hero.y = 440; hero.vx = 110; hero.vy = 0;
 
 const frames = [];
-mkdirSync(join(tmpdir(), 'demo-frames'), { recursive: true });
 const frameDir = join(tmpdir(), 'demo-frames');
-for (const file of existsSync(frameDir) ? [] : []) void file;
+mkdirSync(frameDir, { recursive: true });
 
 const starPoints = (cx, cy, r) => {
   const pts = [];
@@ -143,6 +142,6 @@ for (let frame = 0; frame < FRAMES; frame++) {
 
 const out = join(ROOT, 'docs/demo.gif');
 execFileSync('convert', ['-delay', String(Math.round(100 / FPS)), '-loop', '0', ...frames, '-layers', 'Optimize', out]);
-const { size } = await import('node:fs').then(fs => fs.statSync(out));
+const { size } = statSync(out);
 console.log(`docs/demo.gif written — ${frames.length} frames, ${(size / 1024).toFixed(0)} kB`);
 if (!process.argv.includes('--frames')) rmSync(frameDir, { recursive: true, force: true });
