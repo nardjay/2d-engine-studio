@@ -1127,7 +1127,7 @@ export class GameRuntime {
       fn = new Function('api', `"use strict";
 const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, tagged, objects,
   hide, show, toggleVisible, setText, moveTo, moveBy, setSize, setProperty,
-  setColor, setTextColor, setOpacity, bring, spawn, destroy,
+  setColor, setTextColor, setOpacity, setVideo, bring, spawn, destroy,
   timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,

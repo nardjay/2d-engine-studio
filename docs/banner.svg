@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 480" width="1800" height="480" role="img" aria-label="2D Engine Studio — make and play 2D games in your browser">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a0d14"/>
+      <stop offset="0.55" stop-color="#111722"/>
+      <stop offset="1" stop-color="#171d2a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4f8cff"/>
+      <stop offset="0.5" stop-color="#7ad0ff"/>
+      <stop offset="1" stop-color="#c78bff"/>
+    </linearGradient>
+    <linearGradient id="chip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#4f8cff" stop-opacity="0.42"/>
+      <stop offset="0.6" stop-color="#4f8cff" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#4f8cff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#c78bff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#c78bff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+    <pattern id="stagegrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#8fb4ff" stroke-opacity="0.10" stroke-width="1"/>
+    </pattern>
+    <clipPath id="stageClip">
+      <rect x="1078" y="92" width="612" height="296" rx="18"/>
+    </clipPath>
+  </defs>
+
+  <!-- backdrop -->
+  <rect width="1800" height="480" fill="url(#bg)"/>
+  <rect width="1800" height="480" fill="url(#grid)"/>
+  <ellipse cx="470" cy="215" rx="600" ry="300" fill="url(#glow)"/>
+  <ellipse cx="1420" cy="120" rx="420" ry="240" fill="url(#glow2)"/>
+  <rect x="0" y="477" width="1800" height="3" fill="url(#accent)" opacity="0.9"/>
+
+  <!-- wordmark -->
+  <text x="104" y="198" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="32" font-weight="600" letter-spacing="7" fill="#6f7f9c">MAKE · PLAY · SHARE</text>
+  <text x="100" y="292" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="78" font-weight="800" letter-spacing="0.5" fill="#eef3fb">2D ENGINE <tspan fill="#7ad0ff">STUDIO</tspan></text>
+  <rect x="104" y="318" width="132" height="6" rx="3" fill="url(#accent)"/>
+  <text x="104" y="370" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="26" fill="#9fb0ca">Build scenes, script with Blocks, JavaScript or Lua,</text>
+  <text x="104" y="405" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="26" fill="#9fb0ca">then export one HTML file that runs anywhere.</text>
+
+  <!-- chips -->
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" letter-spacing="1">
+    <rect x="104" y="432" width="132" height="30" rx="15" fill="url(#chip)" stroke="#ffffff" stroke-opacity="0.14"/>
+    <text x="170" y="452" fill="#cdd9ec" text-anchor="middle">SCENE EDITOR</text>
+    <rect x="248" y="432" width="88" height="30" rx="15" fill="url(#chip)" stroke="#ffffff" stroke-opacity="0.14"/>
+    <text x="292" y="452" fill="#cdd9ec" text-anchor="middle">BLOCKS</text>
+    <rect x="348" y="432" width="176" height="30" rx="15" fill="url(#chip)" stroke="#ffffff" stroke-opacity="0.14"/>
+    <text x="436" y="452" fill="#cdd9ec" text-anchor="middle">JAVASCRIPT + LUA</text>
+    <rect x="536" y="432" width="166" height="30" rx="15" fill="url(#chip)" stroke="#ffffff" stroke-opacity="0.14"/>
+    <text x="619" y="452" fill="#cdd9ec" text-anchor="middle">ONE-FILE EXPORT</text>
+    <rect x="714" y="432" width="158" height="30" rx="15" fill="url(#chip)" stroke="#ffffff" stroke-opacity="0.14"/>
+    <text x="793" y="452" fill="#cdd9ec" text-anchor="middle">NO BUILD STEP</text>
+  </g>
+
+  <!-- editor stage illustration -->
+  <g>
+    <rect x="1078" y="92" width="612" height="296" rx="18" fill="#0b101b" stroke="#2a3850" stroke-width="2"/>
+    <rect x="1078" y="92" width="612" height="296" rx="18" fill="url(#stagegrid)" clip-path="url(#stageClip)"/>
+    <!-- window chrome -->
+    <circle cx="1110" cy="120" r="5" fill="#ff6b8a" opacity="0.85"/>
+    <circle cx="1128" cy="120" r="5" fill="#ffd76e" opacity="0.85"/>
+    <circle cx="1146" cy="120" r="5" fill="#7cf29b" opacity="0.85"/>
+    <text x="1544" y="125" font-family="Consolas, Menlo, monospace" font-size="13" fill="#5f7291" text-anchor="end">main.scene</text>
+    <line x1="1078" y1="140" x2="1690" y2="140" stroke="#223049"/>
+
+    <!-- a platform -->
+    <rect x="1218" y="320" width="380" height="16" rx="8" fill="#2b3b5e" stroke="#40598c"/>
+
+    <!-- hero circle (selected) -->
+    <circle cx="1238" cy="258" r="42" fill="#ff6b8a"/>
+    <circle cx="1224" cy="246" r="10" fill="#ffffff" opacity="0.35"/>
+    <rect x="1187" y="207" width="102" height="102" fill="none" stroke="#7ad0ff" stroke-width="2" stroke-dasharray="7 6"/>
+    <g fill="#0b101b" stroke="#7ad0ff" stroke-width="2">
+      <rect x="1182" y="202" width="10" height="10" rx="2"/>
+      <rect x="1284" y="202" width="10" height="10" rx="2"/>
+      <rect x="1182" y="302" width="10" height="10" rx="2"/>
+      <rect x="1284" y="302" width="10" height="10" rx="2"/>
+    </g>
+    <rect x="1187" y="164" width="102" height="24" rx="6" fill="#7ad0ff" opacity="0.16"/>
+    <text x="1238" y="181" font-family="Consolas, Menlo, monospace" font-size="13" fill="#9fdcff" text-anchor="middle">player</text>
+
+    <!-- star pickup -->
+    <path transform="translate(58,0)" d="M1410 214 l13 27 30 4 -22 21 6 30 -27 -15 -27 15 6 -30 -22 -21 30 -4 z" fill="#ffd76e"/>
+
+    <!-- block / crate -->
+    <rect x="1538" y="262" width="72" height="58" rx="8" fill="#4f8cff"/>
+    <rect x="1550" y="274" width="48" height="10" rx="5" fill="#ffffff" opacity="0.30"/>
+    <rect x="1550" y="292" width="30" height="10" rx="5" fill="#ffffff" opacity="0.22"/>
+
+    <!-- triangle enemy -->
+    <path d="M1340 300 l40 -66 40 66 z" fill="#c78bff"/>
+
+    <!-- sparkle -->
+    <path d="M1636 214 l6 16 16 6 -16 6 -6 16 -6 -16 -16 -6 16 -6 z" fill="#7cf29b" opacity="0.85"/>
+
+    <!-- play chip -->
+    <g>
+      <rect x="1556" y="104" width="112" height="28" rx="14" fill="#4f8cff" opacity="0.18" stroke="#4f8cff" stroke-opacity="0.5"/>
+      <path d="M1572 111 l11 7 -11 7 z" fill="#7ad0ff"/>
+      <text x="1591" y="123" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#bfe4ff">Play</text>
+    </g>
+  </g>
+
+  <!-- footer meta -->
+  <text x="1696" y="452" font-family="Consolas, Menlo, monospace" font-size="14" fill="#5f7291" text-anchor="end">v3.0 · MIT · offline-first</text>
+</svg>

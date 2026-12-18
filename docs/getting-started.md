@@ -1,63 +1,106 @@
-# Getting Started — 5 minutes to your first game
+# Getting started — your first game in five minutes
+
+You need a browser and the folder. No install, no account, no build step.
+
+**Contents:** [Open](#1-open-the-engine) · [Project](#2-create-a-project) ·
+[Scene](#3-build-the-scene) · [Behavior](#4-add-behavior) · [Play & share](#5-play-test-share) ·
+[Assets](#assets-and-scene-backgrounds) · [Shortcuts](#keyboard-shortcuts) ·
+[Troubleshooting](#troubleshooting) · [Next](#where-to-go-next)
 
 ## 1. Open the engine
-Double-click **`start.bat`** — it starts a tiny built-in server (PowerShell, ships
-with Windows — no Python or installs needed) and opens your browser at
-<http://127.0.0.1:8000>. To stop, close the server window.
 
-*(Opening `index.html` directly from disk does NOT work in Chrome/Edge — browsers
-block ES modules on `file://`. Always use `start.bat`, or any static server.)*
+**Windows** — double-click **`start.bat`**. It launches a tiny built-in server
+(PowerShell, already on Windows) and opens <http://127.0.0.1:8000>. Close the
+server window to stop it.
+
+**macOS / Linux** — serve the folder:
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+then open <http://127.0.0.1:8000>.
+
+> **Opening `index.html` from disk does not work.** Chrome and Edge block ES
+> modules on `file://`, so the app loads an empty page. Always go through a server.
 
 ## 2. Create a project
-Click **New Project**, name it, and you are in the editor with a blank canvas.
-The palette on the left has every object type — drag one onto the canvas.
+
+Click **New Project**, name it, press **Create**. You land in the editor with a
+960×600 scene, a 10 px grid and snapping on.
+
+The editor is five regions:
+
+| Region | What it does |
+|---|---|
+| **Palette** (left) | Drag any object type onto the canvas |
+| **Explorer** (left, below) | Object tree, groups, folders, scripts, **Game** node |
+| **Canvas** (center) | Scene view — drag, select, align, zoom |
+| **Properties** (right) | Every field of the selected object |
+| **Dock** (bottom) | Variables, Assets, Events, Console, Blocks/Code |
+
+Panels are resizable — drag the dividers, double-click a divider to reset it.
 
 ## 3. Build the scene
-- Drag objects from the palette onto the canvas (or use the + buttons).
-- Click an object to select; drag to move; Shift+click to multi-select.
-- Right-click anything for actions (duplicate, rename, delete, align…).
-- The Properties panel on the right edits the selected object: size, colors,
-  rotation, bold/italic, text, and type-specific settings.
-- Mouse wheel zooms smoothly at your cursor; the dropdown sets exact zoom %.
-  Drag the thin dividers to resize the panels (double-click = reset).
 
-## 4. Add behavior with code
-In the Explorer, click **+** on an object → **Add Script**:
+- **Add objects** by dragging from the palette, or with the **+** buttons.
+- **Select** with a click; **Shift+click** adds to the selection; **drag** on
+  empty canvas draws a marquee (locked objects are skipped).
+- **Move** by dragging. Snapping aligns edges and centres against other objects;
+  hold **Alt** to bypass it while dragging.
+- **Resize** with the corner handles. **Arrows** nudge 1 px, **Shift+Arrows** 10 px.
+- **Zoom** with the mouse wheel (zooms at the cursor), with the zoom dropdown, or
+  with **Shift+wheel** to pan horizontally. **Middle-drag** pans.
+- **Right-click** anything for duplicate, rename, delete, layer and align actions.
+- **Group** with `Ctrl+G` (all members must share a scene); ungroup with
+  `Ctrl+Shift+G`. Groups move and rotate as one and appear as folders.
+- **Lock** (`Ctrl+L`) protects an object from dragging and marquee selection —
+  perfect for backgrounds.
+
+The **Properties** panel edits everything: position, size, colours, typography,
+rotation, corner radius, border, shadow, blend mode, cursor, tags, and per-type
+settings such as shape kind or image fit.
+
+## 4. Add behavior
+
+There are three ways to script, and they can be mixed on the same object.
+
+### Hooks
+
+Click **+** on an object in the Explorer → **Add Script**. Each script picks a
+hook:
 
 | Hook | When it runs |
 |---|---|
-| **On create** | once, when Play starts |
-| **Every frame** | ~60×/s — use `dt` for smooth motion |
-| **On click** | when clicked in the Game tab |
+| **On create** | Once, when Play starts |
+| **Every frame** | ~60×/s — multiply movement by `dt` |
+| **On click** | Clicked in Play |
+| **On hover** / **On unhover** | Pointer enters/leaves |
+| **On enter** / **On exit** | Trigger zones only |
+| **When timer ends** | Timer objects |
+| **On purchase** / **When unaffordable** | Buttons with a cost |
 
-The **Game** node has **On start** / **On update** for game-wide logic.
+The **Game** node has game-wide versions: **On start**, **On update**,
+**On click** (anywhere), **On key**, **On scene**.
 
-### Use Scratch-style Blocks
+### Blocks
 
-New or empty scripts open in **Blocks**. Pick a colored category, then click a
-block to add it. Drag blocks to reorder them or place them inside an open Control
-block such as **if** or **repeat**. Click the white fields to change values;
-the small arrow beside a value opens choices for variables and ready-made
-inputs. Press **Play** to try your script. The **Code** tab shows the JavaScript
-generated from your blocks.
+New scripts open in **Blocks**. Click a category, click a block to add it, drag
+to reorder, and nest blocks inside **if** / **repeat**. The **Code** tab shows the
+JavaScript your blocks generated — so Blocks teaches the real API rather than
+hiding it.
 
-The **Operators** category contains arithmetic, comparisons, logical
-operators, text operations, and math helpers such as round, absolute, floor,
-and ceiling. Drag reporter blocks into value fields to use their calculated
-results. In narrow editor panes, category tabs and the palette remain accessible
-and the Blocks canvas scrolls independently.
+Twelve categories ship: Motion, Looks, Sound, Events, Control, Operators,
+Sensing, Variables, Timer, Scene, Data, Camera. In a narrow pane the category
+tabs scroll horizontally and the block canvas scrolls on its own.
 
-An empty **Every frame** script also offers a ready-made arrow-key example.
-Click **Add arrow-key example**, press **Play**, and hold **Right Arrow** to
-move the object.
+An empty **Every frame** script offers **Add arrow-key example** — press Play and
+hold the right arrow.
 
-To try a complete Blocks mini-game, choose **Data → Import projects (.json)…**
-and select [`examples/catch-the-star.json`](../examples/catch-the-star.json).
-Open **Catch the Star**, press **Play**, then click the star before the timer
-runs out. Its scripts use Blocks for clicks, score, random movement, sound,
-the timer, and switching scenes.
+### JavaScript / Lua
 
-Example — a bouncing ball (shape called "Ball", hook *Every frame*):
+Switch the language dropdown in the script tab. A bouncing ball (shape named
+"Ball", *Every frame*):
 
 ```js
 self.x += self.vx * dt;
@@ -66,25 +109,80 @@ if (self.x < 0 || self.x > 900) self.vx = -self.vx;
 if (self.y < 0 || self.y > 500) self.vy = -self.vy;
 ```
 
-…with On create: `self.vx = 220; self.vy = 160;`
+with **On create**: `self.vx = 220; self.vy = 160;`
 
-You don't need to pre-create variables: `set("Score", 0)` makes the variable.
-Show it anywhere: a text object with `Score: {{Score}}`, or a counter object.
+…or skip the code entirely: set **Gravity** and **Bounce** in the Inspector and
+the engine integrates it for you.
+
+Variables don't need declaring: `set("Score", 0)` creates one. Show it in a text
+object as `Score: {{Score}}` or bind a **counter** to it.
+
+Full command list: [scripting-api.md](scripting-api.md) ·
+one-page version: [CHEATSHEET.md](CHEATSHEET.md) ·
+Lua details: [lua.md](lua.md).
+
+### A complete Blocks example
+
+**Data → Import projects (.json)…** → [`examples/catch-the-star.json`](../examples/catch-the-star.json).
+Open **Catch the Star**, press **Play**, click the star before the timer runs out.
+Its scripts cover clicks, score, random movement, sound, timers and scene changes.
 
 ## 5. Play, test, share
-- **▶** runs the game in the Game tab; **Console** shows `log()` and errors.
-- Console errors include the technical details plus a plain-language **Try this**
-  suggestion. Fix the first error first; later ones may be side effects. Errors
-  in an *Every frame* script disable only that script, not your game.
-- The **upload** button in the top bar exports a **single standalone .html file**
-  — send it to anyone, it runs in any browser with no server.
 
-## Manage assets and scene backgrounds
+- **▶ Play** runs the game in the Game tab. Editor shortcuts are inert while a
+  game is running, so you cannot nudge or delete objects behind the scene.
+- **Console** shows `log()`, warnings and errors, with a plain-language *Try this*
+  hint next to the technical message. Fix the first error first — later ones are
+  often side effects.
+- A script that throws every frame disables itself after 5 frames instead of
+  killing the game. Press **Reset** to re-arm it.
+- **Export** downloads one standalone `.html` containing the project, runtime and
+  imported assets. Send it to anyone; it runs offline in any modern browser.
 
-- Import images and videos from **Assets**.
-- Right-click an image and choose **Set as scene background**, or use the
-  **Background** button on its asset tile.
-- The image is applied to the active scene. The **main** scene also updates the
+## Assets and scene backgrounds
+
+- Import images, sounds and videos from the **Assets** panel (or drop files on
+  it). Images are downscaled to ≤1024 px and re-compressed automatically.
+- Drag an asset card onto the canvas to create an image object.
+- Right-click an image asset → **Set as scene background**, or use the
+  **Background** button on its tile. The `main` scene also updates the
   project-wide fallback background.
+- Videos: YouTube/Vimeo links or imported files (≤12 MB). Everything else is
+  rejected — see [objects.md](objects.md#video).
 
-Next: read [scripting-api.md](scripting-api.md) — every command in one page.
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| `Ctrl+S` | Save now (autosave also runs while you edit) |
+| `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` | Undo / redo |
+| `Ctrl+C` `Ctrl+X` `Ctrl+V` `Ctrl+D` | Copy / cut / paste / duplicate |
+| `Delete` / `Backspace` | Delete selection |
+| `Ctrl+G` / `Ctrl+Shift+G` | Group / ungroup |
+| `Ctrl+L` | Lock / unlock selection |
+| `Arrows` / `Shift+Arrows` | Nudge 1 px / 10 px |
+| `Esc` | Deselect |
+| `Ctrl+Space` | Autocomplete in the script editor (API, keywords, your names) |
+| `Alt` (dragging) | Temporarily disable snapping |
+| `Shift+wheel` | Pan horizontally |
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Blank page, console mentions modules/CORS | Opened via `file://` | Use `start.bat` or a local server |
+| "Port 8000 already in use" | Another server is running | Close it, or serve on another port and open that |
+| Play shows nothing | Objects are in another scene | Check each object's **Scene** field, or tick **Persist** |
+| Game froze after switching tabs | Background tabs pause `requestAnimationFrame` | Click back into the tab |
+| Keyboard input does nothing | Focus is in a text field or the editor | Click the Game tab, then press Play |
+| Console spams one error | A script throws every frame | Fix the first error; press Reset afterwards |
+| Projects "disappeared" | Different browser/profile or private mode | Use **Data → Import** from a JSON backup |
+| Exported file is huge | Large imported assets are inlined | Compress media or link video instead of importing |
+
+## Where to go next
+
+- [objects.md](objects.md) — every object and property
+- [scripting-api.md](scripting-api.md) — everything a script can call
+- [CHEATSHEET.md](CHEATSHEET.md) — the same knowledge on one page
+- [limitations.md](limitations.md) — know the boundaries before you design
+- [The Handbook](../docs.html) — the full manual, in the app

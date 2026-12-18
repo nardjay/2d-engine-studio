@@ -1,59 +1,84 @@
-# Honest Limitations & Roadmap
+# Roadmap & honest limits
 
-You asked: *as a tester, what would I need, and why does this take long when
-other engines make it easy?* Here is the honest answer.
+*Last updated for v3.0 — December 2026.*
 
-## What the engine can NOT do yet (today's limits — updated 2026-12)
+This page answers two questions: **what is missing today**, and **why doesn't it
+ship faster**? It is written for someone deciding whether to build with the
+engine, not for a release announcement.
 
-> Previous rows for gravity/`vx`/`vy`, `touching()` + trigger zones, sound
-> assets, camera & world sizes, and touch input were **false** — all shipped
-> in v1.7–v2.8. Removed from this table.
+## Today's real limits
 
-| Limitation | Why it hurts | Workaround now |
+| Limitation | What it means in practice | What you can do now |
 |---|---|---|
-| No rigid-body physics engine (joints, friction, rotation inertia) | complex platformer/puzzle feel is hand-written | `vx/vy/gravity/bounce` fields + per-frame code |
-| No rigid-body response (overlap tests only) | stacked/rolling bodies tunnel | `touching()` + manual depenetration (the engine does one lift-out on scene entry) |
-| No sprite sheets / animation | character games look static | swap `image` objects with timers |
-| No multi-player, no leaderboards | social games impossible | export is single-player only |
-| No drag API (touch works as one pointer, `mouse.x/y/down`) | multitouch gestures | button/widget widgets cover taps |
-| Undo history is capped (50 snapshots) | deep undo lost | save often (Ctrl+S) |
-| No debugger/breakpoints | bigger scripts get hard to trace | Console + auto-disable + error lines |
-| No custom event bus | named script broadcasts require polling or shared state | variables, `changed()`, and update hooks |
+| DOM rendering, not canvas/WebGL | A few hundred moving objects are fine; thousands are not | Keep visible object counts modest, use culling (automatic with the camera), avoid per-frame `setProperty` spam |
+| Axis-aligned hitboxes | Rotated or angled art has a boxy hitbox; ellipses use circle math | Design collision around boxes, offset invisible trigger zones |
+| Gravity/velocity/bounce, not rigid bodies | No joints, friction, torque, stacking or rolling contact | Hand-roll movement in an update script (`docs/scripting-api.md#patterns`) |
+| No sprite-sheet animation | Characters don't animate from a strip | Swap `image` objects on a timer, or move/scale/rotate shapes |
+| No tilemap editor | Platformer levels are placed object by object | Duplicate a tile, then `Ctrl+D` and nudge; multi-select and align |
+| One pointer, no drag API | No pinch, rotate or multi-touch gestures | Buttons/sliders/toggles cover most mobile UI |
+| No debugger | No breakpoints, pause or watch window | Console + auto-disable of failing scripts + `log(vars())` |
+| No custom event bus | No `fire("enemy-died")` broadcast | Shared variables, `changed()`, and one Game update script |
+| No networking | Single-player only | — |
+| Undo capped at 60 snapshots | Deep history is lost | `Ctrl+S` often; exports and JSON backups for milestones |
+| Assets capped (8 MB images/audio, 12 MB video) | Big media libraries make big exports | Compress, or host video externally and embed a URL |
+| Scripts run via `new Function` | Hosting exports on a strict CSP needs `unsafe-eval` | Ship the file, or relax CSP for the export only |
 
-## Why features take longer here than in Godot/Unity
+Full detail, plus the 55-point scripting checklist, is in
+[limitations.md](limitations.md).
 
-- **Zero dependencies, zero build tools.** Everything is plain ES modules you
-  can read and edit. Godot ships a compiled engine + editor; here the *engine,
-  editor, renderer, runtime, exporter and docs are all hand-written JS* — a
-  feature usually touches 5–7 of those files (model → inspector → hierarchy →
-  runtime → render → export → docs).
-- **Everything must survive three paths**: editor canvas, live Play, and the
-  standalone export. A property added only to the inspector is a bug factory.
-- Browser regression fixtures are in `tests/runtime-regressions.html`; they cover
-  runtime, assets, Blocks, events, and editor behavior. They complement live
-  testing rather than replacing it.
+## Next (targeting v3.x)
 
-That's the cost. The benefit: you can open any file and change *any* part of
-the engine itself — impossible in closed engines.
+Ordered by "how many games does this unblock per week of work".
 
-## Already shipped
+1. **Sprite animation** — flipbook assets, `playAnim("run", 12)` API, per-object
+   frame timing. The single most requested feature; needs an asset type, an
+   inspector section, a runtime ticker and export support.
+2. **Drag & multitouch** — `dragging()`, pointer capture, per-pointer tracking.
+   Turns point-and-click prototypes into touch-native games.
+3. **Tilemap painter** — grid placement, auto-tiling and collision layers. Large,
+   but it changes what kinds of games are practical to build.
+4. **Debugger** — pause the loop, step a frame, inspect variables and scripts.
+   High value for big projects, no visual payoff.
+5. **Event bus** — `on("score", fn)` / `fire("score", value)` with cleanup on scene
+   change.
 
-- Gravity, velocity, and bounce fields
-- Touch/pointer coordinates and box collision
-- Trigger zones, emitters, particle bursts, camera, and world sizes
-- Uploaded sound/video/image assets
-- Save/load API and persistent browser storage
-- Real scenes, scene backgrounds, and persistent objects
-- Groups, folders, layers, and multi-object editing
-- JavaScript, Lua, visual Blocks, Events, and standalone HTML export
-- A responsive Blocks workspace and complete Operators block category
+## Later (v4 and beyond)
 
-## Roadmap (next → later)
+- Rigid-body features: friction, rotation inertia, joints, static bodies
+- More Lua: multi-return values, modules, `string.*` helpers
+- Sprite-sheet importer with slicing UI
+- Prefab / template objects that can be instanced and edited once
+- Project cloud sync (this would break the "no account" promise — opt-in only)
 
-1. **Sprite animation** — flipbook assets and a timed animation API
-2. **Drag/multitouch gestures** — explicit dragging and pointer-capture helpers
-3. **Tile-map painter** — platformer grids and collision layers
-4. **Debugger** — breakpoints, pause, and watched variables
-5. **Custom event bus** — named broadcasts and listeners
-6. **Rigid-body features** — friction, rotation inertia, joints, and constraints
-7. **More Lua coverage** — multi-return values, modules, and additional libraries
+## Deliberately not planned
+
+- **Multiplayer / leaderboards.** Needs a server, accounts and moderation — the
+  opposite of a zero-dependency offline tool.
+- **A visual shader or material system.** DOM rendering has no shader stage.
+- **A 3D engine.** The `z`/`rotX`/`rotY` fields and `cam.persp()` are a 3D *look*,
+  not a 3D pipeline.
+- **Plugin marketplace.** The whole codebase is meant to be read and edited
+  directly; a plugin API would be a second, weaker way to do that.
+
+## Why features take longer here
+
+- **Zero dependencies, zero build tools.** The engine, editor, renderer, runtime,
+  Lua compiler, exporter and docs are all hand-written. A feature usually touches
+  5–8 files: model → inspector → hierarchy → runtime → render → exporter → docs →
+  tests.
+- **Everything must survive three paths**: the editor canvas, live Play, and the
+  standalone export. A property wired into only one of them is a bug factory.
+- **Honest limits beat optimistic ones.** Every number on this page was measured
+  or copied from source, and each shipped release gets 30 regression tests.
+
+The benefit of all that friction: you can open any file and change any part of the
+engine. That is not possible in a closed engine.
+
+## How to influence it
+
+Open an issue describing the game you are trying to build and where the engine
+stops you. Concrete "I wanted to make X and could not do Y" reports carry more
+weight than feature votes.
+
+See [limitations.md](limitations.md) for what is already promised and
+[CHANGELOG.md](../CHANGELOG.md) for what shipped when.

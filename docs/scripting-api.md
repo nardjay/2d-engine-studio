@@ -1,104 +1,320 @@
-# Script API Reference
+# Scripting API
 
-All names below are available inside every script — no imports. Scripts are
-**async**: `await wait(2)` works and the game keeps running while you wait.
+Every name on this page is already in scope in every script — no imports, no
+setup. The list is generated from the runtime's own API object, so if something
+is missing here it is missing from the engine too.
 
-## Variable types
+Scripts are **async**: `await wait(2)` pauses that one script while the game
+keeps running at 60 fps.
 
-Variables can be **number**, **text**, or **boolean**. The editor coerces values
-to the selected type. Text variables can be displayed, joined, compared, and
-bound to supported objects just like numeric and boolean variables.
+**Contents:** [Scope](#scope) · [Variables](#variables) · [Objects](#objects) ·
+[Appearance](#appearance-and-text) · [Physics](#movement-and-physics) ·
+[Input](#input) · [Timers](#timers) · [Scenes](#scenes) ·
+[Camera and particles](#camera-and-particles) · [Sound](#sound) ·
+[Saves](#saving-data) · [Math](#math-and-randomness) · [Console](#console-and-errors) ·
+[Flow](#flow) · [Patterns](#patterns) · [Index](#a-to-z-index)
+
+---
+
+## Scope
+
+| Name | What it is |
+|---|---|
+| `self` | The object running the script. In **Game** scripts it is a shared "brain" object that keeps custom fields across frames. |
+| `other` | The event subject: crossing object (triggers), clicked object (game On click), key name (game On key), scene name (game On scene). |
+| `dt` | Seconds since the last frame (~0.016). **Multiply all movement by it.** |
+| `time` | Seconds since Play started. |
+| `cancel()` | In an On click script: skips the button's purchase check and later click scripts. |
+
+Scripts are compiled once per edit and cached. Any property you set on a handle
+(`rock._vy = 200`) is stored on the object and survives until it is destroyed.
+
+> **Never shadow API names.** Declaring `const get = …` or `function obj()` in a
+> script breaks every API call in that script. The same applies to `self`,
+> `time`, `dt`, `mouse`, `cam`.
+
+---
 
 ## Variables
 
+Variables are **number**, **text** or **boolean**. `set()` creates one on the
+fly, inferring the type from the value.
+
 | Command | Example | Notes |
 |---|---|---|
-| `get(name)` | `get("Coins")` | read |
-| `set(name, v)` | `set("Coins", 50)` | **creates the variable if missing** |
-| `add(name, n)` / `subtract(name, n)` | `add("Score", 10)` | ± |
-| `multiply(name, n)` | `multiply("Power", 2)` | × |
-| `increase(name)` / `decrease(name)` | `increase("Level")` | +1 / −1 |
-| `toggleVar(name)` | `toggleVar("Paused")` | flip boolean |
-| `vars()` | `log(vars())` | snapshot object |
+| `get(name)` | `get("Coins")` | Throws `Unknown variable` if it doesn't exist — use `set` first |
+| `set(name, value)` | `set("Coins", 50)` | Creates the variable when missing |
+| `add(name, n)` | `add("Score", 10)` | Numbers; returns the new value |
+| `subtract(name, n)` | `subtract("HP", 5)` | |
+| `multiply(name, n)` | `multiply("Power", 2)` | |
+| `increase(name)` / `decrease(name)` | `increase("Level")` | ±1, or pass an amount |
+| `toggleVar(name)` | `toggleVar("Paused")` | Writes `true`/`false` |
+| `changed(name)` | `if (changed("Score")) …` | True for one frame after a change — check it *after* the code that changed it |
+| `vars()` | `log(vars())` | Snapshot object of every variable |
 
-## Objects — find
+**Display them without code:** a text object with `Score: {{Score}}`, a
+**counter** bound to the variable, or a **progressbar** bound to value + max.
+Labels re-interpolate every frame, including variables created later by the
+script (no refresh needed).
 
-| Command | Notes |
+---
+
+## Objects
+
+### Finding
+
+| Call | Returns |
 |---|---|
-| `obj("Ball")` | live handle by name or id — read/write any property |
-| `objects()` | array of all live objects (loops!) |
+| `obj("Ball")` | Live handle by **name** or **id**; accepts another handle and `self` too |
+| `objects()` | Array of live handles for every object — loops work |
+| `tagged("enemy")` | Array of handles whose **Tags** field contains the tag |
 
-## Objects — act
+`obj()` uses an O(1) index that rebuilds only when objects spawn, die or rename.
+Handles are proxies: writing any property marks the frame dirty and repaints.
+
+### Creating and destroying
 
 ```js
-hide("Ball"); show("Ball"); toggleVisible("Ball");
-setText("Label", "Score " + get("Score"));   // counters: replaces whole readout
-moveTo("Ball", 100, 200);  moveBy("Ball", 10, 0);
-setSize("Ball", 80, 80);
-setProperty("Ball", "rotation", 45);          // any property by name
-setColor("Btn", "#ff5555");  setTextColor("Lbl", "#fff");  setOpacity("Ghost", 0.4);
-bring("Ball");                                 // top layer
 const rock = spawn("shape", { x: 40, y: -30, w: 30, kind: "ellipse", bg: "red" });
-destroy(rock);  destroy("Bullet3");
+rock._vy = 200;                 // custom state lives on the object
+destroy(rock);                  // or destroy("Bullet3")
+const twin = clone("Star");     // deep copy incl. scripts, offset +24px, auto-named Star2
 ```
 
-`spawn` types: `button text image panel shape progressbar counter timer input slider toggle`.
-Anything you set on a handle (`rock._vy = 200`) persists on the object — perfect
-for custom state.
+`spawn(type, opts)` accepts any object type (`button text image video panel shape
+progressbar counter timer input slider toggle trigger emitter`) plus any property
+from [objects.md](objects.md). Defaults: `x: 40, y: 40`, unique name, current
+scene.
+
+`destroy()` marks the object gone (`handle.__gone === true`), clears it as a
+camera target and as the hover object, and removes it from `objects()`.
+
+---
+
+## Appearance and text
+
+```js
+hide("Ball");  show("Ball");  toggleVisible("Ball");
+setText("Label", "Score " + get("Score"));   // counters: replaces the whole readout
+setSize("Ball", 80, 80);
+setProperty("Ball", "rotation", 45);          // any property by name
+setColor("Btn", "#ff5555");                   // fill / background
+setTextColor("Lbl", "#ffffff");
+setOpacity("Ghost", 0.4);
+setVideo("TV", "https://youtu.be/dQw4w9WgXcQ"); // or an imported video's asset name
+bring("Ball");                                 // raise to the top layer
+```
+
+| Call | Notes |
+|---|---|
+| `bring(sel, front = true)` | Layer ordering. Lower layers draw behind. |
+| `setProperty(sel, prop, value)` | Escape hatch for anything without a dedicated setter (`kind`, `fit`, `radius`, …) |
+| `setVideo(sel, src)` | YouTube/Vimeo/direct `.mp4/.webm` URL, or an imported asset name. Unsafe sources are rejected by the player. |
+
+Writable properties: `x y w h text visible opacity rotation bg color seconds
+running layer z rotX rotY kind fit radius borderWidth borderColor tags` — and
+anything custom.
+
+---
+
+## Movement and physics
+
+| Call | Notes |
+|---|---|
+| `moveTo(sel, x, y)` / `moveBy(sel, dx, dy)` | Instant, in scene pixels |
+| `touching(a, b)` | Box overlap. Ellipse-vs-ellipse uses circle math. |
+| `self.x += 300 * dt` | The everyday case |
+
+Built-in fields, integrated every frame **without any script**:
+
+| Field | Effect |
+|---|---|
+| `gravity` | px/s² downward (scaled by Settings → Gravity scale) |
+| `vx` / `vy` | px/s initial velocity |
+| `bounce` | Bounce off world edges: 62% energy vertically, 80% horizontally; settles below 25 px/s |
+
+```js
+// A ball that bounces forever: set Gravity 900 and Bounce on, no code needed.
+// Launch it instead:
+obj("Ball").vy = -520;
+```
+
+Rotation and 3D: `rotation` spins in 2D; `z`, `rotX`, `rotY` are CSS 3D
+transforms, meaningful with `cam.persp(800)`.
+
+---
+
+## Input
+
+```js
+if (key("arrowleft") || key("a")) self.x -= 300 * dt;   // held down
+if (pressed("space")) jump();                            // edge: true once per press
+if (mouse.down) shoot(mouse.x, mouse.y);
+```
+
+| Name | Notes |
+|---|---|
+| `key(name)` | Any of the lowercase names below |
+| `pressed(name)` | True only on the frame the key went down (auto-repeat ignored) |
+| `mouse.x` / `mouse.y` | Pointer position in **scene** coordinates |
+| `mouse.down` | Left button / touch held |
+
+Key names: `a`–`z`, `0`–`9`, `space enter escape tab shift control alt
+arrowup arrowdown arrowleft arrowright`. Keys typed into an input field while
+editing code never reach the game.
+
+Touch works through the same three names — one pointer at a time, no multi-touch
+gestures yet.
+
+---
 
 ## Timers
 
 ```js
-timerStart("Clock"); timerStop("Clock"); timerSet("Clock", 30);
-const left = obj("Clock").seconds;
+timerStart("Clock");  timerStop("Clock");
+timerSet("Clock", 30);        // absolute
+timerChange("Clock", -5);     // relative
+timerReset("Clock");          // back to the starting value, stopped
+obj("Clock").seconds;         // read live
 ```
 
-## Keyboard
+Timer objects display `m:ss`, can count **down** or run as a **stopwatch**, and
+fire an **When timer ends** script child at zero. Set them from the Inspector,
+from code, or from Blocks → Timer.
+
+---
+
+## Scenes
+
+Every object has a **Scene** field. Scenes have their own name, size and
+background (160×120 up to 8192×8192).
 
 ```js
-if (key("arrowleft") || key("a")) self.x -= 300 * dt;  // held down
-if (pressed("space")) jump();                           // edge: true once per press
+gotoScene("Room 2");     // switches size, background and visible objects
+currentScene();          // "Room 2"
+nextScene();             // in project order, wraps
+previousScene();
+view();                  // { width, height, worldWidth, worldHeight, scene, scenes }
 ```
-Lowercase names: letters, digits, `space enter escape shift control
-arrowup arrowdown arrowleft arrowright`. Keys pressed while typing in the code
-editor never reach the game.
 
-## Sound, flow, math
+Objects with **Persist** ticked travel across scene changes — use it for the
+player, HUD and game brain. Everyone else is hidden when their scene is not
+active, and shown again on return.
 
-| Command | Notes |
+---
+
+## Camera and particles
+
+The camera is a viewport into a larger world (Settings → World width/height; `0`
+means "same as the view"). Objects outside the view are culled automatically.
+
+| Call | Does |
 |---|---|
-| `beep(440, 80)` | tone: Hz, ms. No audio files needed |
-| `await wait(1.5)` | pause this script only |
-| `cancel()` | in *On click*: skips events & button purchase |
-| `log(x)` | Console tab |
-| `rand(1, 6)` / `randInt(1, 6)` | float / int in range |
-| `chance(0.25)` | true 25% of calls |
-| `pick(["a","b"])` | random element |
-| `clamp(v, 0, 100)` | keep in range |
+| `cam.follow("Hero", 8)` | Track an object with smoothing (higher = snappier). Accepts a name or handle. |
+| `cam.unfollow()` | Stop tracking |
+| `cam.moveTo(x, y)` | Jump the camera |
+| `cam.shake(12)` | Add decaying shake |
+| `cam.x` / `cam.y` | Read **or write** the camera position |
+| `cam.persp(800)` | CSS perspective for `z`/`rotX`/`rotY` object transforms |
+| `emit(x, y, 14, { color: "#ffd76e", speed: 140, life: 0.5, gravity: 300, size: 6, square: true })` | One-shot burst in world coordinates |
+| `view()` | Current view + world size and scene list |
 
-## Frame data
+Parallax: move a background layer by `cam.x * 0.35`. HUD: reposition labels to
+`cam.x + n` each frame.
 
-| Name | Meaning |
+Particles are pooled DOM dots with a **hard cap of 260** across the game — when
+the cap is reached, new particles are dropped rather than slowing the frame.
+
+---
+
+## Sound
+
+```js
+beep(440, 80);            // frequency Hz, duration ms — synthesized, no files
+play("jump", 0.8);        // imported sound asset (Assets → Import Sound), volume 0–1
+```
+
+`play()` uses an asset by name; importing the same file twice keeps one copy.
+There is no mixer, panning or streaming yet.
+
+---
+
+## Saving data
+
+Saves go to `localStorage`, per project, and survive closing the tab.
+
+```js
+save("best", { score: get("Score"), level: 3 });  // any JSON value
+const data = load("best");                        // null when absent
+if (hasSave("best")) log("welcome back");
+clearSave("best");
+```
+
+Use them for high scores, settings and checkpoints. They are **not** encrypted
+and not synced — a different browser is a different save.
+
+---
+
+## Math and randomness
+
+| Call | Returns |
 |---|---|
-| `dt` | seconds since last frame (~0.016) — always multiply movement by it |
-| `time` | seconds since Play started |
-| `self` | the object owning the script. In **Game** scripts it's a shared "brain" object that keeps custom fields across frames (`self._nextMole = 3;`) |
+| `rand(1, 6)` | Float in range |
+| `randInt(1, 6)` | Integer, inclusive |
+| `chance(0.25)` | `true` about 25% of calls |
+| `pick(["a", "b", "c"])` | One random element |
+| `clamp(v, 0, 100)` | Value pinned to the range |
+| `len(x)` | `.length` or 0 |
 
-Writable on `self`/handles: `x y w h text visible opacity rotation bg color
-seconds running` + anything custom.
+Plain JavaScript math works everywhere: `Math.abs`, `Math.floor`, `Math.min`,
+`Math.PI`, string methods, array methods. Lua scripts get `math.*`, `string`
+concatenation via `..`, and `table.insert/remove` — see [lua.md](lua.md).
+
+---
+
+## Console and errors
+
+| Call | Goes to |
+|---|---|
+| `log(...)` | Console tab (Lua `print` maps here) |
+| `warn(...)` | Console, orange |
+| `error("msg")` | Throws — caught by the script guard |
+| `pcall(fn)` | `[true, result]` or `[false, error]`, never throws |
+
+Error behaviour:
+
+- A synchronous throw or rejected promise is reported with the script name and hook.
+- An **Every frame** script that fails 5 frames in a row is **disabled** — the game keeps running, and the Console explains how to re-arm it (Reset).
+- Errors include a plain-language "try this" hint next to the technical message.
+
+---
+
+## Flow
+
+```js
+await wait(1.5);   // pause only this script
+restart();         // replay from On start (game-over screens)
+```
+
+`restart()` rebuilds the runtime state: variables return to their starting
+values, destroyed objects come back, the scene resets.
+
+---
 
 ## Patterns
 
-**State machine** (one script, no events needed):
+**State machine** — one Game script, no events:
+
 ```js
 if (get("State") === "menu" && pressed("enter")) set("State", "play");
 ```
 
-**Enemy spawner with difficulty ramp** (Game → On update):
+**Enemy spawner with a difficulty ramp** (Game → On update):
+
 ```js
 self._t = (self._t || 0) - dt;
 if (self._t <= 0) {
-  self._t = Math.max(0.2, 1 - time * 0.01);      // faster over time
+  self._t = Math.max(0.2, 1 - time * 0.01);
   const e = spawn("shape", { x: rand(0, 900), y: -30, w: 30, h: 30 });
   e._vy = rand(100, 200) + time;
 }
@@ -109,121 +325,53 @@ for (const o of objects()) {
 }
 ```
 
-**Simple collision**: `Math.abs(a.x - b.x) < 30 && Math.abs(a.y - b.y) < 30`.
-
-## Hover, physics & persistence (new)
-
-| Command | Notes |
-|---|---|
-| `changed("Coins")` | true the frame a variable changed — check it AFTER the code that changes it |
-| `touching("A", "B")` | box collision between two objects |
-| `clone("Star")` | deep copy incl. scripts; returns live handle (auto-named Star2, offset +24px) |
-| `save(slot, data)` / `load(slot)` | JSON data persisted per project — high scores survive closing the tab |
-| `hasSave(slot)` / `clearSave(slot)` | test for or delete a saved slot |
-| `restart()` | replay the game from On start (use on game-over: `if (pressed("space")) restart();`) |
-| `gotoScene("menu")` / `currentScene()` | every object has a **Scene** field; gotoScene shows that scene's objects, hides the rest |
-| `nextScene()` / `previousScene()` | move through the project's scenes in order, wrapping at either end |
-| `play("jump", 0.8)` | play an uploaded sound asset (Assets → + Import Sound, mp3/wav) |
-| `mouse.x` `mouse.y` `mouse.down` | pointer position in stage coords during Play |
-
-New script hooks: **On hover** / **On unhover** (fire from the stage hit-test, so they work
-even while physics rebuilds objects every frame).
-
-New inspector fields on every object: **Gravity** (px/s²), **Vel X/Y** (px/s), **Bounce**
-(walls+floor, auto-integrated each frame — a ball needs zero code), **Scene** (name).
-
-**Ctrl+Space** in the script editor = autocomplete over API names, language keywords,
-your variables and object names.
-
-
-## Performance best practice
-
-`obj("Name")` uses an O(1) internal index (rebuilt only when objects spawn/destroy/rename).
-Still, for hot loops cache the handle outside the loop:
+**Collision response:**
 
 ```js
-// On start
-self.ball = obj("Ball");
-// On update — no lookup per frame
-self.ball.x += 10 * dt;
+const p = obj("Player"), coin = obj("Coin");
+if (touching(p, coin)) { add("Score", 1); destroy(coin); emit(coin.x, coin.y, 10); }
 ```
 
-Lua: `local ball = obj("Ball")` then `ball.x = ball.x + 10 * dt` — the handle stays live.
-
-## ⚠️ Warnings / best practices
-
-- **Never name your own variables/functions after API commands** (`get`, `set`, `obj`,
-  `spawn`, `wait`, `time`, `self`, ...). Your declaration shadows the engine command in
-  that script scope and causes silent failures.
-- `spawn()` **returns a live handle**: `local enemy = spawn("shape", {...}); enemy.x = 50;`
-  works immediately — no name lookup needed.
-- `setText` example, both languages:
-  - JS: `setText("Label", "Hi " + get("Score"))`
-  - Lua: `setText("Label", "Hi " .. get("Score"))`
-
-
-## Camera & particles (v1.7)
-
-| Call | Does |
-|---|---|
-| `cam.follow("Hero", 8)` | camera tracks an object (handle or name) with smoothing |
-| `cam.unfollow()` / `cam.moveTo(x, y)` / `cam.shake(12)` | manual control |
-| `cam.x` / `cam.y` | read (or write) camera position — parallax = `far.x = cam.x * 0.35` |
-| `emit(x, y, 14, { color: "#ffd76e", speed: 140, life: 0.5, gravity: 300, size: 6, square: true })` | one-shot particle burst at world coords |
-| `view()` | `{ width, height, worldWidth, worldHeight }` |
-| `other` | inside **On enter / On exit** trigger scripts: the object that crossed |
-
-Settings → GAMEPLAY now has **World width/height** (0 = same as the view). Objects outside
-the camera view are culled automatically. HUD trick: reposition labels to `cam.x + n`
-each frame (see Sky Runner).
-
-## New objects
-
-- **Trigger Zone** — invisible at Play; set a *Target object* name, add **On enter** /
-  **On exit** script children
-- **Emitter** — always-on particle source: rate, lifetime, speed, angle, spread, size,
-  gravity, csv colors, running toggle
-
-## v1.8 — Real scenes, groups, touch
-
-**Scenes are now real**: each scene has its own **name, size (160×120 → 4096×4096) and
-background**. The editor shows scene chips above the canvas — click to edit a scene,
-right-click to rename / resize / duplicate / delete. `+` adds one.
+**HUD pinned to the camera:**
 
 ```js
-gotoScene("Room 2")   // switches canvas size + background + visible objects
-view()                // { width, height, scene, scenes: [...] } — current scene's size!
+// Game → On update
+obj("HUD").x = cam.x + 20;
+obj("HUD").y = cam.y + 20;
 ```
 
-A portal between scenes = **Trigger Zone + gotoScene()** — six lines of script.
-`mouse.x/y/down` now works with **fingers** too (touch events feed the same API) —
-every game is instantly playable on phones, exports included.
+**Shop button** — set **Cost variable** + **Cost amount** in the Inspector, then:
 
-**Groups**: select 2+ objects → `Ctrl+G` (must share a scene). Folders appear in the
-Explorer: click = select members, double-click = go in (zoom to fit), right-click =
-rename / ungroup / delete. `Ctrl+Shift+G` ungroups.
+```js
+// On click
+add("Speed", 1);
+setText("Msg", "Upgraded!");
+```
 
-**Layers are out of the closet**: ⤒ ▲ ▼ ⤓ buttons in the Inspector (single + multi
-select), right-click menu, and the Explorer shows an `L3` badge on non-zero layers.
+The engine checks the cost, deducts it, and skips the script (firing *When
+unaffordable*) if the player is short.
 
+---
 
-## v1.9 — more game scripts, groups, extras
+## Performance
 
-**Game-level scripts (Explorer → Game node)**: On start · On update · **On click**
-(anywhere on stage; `other` = clicked object or null) · **On key** (any keydown;
-`other` = key name) · **On scene** (after `gotoScene`; `other` = scene name).
+- Cache handles in hot loops: `self.ball = obj("Ball")` in On create, then `self.ball.x += 10 * dt`.
+- Prefer one Game **On update** script over 100 per-object update scripts.
+- Keep particle counts modest; the cap is 260 for a reason.
+- Avoid `Math.random()` inside loops that run every frame when you can use `chance()`.
+- Setting a property repaints the frame once — batching your writes in one script is cheaper than spreading them across many.
 
-**Object extras (Inspector)**: Tags (query with `tagged("enemy")`), Blend mode
-(CSS mix-blend-mode), Shadow (any CSS box-shadow), Cursor.
+---
 
-**Editable backgrounds**: color OR any imported image asset — Settings modal and
-each scene chip right-click → Edit size/background. Scenes now go up to **8192×8192**.
+## A to Z index
 
-**Explorer**: search box (name/type/script contents), resizable Explorer↔Properties
-divider, richer + menu, group folders (Ctrl+G / Ctrl+Shift+G, double-click = go in),
-layer badges + ⤒▲▼⤓ buttons.
-
-**Console**: identical consecutive lines collapse to `×N`; re-renders throttled —
-per-frame `log()` no longer floods.
-
-**Events**: `→ Script` button converts any block-event into real code you can edit.
+`add` · `beep` · `bring` · `cam` · `cancel` · `chance` · `changed` · `clamp` ·
+`clearSave` · `clone` · `currentScene` · `decrease` · `destroy` · `dt` · `emit` ·
+`error` · `get` · `gotoScene` · `hasSave` · `hide` · `increase` · `key` · `len` ·
+`load` · `log` · `mouse` · `moveBy` · `moveTo` · `multiply` · `nextScene` · `obj` ·
+`objects` · `other` · `pcall` · `pick` · `play` · `pressed` · `previousScene` ·
+`rand` · `randInt` · `restart` · `save` · `self` · `set` · `setColor` ·
+`setOpacity` · `setProperty` · `setSize` · `setText` · `setTextColor` ·
+`setVideo` · `show` · `spawn` · `subtract` · `tagged` · `time` · `timerChange` ·
+`timerReset` · `timerSet` · `timerStart` · `timerStop` · `toggleVar` ·
+`toggleVisible` · `touching` · `vars` · `view` · `wait` · `warn`

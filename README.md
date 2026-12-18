@@ -1,97 +1,217 @@
-# 2D Engine Studio
+<p align="center">
+  <img src="docs/banner.svg" alt="2D Engine Studio — make and play 2D games in your browser" width="100%">
+</p>
 
-Make and play 2D games in your browser. Build scenes with a visual editor, add
-behavior with Scratch-style Blocks or JavaScript/Lua, then export a game as a
-standalone HTML file.
+<p align="center">
+  <img alt="version 3.0" src="https://img.shields.io/badge/version-3.0-7ad0ff?style=flat-square">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c78bff?style=flat-square">
+  <img alt="zero dependencies" src="https://img.shields.io/badge/dependencies-0-3ddc84?style=flat-square">
+  <img alt="no build step" src="https://img.shields.io/badge/build-none%20required-3ddc84?style=flat-square">
+  <img alt="30 regression tests" src="https://img.shields.io/badge/regression%20tests-30-ffd76e?style=flat-square">
+</p>
 
-The app runs locally in your browser: no account, installer, or build step is
-needed. Your projects are saved in your browser.
+<h3 align="center">A game engine that is just a folder of JavaScript.</h3>
 
-## Open the app
+<p align="center">
+  Visual scene editor · Scratch-style Blocks · JavaScript &amp; Lua · one-file HTML export<br>
+  <b>No install. No build step. No account. No dependencies. Works offline.</b>
+</p>
 
-On Windows, double-click **`start.bat`**. It starts a small local web server
-and opens the app at <http://127.0.0.1:8000>.
+<p align="center">
+  <a href="#-quick-start">Quick start</a> ·
+  <a href="#-whats-inside">Repo map</a> ·
+  <a href="#-documentation">Documentation</a> ·
+  <a href="#-testing">Testing</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-On macOS or Linux, start a local server from the project folder:
+---
+
+## ✨ Why this exists
+
+Most 2D engines ask you to install an editor, learn an API, and trust a black box.
+2D Engine Studio runs in the browser tab you already have, stores your project in
+that browser, and ships games as a single `.html` file you can email to a friend.
+
+Everything is hand-written ES modules — the renderer, the runtime, the editor, the
+Lua compiler and the exporter. Open any file, read it, change the engine itself.
+
+|  |  |
+|---|---|
+| 🎬 **A real scene editor** — drag, snap, align, group, layer, zoom at the cursor, multi-select, 60-step undo | 🧩 **Blocks that become code** — every block compiles to readable JavaScript; the generated code is yours to edit |
+| ⚡ **Three ways to script** — Blocks, JavaScript and Lua, swappable per script tab | 🎥 **Camera, worlds, particles** — follow-cam with shake, worlds up to 8192×8192, pooled particles, 3D perspective |
+| 💾 **Projects that survive refresh** — IndexedDB autosave, 100 projects, JSON backup import/export | 📦 **One-file export** — the project, runtime and assets inline into a single offline `.html` |
+| 🖱️ **Mouse and touch** — the same `mouse.x/y/down` API reads fingers and pointers | 🛠️ **Honest engineering** — 30 regression tests, documented limits, a bug log that keeps its scars |
+
+---
+
+## 🚀 Quick start
+
+**Windows** — double-click **`start.bat`**. It starts a tiny built-in server
+(PowerShell, already on Windows) and opens <http://127.0.0.1:8000>.
+
+**macOS / Linux** — serve the folder with anything:
 
 ```bash
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Then open <http://127.0.0.1:8000> in a modern browser.
+Then open <http://127.0.0.1:8000>.
 
-> Don't open `index.html` directly from your files. Browsers block the app's
-> JavaScript modules on `file://`; use the local server instead.
+> **Do not open `index.html` from disk.** Browsers block ES modules on `file://`,
+> so the app will look broken. Use `start.bat` or any static server.
 
-## Make a game
+Then:
 
-1. Click **New Project** and give your game a name.
-2. Drag an object from the palette onto the canvas. Select it to change its
-   size, color, position, and other properties.
-3. Add behavior with **Blocks**. Choose a category, add blocks, and edit their
-   fields. The **Code** tab shows the JavaScript generated for you. Empty
-   movement scripts also offer a ready-made arrow-key example.
-4. Press **Play** to try your game. Use the **Console** to see errors and
-   plain-language suggestions when something goes wrong.
-5. Use the export button to download a standalone `.html` game you can open or
-   share.
+1. **New Project** → name it.
+2. Drag an object from the palette onto the canvas.
+3. Add a script: **Explorer → + → Add Script**.
+4. Press **▶ Play** in the Game tab.
+5. Hit **Export** to download a standalone `.html`.
 
-You can also write scripts in JavaScript or Lua when you want more control.
-Projects autosave in browser storage; use the dashboard's data tools to import
-or download project files.
+Full walkthrough: **[docs/getting-started.md](docs/getting-started.md)**.
 
-## Try a sample game
+---
 
-Import [`examples/catch-the-star.json`](examples/catch-the-star.json) from the
-dashboard using **Data → Import projects (.json)…**. Open **Catch the Star**,
-press **Play**, and click the star before time runs out. The example uses
-Blocks for scoring, random movement, sound, timers, and scene changes.
+## 🧠 Three ways to script
 
-## What you can build
+The same object can run Blocks, JavaScript and Lua scripts side by side.
 
-- Interactive games with scenes, buttons, text, shapes, images, and video
-- Keyboard and touch controls, timers, triggers, and sound
-- Moving objects, camera effects, particles, and basic physics
-- Standalone browser games exported as a single HTML file
+| Language | Best for | Example |
+|---|---|---|
+| **Blocks** | Learning, quick prototypes | `when every frame → if key arrowleft → move x by -300 × dt` |
+| **JavaScript** | Full control, no compile step | `if (key("arrowleft")) self.x -= 300 * dt;` |
+| **Lua** | Lua fans, compact logic | `if key("arrowleft") then self.x = self.x - 300 * dt end` |
 
-## Guides
+Every block script has a **Code** tab showing the JavaScript it generated — so
+Blocks is a teaching tool, not a cage. Errors appear in the **Console** with the
+technical message *and* a plain-language "try this" hint. A broken *Every frame*
+script disables itself instead of killing the game.
 
-- [Full in-app documentation](docs.html)
-- [Getting started](docs/getting-started.md)
-- [Blocks, scripts, and the Console](docs/getting-started.md#4-add-behavior-with-code)
-- [Scripting API](docs/scripting-api.md)
-- [Object types](docs/objects.md)
-- [Lua guide](docs/lua.md)
-- [Known limitations](docs/limitations.md)
+Reference: **[docs/scripting-api.md](docs/scripting-api.md)** ·
+**[docs/lua.md](docs/lua.md)** · **[docs/CHEATSHEET.md](docs/CHEATSHEET.md)**
 
-## Your projects and safety
+---
 
-Projects are stored in your browser, not uploaded to a project account. Exported
-games are standalone HTML files. Project scripts run in your browser when you
-play them, so only import projects from sources you trust.
+## 🎮 A sample project that already works
 
-2D Engine Studio is MIT licensed. Games you create are yours.
+Import **[`examples/catch-the-star.json`](examples/catch-the-star.json)** from the
+dashboard (**Data → Import projects (.json)…**), open **Catch the Star**, press
+**Play** and click the star before the timer runs out. It uses Blocks for clicks,
+score, random movement, sound, timers and scene changes — a good first read.
 
-## Recent updates
+---
 
-- The Blocks workspace now adapts to narrow editor panes, with horizontal
-  category scrolling, a compact block palette, and an independently scrollable
-  canvas.
-- The Operators category includes arithmetic, comparisons, logical operators,
-  text operations, and math helpers such as round, absolute, floor, and ceiling.
-- Imported images can be assigned as the active scene background directly from
-  the Assets panel or its context menu.
-- Block and event regressions are covered by `tests/runtime-regressions.html`,
-  including operators, timer/purchase/broken-purchase hats, backgrounds, and
-  runtime update behavior. Editor flows have their own suite in
-  `tests/editor-regressions.html` (groups, scenes, canvas repainting, Play-mode
-  shortcuts, event → script conversion).
-- Play mode takes over the keyboard: editor shortcuts no longer nudge, delete,
-  or autosave objects while a game is running.
-- Spawned objects keep their draw order, the camera releases a destroyed follow
-  target, hover ends when the pointer leaves the stage, and variables created by
-  `set()` resolve in `{{labels}}` immediately.
-- Ungrouping from a group menu no longer throws, renaming the active scene keeps
-  it active, and duplicating a scene no longer doubles its objects.
-- Inspector edits such as corner radius, border, shadow, and cursor repaint on
-  the canvas immediately.
+## 📚 Documentation
+
+| Document | What's in it |
+|---|---|
+| **[docs.html](docs.html)** | *The Handbook* — the full in-app manual, 22 chapters, verified against the source |
+| [Getting started](docs/getting-started.md) | Open the app, build a scene, script it, ship it |
+| [Object types](docs/objects.md) | Every object, every property, every quirk |
+| [Scripting API](docs/scripting-api.md) | The complete runtime API, organized by task |
+| [Lua guide](docs/lua.md) | What the Lua compiler supports — and what it doesn't |
+| [Cheat sheet](docs/CHEATSHEET.md) | One page: commands, hooks, shortcuts, limits |
+| [Architecture](docs/architecture.md) | How the engine is wired, and where to add a feature |
+| [Limitations](docs/limitations.md) | Honest hard limits, the 55-point scripting checklist, lessons learned |
+| [Roadmap](docs/roadmap.md) | What's next, in priority order, and why it takes time |
+| [Bug log](docs/BUGFIX-LOG.md) | Every bug hunt round, with reproduction notes |
+| [Changelog](CHANGELOG.md) | Release history from v1.4 to v3.0 |
+| [Docs index](docs/README.md) | Reading paths for players, tinkerers and contributors |
+
+---
+
+## 🗂️ What's inside
+
+```
+2d-engine-studio/
+├── index.html            app shell (dashboard + editor)
+├── docs.html             The Handbook — in-app documentation
+├── css/styles.css        one stylesheet, no framework
+├── js/
+│   ├── main.js           boot, session restore, dashboard ⇄ editor routing
+│   ├── model.js          project/object schema, defaults, migrations
+│   ├── render.js         the shared renderer (editor, Play and export)
+│   ├── storage.js        IndexedDB with in-memory fallback
+│   ├── history.js        undo/redo snapshots
+│   ├── exporter.js       single-file HTML bundler
+│   ├── dashboard.js      project gallery, import/export, data tools
+│   ├── editor/           workspace, inspector, hierarchy, blocks, events, assets…
+│   └── runtime/          runtime.js (game loop) + luac.js (Lua → JS)
+├── examples/             catch-the-star.json
+├── tests/                runtime + editor regression suites
+└── docs/                 guides, API reference, architecture, bug log
+```
+
+Nine thousand lines of vanilla JavaScript, no framework, no transpiler, no
+`node_modules`. **[docs/architecture.md](docs/architecture.md)** explains how the
+pieces fit together and what a new feature touches.
+
+---
+
+## 🧪 Testing
+
+Two self-contained browser suites — no test runner, no install:
+
+| Suite | What it covers | Run it |
+|---|---|---|
+| Runtime | Game loop, API, blocks, events, physics, camera, scenes | open [`tests/runtime-regressions.html`](tests/runtime-regressions.html) |
+| Editor | Groups, scenes, canvas repaint, Play-mode shortcuts, Events → Script | open [`tests/editor-regressions.html`](tests/editor-regressions.html) |
+
+Open them through the local server (`http://127.0.0.1:8000/tests/…`): two
+Catch-the-Star tests `fetch()` a fixture and cannot run from `file://`.
+Expected result: **30 passing**.
+
+---
+
+## ⚖️ Honest limits (short version)
+
+| Limit | Today |
+|---|---|
+| Rendering | DOM nodes, not canvas/WebGL — thousands of objects get heavy |
+| Hitboxes | Axis-aligned boxes; ellipses use circle math, rotated objects stay boxy |
+| Physics | Gravity / velocity / bounce fields, not a rigid-body engine |
+| Animation | No sprite sheets — animate by swapping images or moving/scaling |
+| Sound | WebAudio beeps + imported files; no mixer or effects |
+| Players | Single-player only; no networking or leaderboards |
+| Undo | 60 snapshots |
+| Projects | 100 per browser, stored locally |
+| Assets | 8 MB images/audio, 12 MB video; images downscaled to ≤1024 px |
+
+The long version — including the 55-point scripting checklist — is in
+**[docs/limitations.md](docs/limitations.md)**.
+
+---
+
+## 🔒 Privacy & security
+
+- Projects live in **your browser's IndexedDB**. Nothing is uploaded; there is no account.
+- Exported games are standalone files. They contain your scripts — only share them with people you trust.
+- Scripts run via `new Function`, so hosting an exported game on a strict CSP needs `unsafe-eval`.
+- Video embeds are allowlisted (YouTube, Vimeo, direct `.mp4/.webm`, imported files) and run sandboxed.
+- Found a vulnerability? See [SECURITY.md](SECURITY.md) — please report privately, not in a public issue.
+
+---
+
+## 🆕 What's new in 3.0
+
+- Camera no longer loses a destroyed follow target; spawned objects keep draw order.
+- `set()`-created variables resolve in `{{labels}}` and counters immediately.
+- Hover ends when the pointer leaves the stage; counters repaint on format changes.
+- Ungroup no longer throws; scene rename keeps the active scene and rewrites references; scene duplication stops double-adding objects.
+- Canvas repaints inspector edits (radius, border, shadow, cursor) instantly.
+- Marquee selection skips locked objects; editor shortcuts are inert while a game runs.
+- **Events → Script** now emits runnable, named code.
+- `setVideo()` works in scripts again — it was missing from the script scope, so
+every call (including the *set video* block) threw `ReferenceError`.
+
+Details: [CHANGELOG.md](CHANGELOG.md) · [docs/BUGFIX-LOG.md](docs/BUGFIX-LOG.md)
+
+---
+
+<p align="center">
+  <b>2D Engine Studio</b> is MIT licensed — games you build are yours.<br>
+  Created by <a href="https://github.com/nardjay">Jaynard (@nardjay)</a>.<br>
+  <sub>Vanilla JavaScript · ES modules · zero dependencies · works offline</sub>
+</p>
