@@ -1,6 +1,6 @@
 # Roadmap & honest limits
 
-*Last updated for v3.12 — December 2026.*
+*Last updated for v3.13 — December 2026.*
 
 This page answers two questions: **what is missing today**, and **why doesn't it
 ship faster**? It is written for someone deciding whether to build with the
@@ -16,8 +16,8 @@ engine, not for a release announcement.
 | Frame animation, no skeletal rigs | Objects play a list of images at a chosen fps (`playAnim`), and a strip can be cut into frames in the Inspector; there are no bones, meshes or blend trees | Use per-frame images; slice a strip with **Animation → Slice sheet…** |
 | Tilemaps are painted, not physical | Grid painting on a sheet with `setTile`/`tileAt` at runtime; tiles do not collide on their own and there is no auto-tiling | Give the tilemap (or separate hitbox objects) a Hitbox if a level should block movement |
 | Drag and multi-touch, no gestures | `dragging()` and `pointerCount()` exist; pinch/rotate gestures do not | Two pointers cover simple two-finger logic; buttons cover the rest |
-| Conditional breakpoints, not line breakpoints | Scripts compile to functions, so `addBreakpoint("HP <= 7")` freezes on the frame a condition is true — there is no per-line stepping and no call stack | Breakpoints plus the Debug panel watch list; `log(vars())` for anything else |
-| Event bus without schemas | `on()` / `fire()` carry any value; no typed payloads, no queueing across scenes, and listeners are dropped on Reset | Re-register in `onStart`; shared variables and `changed()` still work |
+| Conditional breakpoints, not line breakpoints | Scripts compile to functions, so `addBreakpoint("HP <= 7")` freezes on the frame a condition is true — there is no per-line stepping and no call stack | Breakpoints (disable/hit counts/history), the watch-expression list and `log(vars())` |
+| Signals without schemas | `on()` / `fire()` / `once()` carry any value and deliver in priority order; there are no typed payloads, no queueing across scenes, and listeners are dropped on Reset | Re-register in `onStart`; the Debug panel lists and fires signals live; shared variables and `changed()` still work |
 | No networking | Single-player only | — |
 | Undo is snapshot-based (60 by default, 10–500 in Preferences) | More undo steps mean more memory, so it is a knob rather than unlimited history | Raise **Undo steps kept** in Settings → Editor; `Ctrl+S` often; exports and JSON backups for milestones |
 | Assets capped (8 MB images/audio, 12 MB video) | Big media libraries make big exports | Compress, or host video externally and embed a URL |
@@ -34,7 +34,9 @@ Shipped and removed from this list: frame animation, drag and multi-touch, the
 pause/step debugger with a live HUD, the event bus, `pushApart()`, **tilemaps**,
 **sheet slicing**, **conditional breakpoints**, the **automatic collision solver**
 and **prefabs** (3.5 and 3.6); **43 ready-made objects**, **134 snippets**, typed
-zoom, wired runtime settings and per-browser editor preferences (3.12).
+zoom, wired runtime settings and per-browser editor preferences (3.12);
+**signals**, **custom modules**, **code suggestions** and the **debugger/watch
+upgrade** (3.13).
 
 Still next:
 
@@ -76,7 +78,7 @@ Still next:
 - **Everything must survive three paths**: the editor canvas, live Play, and the
   standalone export. A property wired into only one of them is a bug factory.
 - **Honest limits beat optimistic ones.** Every number on this page was measured
-  or copied from source, and each shipped release gets a browser regression suite (111 tests today: 54 runtime, 20 editor, 15 blocks, 18 subsystems, plus 4 storage) plus `node tools/verify.mjs`, which needs no browser at all — and which now reads those same numbers out of the code, so this sentence cannot go stale silently.
+  or copied from source, and each shipped release gets a browser regression suite (118 tests today: 57 runtime, 23 editor, 15 blocks, 19 subsystems, plus 4 storage) plus `node tools/verify.mjs`, which needs no browser at all — and which now reads those same numbers out of the code, so this sentence cannot go stale silently.
 
 The benefit of all that friction: you can open any file and change any part of the
 engine. That is not possible in a closed engine.

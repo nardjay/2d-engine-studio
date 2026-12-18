@@ -12,6 +12,7 @@ import { emitterSpecs, burstSpecs, stepParticles } from './particles.js';
 import { BreakpointSet } from './debugger.js';
 import { NUMBER_PROPS, WIDGET_TYPES, MAX_ACTIONS_PER_EVENT } from './constants.js';
 import { createScriptApi } from './api.js';
+import { SignalBus } from './signals.js';
 import { hitboxOf, pointInHitbox, hitboxElement, hitboxColor, createHitboxSvg, describeHitbox } from '../hitboxes.js';
 
 
@@ -87,7 +88,15 @@ export class GameRuntime {
     this.gameSelf = { name: 'Game' };
     // Event bus (v3.5): on(name, fn) / fire(name, value). Listeners are dropped
     // with the rest of the state so a Reset never runs handlers from the dead run.
-    this._listeners = new Map();
+    // Custom modules: compiled once per run and cached, so require("util") in
+    // every script shares one exports object.
+    this._moduleCache = new Map();
+    this._moduleStack = [];
+    // Signals (v3.13): priority, once and introspection live in SignalBus.
+    this.signals = new SignalBus({ onError: message => this.onError(message) });
+    // legacy mirror of `signal name -> count`: several older tests and tools read
+    // `_listeners` to check that a Reset dropped its handlers
+    this._listeners = { get: name => { const n = this.signals.listenerCount(name); return n ? { size: n } : undefined; }, has: name => this.signals.listenerCount(name) > 0, size: 0 };
   }
 
   mount(host) {
@@ -709,8 +718,8 @@ export class GameRuntime {
    * name plus mouse, time, paused and a few counters. It fires once and is then
    * removed — a breakpoint that re-fires every frame is a nuisance, not a tool.
    */
-  addBreakpoint(expression, label) {
-    const bp = this.breakpoints.add(expression, label);
+  addBreakpoint(expression, label, options) {
+    const bp = this.breakpoints.add(expression, label, options);
     return bp ? { id: bp.id, expr: bp.expr, label: bp.label } : null;
   }
 
@@ -1474,6 +1483,79 @@ export class GameRuntime {
     } catch { return false; }
   }
 
+  /**
+   * Evaluate one expression against the breakpoint scope — what the Debug panel's
+   * watch list uses. Never throws: a typo is a returned error, not a crash.
+   */
+  evaluate(expression) {
+    const expr = String(expression || '').trim();
+    if (!expr) return { ok: false, error: 'empty expression' };
+    try {
+      const scope = this.breakpointScope();
+      const fn = new Function('__s', 'with (__s) { return (' + expr + '); }');
+      return { ok: true, value: fn(scope) };
+    } catch (error) {
+      return { ok: false, error: error && error.message ? error.message : String(error) };
+    }
+  }
+
+  /* ================= signals ================= */
+
+  /** Every signal with listeners, with counts (what the editor's panel lists). */
+  signalList() {
+    return this.signals.names();
+  }
+
+  /** Fire a signal from the editor while the game runs. */
+  fireSignal(name, value) {
+    return this.signals.fire(name, value);
+  }
+
+  /* ================= custom modules ================= */
+
+  /**
+   * `require("name")` — run `project.modules` entry `name` once and return its
+   * `module.exports`.
+   *
+   * Deliberately synchronous: a script writes `const util = require("util")` and
+   * uses it on the next line. JS modules with top-level `await` are not supported
+   * here; the module body runs like a classic function body.
+   */
+  requireModule(name) {
+    const key = String(name ?? '');
+    if (this._moduleCache.has(key)) return this._moduleCache.get(key).exports;
+    const modules = this.project.modules || [];
+    const def = modules.find(m => m.name === key);
+    if (!def) {
+      const available = modules.map(m => m.name);
+      throw new Error(`require("${key}"): no module with that name` +
+        (available.length ? ` — available: ${available.join(', ')}` : ' — this project has no modules'));
+    }
+    if (this._moduleStack.includes(key)) {
+      throw new Error(`require("${key}"): circular dependency (${[...this._moduleStack, key].join(' → ')})`);
+    }
+    const module = { exports: {}, id: def.id, name: key };
+    this._moduleStack.push(key);
+    try {
+      let body = def.code || '';
+      if (def.lang === 'lua') body = luaToJs(body);
+      // same sandbox as a script: only the game API, `module` and `exports`
+      const fn = new Function('api', 'module', 'exports', 'require',
+        `"use strict";\n${body}\n;return module.exports;`);
+      const api = this.scriptApi(null, { module, exports: module.exports });
+      const result = fn(api, module, module.exports, name => this.requireModule(name));
+      // `module.exports = fn` wins over `exports.x = …`, exactly like Node
+      const exported = result === undefined ? module.exports : result;
+      this._moduleCache.set(key, { exports: exported });
+      return exported;
+    } catch (error) {
+      const message = error && error.message ? error.message : String(error);
+      throw new Error(`module "${key}": ${message}`);
+    } finally {
+      this._moduleStack.pop();
+    }
+  }
+
   /* ================= scripting ================= */
 
   /** @param lang 'js' (default) or 'lua' — Lua is compiled to JS by luac. */
@@ -1493,10 +1575,11 @@ const { get, set, add, subtract, multiply, increase, decrease, toggleVar, obj, t
   timerStart, timerStop, timerSet, timerReset, timerChange, beep, wait, vars,
   rand, randInt, chance, pick, clamp, key, pressed, changed, clone, touching, hitbox, pointIn, setHitbox,
   setFrame, nextFrame, prevFrame, playAnim, stopAnim, frameOf, frameCount,
-  on, off, fire, pushApart, resolveCollisions, setSolid, spawnPrefab, setTile, tileAt,
+  on, once, off, fire, signalCount, signals, recentSignals, pushApart, resolveCollisions, setSolid, spawnPrefab, setTile, tileAt,
   pauseGame, resumeGame, isPaused, dragging, pointerCount, pointer, objectAt,
   gotoScene, currentScene, nextScene, previousScene, restart, save, load, hasSave, clearSave, play, mouse, log, warn, error, pcall, len,
-  self, other, dt, time, cancel, cam, emit, view } = api;
+  self, other, dt, time, cancel, cam, emit, view,
+  require, module: __module, exports: __exports } = api;
 return (async () => {
 ${body}
 })();`);

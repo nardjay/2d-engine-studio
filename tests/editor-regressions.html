@@ -599,6 +599,118 @@
       } finally { resetPrefs(); cleanup(editor); }
     });
 
+    await test('suggestions know variables, objects, modules and API signatures', async () => {
+      const editor = openEditor(project => {
+        project.variables.push({ id: 'score-id', name: 'Score', type: 'number', value: 0 });
+        project.modules.push({ id: 'util-id', name: 'util', code: 'exports.twice = n => n * 2;' });
+      });
+      try {
+        const obj = editor.project.objects[0];
+        const script = { id: 'sug-1', name: 'Sug', hook: 'update', code: '' };
+        obj.codeScripts = [script];
+        editor.setSelection([obj.id]);
+        editor.openScript(obj, script);
+        const entries = editor.scriptEditor._ac.entries();
+        const kinds = new Set(entries.map(entry => entry.kind));
+        for (const kind of ['var', 'object', 'module', 'api', 'snippet']) {
+          assert(kinds.has(kind), `suggestions contain no ${kind} entries`);
+        }
+        const score = entries.find(entry => entry.label === 'Score');
+        assert(score && score.insert === 'get("Score")', 'a variable suggests itself instead of get("Score")');
+        const util = entries.find(entry => entry.label === 'util');
+        assert(util && util.insert === 'require("util")', 'a module does not suggest require("util")');
+        const setText = entries.find(entry => entry.label === 'setText');
+        assert(setText && /setText\(/.test(setText.detail), 'API entries have no signature');
+        // accepting a call leaves the caret inside the parentheses
+        const area = editor.scriptEditor.area;
+        area.value = 'setT';
+        area.selectionStart = area.selectionEnd = 4;
+        const ac = editor.scriptEditor._ac;
+        ac.open();
+        assert(ac.items.length && ac.items[0].label === 'setText', `open() listed ${ac.items[0] && ac.items[0].label}`);
+        ac.idx = 0;
+        ac.accept();
+        assert(area.value === 'setText()', `accept produced ${JSON.stringify(area.value)}`);
+        assert(area.selectionStart === 8, `caret is at ${area.selectionStart}, not inside the parentheses`);
+      } finally { cleanup(editor); }
+    });
+
+    await test('the Modules panel lists modules, finds their users and checks syntax', async () => {
+      const editor = openEditor(project => {
+        project.modules.push(
+          { id: 'm-util', name: 'util', code: 'exports.twice = n => n * 2;\n' },
+          { id: 'm-unused', name: 'spare', code: '// nothing yet\n' },
+        );
+        project.objects[0].codeScripts = [{ id: 'uses-util', name: 'Uses util', hook: 'update', code: 'set("X", require("util").twice(2));' }];
+        project.variables.push({ id: 'x-id', name: 'X', type: 'number', value: 0 });
+      });
+      try {
+        editor.bottom.setActive('modules');
+        const panel = editor.modules;
+        const rows = editor.bottom.content.querySelectorAll('.modules-row');
+        assert(rows.length === 2, `the panel lists ${rows.length} modules`);
+        assert(rows[0].textContent.includes('util'), 'the first row is not the util module');
+        assert(/used by 1/.test(rows[0].textContent), `usage count missing: ${rows[0].textContent}`);
+        assert(/unused/.test(rows[1].textContent), 'an unused module is not labelled unused');
+        assert(panel.usersOf('util').some(label => /Uses util/.test(label)), 'usersOf() does not find the script');
+        assert(panel.usersOf('spare').length === 0, 'usersOf() invented a user');
+        // select it -> an editor with a syntax check
+        rows[0].click();
+        const area = editor.bottom.content.querySelector('.modules-code');
+        assert(area && /twice/.test(area.value), 'selecting a module does not open its code');
+        const checkBtn = [...editor.bottom.content.querySelectorAll('.modules-edit-head .btn')].find(b => b.textContent === 'Check syntax');
+        area.value = 'exports.x = ;';
+        checkBtn.click();
+        assert(/✗/.test(editor.bottom.content.querySelector('.modules-status').textContent), 'broken code passed the syntax check');
+        area.value = 'exports.x = 1;';
+        checkBtn.click();
+        assert(/✓/.test(editor.bottom.content.querySelector('.modules-status').textContent), 'valid code failed the syntax check');
+        // duplicating keeps the body and picks a free name
+        panel.duplicateModule(panel.modules[0]);
+        assert(panel.modules.length === 3 && panel.modules.some(m => m.name === 'utilCopy'), 'duplicate did not create utilCopy');
+      } finally { cleanup(editor); }
+    });
+
+    await test('the play debug panel lists signals, fires them and keeps watch expressions', async () => {
+      const editor = openEditor(project => {
+        project.variables.push({ id: 'hp-id', name: 'HP', type: 'number', value: 5 });
+        project.scripts.onStart = 'on("damage", n => set("HP", get("HP") - n));';
+      });
+      try {
+        editor.play(false);
+        await new Promise(r => setTimeout(r, 140));
+        assert(editor._signalList, 'the debug panel has no signal list');
+        editor.updateHud(); // the 4 Hz HUD timer may not have ticked yet
+        const rows = editor._signalList.querySelectorAll('.rt-debug-var');
+        assert(rows.length === 1 && /damage/.test(rows[0].textContent), `signal rows: ${editor._signalList.textContent}`);
+        assert(/1 listener/.test(rows[0].textContent), 'the listener count is not shown');
+        // fire it from the panel
+        const fireInput = editor._signalFire.querySelector('input');
+        const valueInput = editor._signalFire.querySelector('.rt-signal-value');
+        fireInput.value = 'damage';
+        valueInput.value = '1';
+        fireInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await new Promise(r => setTimeout(r, 60));
+        assert(editor.runtime.values.get('hp-id') === 4, `HP is ${editor.runtime.values.get('hp-id')} after the fired signal`);
+        // watch expressions: added, evaluated, persisted, removable
+        editor.addWatch('HP * 2');
+        editor.addWatch('HP *');
+        const stored = JSON.parse(window.localStorage.getItem(editor.watchKey()) || '[]');
+        assert(stored.includes('HP * 2') && !stored.includes('HP *'), `stored watches: ${JSON.stringify(stored)}`);
+        editor.updateHud();
+        const watchRows = [...editor._debugWatch.querySelectorAll('.rt-debug-var')];
+        assert(watchRows.some(row => /HP \* 2/.test(row.textContent) && /8/.test(row.textContent)),
+          `watch did not show HP * 2 = 8: ${editor._debugWatch.textContent}`);
+        editor.removeWatch('HP * 2');
+        assert(!JSON.parse(window.localStorage.getItem(editor.watchKey()) || '[]').includes('HP * 2'), 'removeWatch left it stored');
+        // the watch input exists for the next one
+        assert(editor._debugWatch.querySelector('input'), 'there is no field to add a watch');
+      } finally {
+        window.localStorage.removeItem(`2dengine-studio:watch:${editor.project?.id || editor.project?.name}`);
+        cleanup(editor);
+      }
+    });
+
     const failed = results.some(result => result.startsWith('FAIL'));
     const output = document.querySelector('#results');
     output.dataset.status = failed ? 'fail' : 'pass';

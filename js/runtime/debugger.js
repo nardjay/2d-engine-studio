@@ -16,13 +16,21 @@ export class BreakpointSet {
   }
 
   get size() { return this.items.length; }
-  list() { return this.items.map(({ id, expr, label }) => ({ id, expr, label })); }
+  list() { return this.items.map(({ id, expr, label, enabled, hits, once }) => ({ id, expr, label, enabled, hits, once })); }
+
+  /** Enable or disable without deleting; a disabled breakpoint is never tested. */
+  setEnabled(id, enabled) {
+    const bp = this.items.find(item => item.id === id);
+    if (!bp) return false;
+    bp.enabled = enabled !== false;
+    return true;
+  }
 
   /**
    * Compile and add. Returns the breakpoint, or null when the expression is empty
    * or does not compile (the error is reported, never thrown at the game loop).
    */
-  add(expression, label) {
+  add(expression, label, options = {}) {
     const expr = String(expression || '').trim();
     if (!expr) return null;
     let test;
@@ -33,7 +41,13 @@ export class BreakpointSet {
       this.onError('breakpoint: ' + (error.message || error));
       return null;
     }
-    const bp = { id: `bp${++this._seq}-${Date.now()}`, expr, label: label || expr, test };
+    const bp = {
+      id: `bp${++this._seq}-${Date.now()}`, expr, label: label || expr, test,
+      enabled: true, hits: 0,
+      // default stays "fire once, then remove itself" — the v3.6 behaviour tests
+      // already rely on; `once: false` keeps it armed for a repeated pause
+      once: options.once !== false,
+    };
     this.items.push(bp);
     return bp;
   }
@@ -53,8 +67,9 @@ export class BreakpointSet {
    * game loop.
    */
   check(scope) {
-    if (!this.items.length) return null;
+    if (!this.items.some(bp => bp.enabled !== false)) return null;
     for (const bp of [...this.items]) {
+      if (bp.enabled === false) continue;
       let hit = false;
       try { hit = !!bp.test(scope); }
       catch (error) {
@@ -63,8 +78,10 @@ export class BreakpointSet {
         continue;
       }
       if (!hit) continue;
-      this.remove(bp.id);
-      this.lastHit = { id: bp.id, expr: bp.expr, label: bp.label };
+      bp.hits += 1;
+      if (bp.once) this.remove(bp.id);
+      this.lastHit = { id: bp.id, expr: bp.expr, label: bp.label, hits: bp.hits, time: Date.now() };
+      this.hits = [...(this.hits || []), this.lastHit].slice(-5);
       return this.lastHit;
     }
     return null;

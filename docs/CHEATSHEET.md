@@ -23,7 +23,7 @@ Never open `index.html` from disk — ES modules need HTTP.
 | `Ctrl+L` | Lock / unlock |
 | `Arrows` / `Shift+Arrows` | Nudge 1 px / 10 px |
 | `Esc` | Deselect |
-| `Ctrl+Space` | Autocomplete in a script tab |
+| `Ctrl+Space` | Suggestions in a script tab (also open by typing 2 letters) |
 | `Alt` + drag | Bypass snapping |
 | Wheel / `Shift`+wheel | Zoom at cursor / pan |
 | Middle-drag | Pan |
@@ -49,6 +49,19 @@ changed("Coins")      vars()              // set() creates the variable if missi
 ```
 
 Display with `{{Coins}}` in text, a **counter**, or a **progressbar**.
+
+## Signals & modules
+
+```js
+on("hit", fn, { priority: 10 })   once("game-over", fn)   off("hit", fn)
+fire("hit", 3)                    signalCount("hit")      signals()
+
+const util = require("util")      // Modules tab → exports.double = n => n * 2
+```
+
+Higher priority runs first; `once` can never fire twice; a listener that throws is
+reported and the rest still run. Modules run once per Play and may require each
+other (synchronously — no top-level `await`).
 
 ## Objects
 

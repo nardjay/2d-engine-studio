@@ -85,7 +85,15 @@ add('emitter', { name: 'Puff', x: 500, y: 200, w: 8, h: 8, rate: 0, running: fal
 add('trigger', { name: 'Zone', x: 300, y: 200, w: 60, h: 60 });
 const map = add('tilemap', { name: 'Map', x: 0, y: 400, cols: 6, rows: 3, tileW: 20, tileH: 20, tilesetId: 'sheet' });
 map.tiles[0] = '1'; map.tiles[7] = '3';
-project.scripts.onStart = 'set("Score", 5); log("[game] export booted");';
+// v3.13: a custom module + a signal must work in the exported game too
+project.modules.push({ id: 'mod-util', name: 'util', code: 'exports.double = n => n * 2;' });
+project.scripts.onStart = [
+  'const util = require("util");',
+  'set("Score", util.double(3));',
+  'on("ready", value => log("[game] ready " + value));',
+  'fire("ready", 42);',
+  'log("[game] export booted");',
+].join('\n');
 // v3.12 runtime settings must survive the export and be honoured by the bundled loop
 project.settings.showFps = true;
 project.settings.timeScale = 1;
@@ -138,6 +146,9 @@ const badge = root ? root.querySelector('.rt-fps') : null;
 check('the exported game honours Show FPS', !!badge && /fps/.test(badge.textContent), 'no .rt-fps badge');
 const embedded = (html.match(/"showFps":\s*true/) || [])[0];
 check('the exported JSON carries the runtime settings', !!embedded, 'showFps missing from the export');
+check('require() works in the exported game', logs.some(line => line.includes('export booted')) && /Score: 6/.test(root ? root.textContent : ''),
+  'the module did not run (expected Score: 6)');
+check('signals fire in the exported game', logs.some(line => line.includes('ready 42')), logs.join(' | '));
 
 server.close();
 const passed = results.every(Boolean);

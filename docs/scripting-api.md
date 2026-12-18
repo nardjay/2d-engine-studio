@@ -222,7 +222,7 @@ that is how one-shot effects (explosions, flashes) are built. The runtime swaps
 the `<img>` source in place, so a moving, rotating, CSS-transitioned object keeps
 its node and never flickers.
 
-## Events
+## Events (signals)
 
 ```js
 const off = on("wave-cleared", wave => set("Score", get("Score") + wave));
@@ -234,6 +234,55 @@ Listeners live inside the running game: they are dropped on Reset, so a replay
 starts clean. A listener that throws is reported to the error bar and does not
 stop the others. The Blocks hat **when I receive** registers a listener, and
 **send event** fires one.
+
+### Ordering, one-shots and inspection
+
+```js
+// higher priority runs first; insertion order breaks ties
+on("hit", () => set("HP", get("HP") - 1), { priority: 10 }); // the writer
+on("hit", () => log(get("HP")),            { priority: 0 });  // the reader
+
+once("game-over", () => gotoScene("Title")); // never runs twice, even if re-fired
+
+on("hit", fn); off("hit", fn);      // remove a specific listener
+signalCount("hit");                 // → 2
+signals();                          // → [{ name: "hit", count: 2 }, …]
+recentSignals(5);                   // names that fired, newest first
+```
+
+Signals are untyped: whatever you pass to `fire(name, …args)` arrives in the
+listener. They are not queued across scenes — re-register in `On start` after a
+`gotoScene()`.
+
+## Modules (`require`)
+
+Any project can carry reusable code. Write it in the bottom dock's **Modules**
+tab, then pull it into a script:
+
+```js
+const util = require("util");        // runs the module once per Play
+set("Score", util.double(21));       // whatever it put on module.exports
+
+const level = require("level");      // modules may require other modules
+```
+
+Inside a module body you have the same API as a script, plus `module` and
+`exports`:
+
+```js
+// module "util"
+exports.double = n => n * 2;
+module.exports.label = "util";      // module.exports = … also works
+```
+
+| Behaviour | Detail |
+|---|---|
+| Caching | One execution per Play: every `require("util")` returns the same object |
+| Nesting | A module can `require` another; a cycle is reported as `circular dependency (loopA → loopB → loopA)` |
+| Missing | `require("nope")` throws with the available names listed |
+| Errors | A throwing module is reported as `module "util": <message>` |
+| Reset | The module cache is cleared with the run, never shared across Plays |
+| Limit | Modules are **synchronous** — no top-level `await` inside one |
 
 ## Collision resolution
 
@@ -284,10 +333,24 @@ resumeGame();
 isPaused();
 ```
 
-Conditional breakpoints are editor-side: type an expression in the play view's
-**Debug** panel (`HP <= 7`, `Score > 10 && mouse.down`) and the run freezes on the
-frame it becomes true, once, with the hit recorded. The expression sees every
-variable by name plus `mouse`, `time`, `paused` and `objects`.
+Breakpoints are editor-side: type an expression in the play view's **Debug**
+panel (`HP <= 7`, `Score > 10 && mouse.down`) and the run freezes on the frame it
+becomes true, with the hit recorded. The expression sees every variable by name
+plus `mouse`, `time`, `paused` and `objects`.
+
+Each breakpoint row has an enable checkbox (disable without deleting), a hit count
+and can be removed. By default a breakpoint fires **once** and then removes
+itself; `addBreakpoint(expr, label, { once: false })` keeps it armed so it pauses
+every time the condition holds. The last five hits are kept.
+
+The **Watch** list evaluates expressions live while the game runs — `HP * 2`,
+`objects`, `time > 10` — up to eight per project, remembered across reloads. A
+typo shows its error inline instead of breaking the run. The **Signals** list below
+it shows every live signal with its listener count and can fire one with an
+optional payload.
+
+There is deliberately no line-level stepping: scripts compile to functions, so
+there is no line to stop on and no call stack to show.
 
 In the editor the same thing is the pause button, **Shift+P**, and **F10** to step
 one frame at a time; a HUD in the Game view shows fps (or *paused*), object count,
